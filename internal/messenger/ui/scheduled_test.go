@@ -126,7 +126,7 @@ func TestScheduledPage(t *testing.T) {
 	if v.items[0].ID != 2 || m.Key.MessageID >= 0 || model.MessageSendState(m, p.kind, 0) != model.SendNone || !p.messages[3].Scheduled.Schedule.WhenOnline {
 		t.Fatal("bad order or identity")
 	}
-	if a := p.menuActions(m); !slices.Equal(a, []menuAction{actionSendNow, actionReschedule, actionEdit, actionCopyText, actionDelete, actionSelect}) {
+	if a := p.menuActions(m); !slices.Equal(a, []menuAction{actionSendNow, actionReschedule, actionEdit, actionAttachFile, actionCopyText, actionDelete, actionSelect}) {
 		t.Fatalf("actions %v", a)
 	}
 	p.menuDo(layout.Context{Now: h.now}, actionEdit, m, localization.For("ru"))

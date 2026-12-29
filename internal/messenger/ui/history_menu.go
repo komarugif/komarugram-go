@@ -66,6 +66,10 @@ const (
 	actionCancelOutgoing
 	actionSendNow
 	actionReschedule
+	actionAttachFile
+	actionReplaceFile
+	actionAddFiles
+	actionDetachFile
 	menuActions
 )
 
@@ -257,6 +261,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	selected := p.selection.selected[m.Key.MessageID]
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
+	}
+	if !selected {
+		out = append(out, p.attachActions(m)...)
 	}
 	protected := false
 	for _, part := range parts {
@@ -477,6 +484,9 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	parts := messageParts(m)
+	if p.attachDo(gtx, a, m) {
+		return
+	}
 	if p.queue != nil {
 		switch a {
 		case actionRetryOutgoing, actionCancelOutgoing:
@@ -681,6 +691,14 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("schedule.send_now")
 	case actionReschedule:
 		return l.T("schedule.reschedule")
+	case actionAttachFile:
+		return l.T("attachment.attach")
+	case actionReplaceFile:
+		return l.T("editor.replace")
+	case actionAddFiles:
+		return l.T("attachment.add")
+	case actionDetachFile:
+		return l.T("attachment.detach")
 	case actionReply:
 		return l.T("menu.reply")
 	case actionEdit:
@@ -775,6 +793,14 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconSend
 	case actionReschedule:
 		return iconCalendar
+	case actionAttachFile:
+		return iconAttach
+	case actionReplaceFile:
+		return iconRefresh
+	case actionAddFiles:
+		return iconAttachPhoto
+	case actionDetachFile:
+		return iconClose
 	case actionReply:
 		return iconReply
 	case actionEdit:

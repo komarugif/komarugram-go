@@ -389,7 +389,10 @@ func (p uploadProgress) Chunk(_ context.Context, state uploader.ProgressState) e
 	if state.Total > 0 {
 		percent = int(state.Uploaded * 100 / state.Total)
 	}
-	p.s.sendAction(p.chat, p.action, percent)
+	if p.chat != 0 {
+		// Nobody is told of what is scheduled.
+		p.s.sendAction(p.chat, p.action, percent)
+	}
 	p.file(state.Uploaded, state.Total)
 	return nil
 }

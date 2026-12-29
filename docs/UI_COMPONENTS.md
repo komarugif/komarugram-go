@@ -1958,6 +1958,31 @@ the original time and repeat period. Render these states with
 `queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
 
+## Changing the files of a message
+
+`composer_attach.go` has the box of files change those of a message there is
+(`filesBox.edit`, a `boxEdit`): give a text its first file, replace one, alone
+or a part of an album, or add to a scheduled message. It opens from the message's
+menu (`attachActions`, by the part of the album pressed), from the paper clip
+while a message is edited, and from files dropped or pasted then. The box keeps
+the caption with its formatting and closes at once: the message shows the new
+file and how far it went over it, as one being sent does (`fileEditsShown`,
+`chatPage.uploading`), and a click there stops it. One that failed opens the box
+again as it was. An album takes files of its own kind only
+(`model.AlbumTypeOf`).
+
+What Telegram cannot do is not offered: adding to an album that was sent, and
+taking the only file out of a message. A scheduled message is added to by
+scheduling it anew for the same time and deleting the old one
+(`tgstore.AddScheduledFiles`). A part taken out of an album is deleted, and its
+caption goes over to another part (`carriedCaption`), unless it is deleted for
+the account alone.
+
+The viewer opened from the scheduled messages goes through theirs alone
+(`galleryQueue`), and its editor replaces the file: it offers no reply and no
+forwarding. Render the box with `COMPOSER_VIEW=attach-menu`, `attach-replace`,
+`attach-progress`, `attach-add` or `attach-add-progress`.
+
 ## Composer permissions
 
 `model.SendPermissionsSource` separates default group bans from personal

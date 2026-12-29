@@ -34,6 +34,10 @@ func (p *chatPage) uploadOf(m model.Message) (model.UploadSource, model.MessageK
 // uploading tells how far m, a file on its way to Telegram, went. A message
 // that failed shows that instead: it waits for the user, moving nowhere.
 func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
+	if job := p.composer.fileEditOf(m); job != nil {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+		return model.UploadStatus{Done: job.sent.Load(), Total: job.total.Load()}, true
+	}
 	if !m.Sending || m.SendError != "" {
 		return model.UploadStatus{}, false
 	}
@@ -77,6 +81,10 @@ func transferPlateAt(tile, plate image.Point, diameter, gap int) image.Point {
 // cancelUpload takes m out of its message, or ends the message with the last
 // of its files; the database is no business of a frame.
 func (p *chatPage) cancelUpload(m model.Message) {
+	if job := p.composer.fileEditOf(m); job != nil {
+		job.stop()
+		return
+	}
 	source, key, ok := p.uploadOf(m)
 	if !ok {
 		return

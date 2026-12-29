@@ -1238,12 +1238,20 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
+		if p.queue != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
+			return
+		}
 		a.viewer.Open(p.chat, m, p.viewerItems())
 	}
 	p.openVideo = func(m model.Message, at time.Duration) {
 		if a.section.kind == sectionNews && p == a.history {
 			a.news.reportNewsEvent(a, m, "open_media", "video")
 			a.news.openMedia(a.viewer, m, at)
+			return
+		}
+		if p.queue != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), at)
 			return
 		}
 		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
@@ -1256,6 +1264,10 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		if a.section.kind == sectionNews && p == a.history {
 			a.news.reportNewsEvent(a, m, "open_media", "gif")
 			a.news.openMedia(a.viewer, m, -1)
+			return
+		}
+		if p.queue != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
 			return
 		}
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())

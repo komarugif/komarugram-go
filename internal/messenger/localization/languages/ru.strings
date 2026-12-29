@@ -114,6 +114,13 @@
 "archive.title" = "Сохранение сообщений";
 "archive.waiting" = "Telegram просит подождать {time}…";
 
+"attachment.add" = "Добавить файлы";
+"attachment.added" = "Файлы добавлены.";
+"attachment.album_kind" = "Этот файл нельзя сохранить как часть альбома.";
+"attachment.attach" = "Прикрепить файл";
+"attachment.attached" = "Файл прикреплён.";
+"attachment.detach" = "Убрать из альбома";
+
 "audio.close" = "Закрыть";
 "audio.date" = "{date} в {time}";
 "audio.next" = "Следующий трек";

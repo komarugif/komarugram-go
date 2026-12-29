@@ -195,9 +195,10 @@ func (h *scheduledHistory) clear() {
 }
 
 // Display IDs start from scheduledRowBase, scheduledRowStep apart, for what
-// comes between two messages to find room.
+// comes between two messages to find room. They are above those of the
+// photos of profiles and of versions, which the viewer goes by.
 const (
-	scheduledRowBase = -1 << 30
+	scheduledRowBase = -1 << 28
 	scheduledRowStep = 1 << 16
 )
 

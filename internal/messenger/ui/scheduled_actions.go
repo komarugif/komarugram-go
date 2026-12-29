@@ -39,6 +39,7 @@ func (v *scheduledView) actions(m model.Message) []menuAction {
 			if _, ok := p.editablePart(m); ok {
 				actions = append(actions, actionEdit)
 			}
+			actions = append(actions, p.attachActions(m)...)
 		}
 	}
 	if !selected && !m.NoForwards {
@@ -64,6 +65,8 @@ type scheduledAction struct {
 	cancel, confirm surface
 	schedule        scheduleDialog
 	done            <-chan error
+	// carry is the caption another part of the album takes over.
+	carry *carriedCaption
 }
 
 func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model.Message) {
@@ -74,6 +77,10 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 	d := &v.action
 	*d = scheduledAction{kind: action}
 	for _, part := range parts {
+		if part.Scheduled != nil && part.Scheduled.ID == 0 {
+			// A file on its way to the album.
+			continue
+		}
 		if part.Scheduled == nil || part.Scheduled.ID <= 0 && action != actionReschedule || part.Key.ChatID != v.chat {
 			return
 		}
@@ -113,7 +120,7 @@ func (v *scheduledView) submit(when model.Schedule) {
 	}
 	done := make(chan error, 1)
 	v.action.done = done
-	chat, ids, kind := v.chat, v.action.ids, v.action.kind
+	chat, ids, kind, carry := v.chat, v.action.ids, v.action.kind, v.action.carry
 	if kind == actionDelete {
 		v.erase(true, ids...)
 	}
@@ -126,7 +133,9 @@ func (v *scheduledView) submit(when model.Schedule) {
 		case actionSendNow:
 			done <- store.SendScheduledMessages(ctx, chat, ids)
 		case actionDelete:
-			done <- store.DeleteScheduledMessages(ctx, chat, ids)
+			done <- carry.carry(ctx, func(ctx context.Context, m model.Message, text string, entities []model.Entity) error {
+				return store.EditScheduledMessage(ctx, chat, m.Scheduled.ID, model.ScheduledEdit{Text: &text, Entities: entities})
+			}, func() error { return store.DeleteScheduledMessages(ctx, chat, ids) })
 		case actionReschedule:
 			done <- store.EditScheduledMessage(ctx, chat, ids[0], model.ScheduledEdit{Schedule: when})
 		}

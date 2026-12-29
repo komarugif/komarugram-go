@@ -247,12 +247,14 @@ type chatPage struct {
 	scheduled scheduledView
 	queue     *scheduledView // only on the page displaying its parent's queue
 	// over is what the last frame drew in place of the page.
-	over                        pageOver
-	journalVisible              func() bool
-	journalPrefs                func() preferences.Visibility
-	showJournal                 func(model.MessageID)
-	newEditsPage                func(model.ConversationStore) *chatPage
-	overChat                    *chatPage
+	over           pageOver
+	journalVisible func() bool
+	journalPrefs   func() preferences.Visibility
+	showJournal    func(model.MessageID)
+	newEditsPage   func(model.ConversationStore) *chatPage
+	overChat       *chatPage
+	// fileEditSeq is the composer's as the messages were read last.
+	fileEditSeq                 int
 	overlayEmpty, overlayFailed string
 	// overlayTold is what the page over a chat last said in place of
 	// messages: it stays while other ones are read.
@@ -1042,6 +1044,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.filterShown = p.filter
 		p.revision = 0
 	}
+	if c := p.composer; c != nil && p.fileEditSeq != c.fileEditSeq {
+		// A file on its way to a message came or went: it is shown again.
+		p.fileEditSeq = c.fileEditSeq
+		p.revision = 0
+	}
 	var history model.History
 	fresh := true
 	if source, ok := p.source.(interface {
@@ -1077,6 +1084,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 					break
 				}
 			}
+		}
+		if p.composer != nil {
+			messages = p.composer.fileEditsShown(c.ID, messages)
 		}
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)

@@ -66,6 +66,9 @@ type filesBox struct {
 	drag boxDrag
 	// tips shows what the buttons over the files do: see tooltip.go.
 	tips tooltips
+	// edit is the message there is the files are for, nil for one of their
+	// own, and opening the one the box opens for: see composer_attach.go.
+	edit, opening *boxEdit
 }
 
 // boxDrag is a picture of the box's grid being dragged.
@@ -154,8 +157,19 @@ func (b *filesBox) Shown() bool { return b.modal.Shown() }
 // it with the files to go as documents, as the "File" of the attachment menu
 // does.
 func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) {
+	opening := b.opening
+	b.opening = nil
 	if b.sendMenu.open || b.sendMenu.dialog.modal.Shown() || b.convert.modal.Shown() {
 		return
+	}
+	room := boxMaxFiles
+	if e := b.edit; e != nil && b.modal.Shown() && !b.modal.closing {
+		if e.add != nil {
+			room = e.room
+		} else {
+			// Another file takes the place of the one chosen.
+			b.files, room = nil, 1
+		}
 	}
 	if !b.modal.Shown() || b.modal.closing {
 		b.generation++
@@ -176,11 +190,25 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		// The caption takes the keyboard from the message field.
 		b.modal.field = &b.caption
 		b.modal.Open()
+		b.edit = nil
+		if opening == nil {
+			// Pasted or dropped while a message is edited, a file is for it.
+			opening = c.editingFile(c.draft(c.chat))
+			if opening != nil {
+				b.way.Documents = documents && opening.album() != model.AlbumVisual || opening.album() == model.AlbumFiles
+			}
+		}
+		if opening != nil {
+			b.begin(opening)
+			if opening.add == nil {
+				room = 1
+			}
+		}
 	}
 	var added []*boxFile
 	var inspected chan struct{}
 	for _, path := range paths {
-		if len(b.files)+len(added) >= boxMaxFiles {
+		if len(b.files)+len(added) >= room {
 			break
 		}
 		added = append(added, &boxFile{File: sendfiles.File{Path: path, Name: baseName(path)}})
@@ -298,6 +326,7 @@ func (b *filesBox) close() {
 		b.convert.job.stop()
 	}
 	b.convert.modal = modal{}
+	b.edit = nil
 }
 
 // take reads what looking at files found.
@@ -356,7 +385,7 @@ func captionLength(text string) int { return len(utf16.Encode([]rune(text))) }
 
 // sendFiles sends what the box holds, once it can.
 func (c *messageComposer) sendFiles(l localization.Catalog) {
-	if c.queue != nil {
+	if c.queue != nil && c.files.edit == nil {
 		c.files.sendMenu.want = true
 		c.invalidate()
 		return
@@ -386,12 +415,16 @@ func (c *messageComposer) sendFilesWith(l localization.Catalog, choice delivery)
 		b.convert.delivery = choice
 		return
 	}
-	c.submitFiles(choice)
+	c.submitFiles(l, choice)
 }
 
 // submitFiles sends what the box holds, as it is.
-func (c *messageComposer) submitFiles(choice delivery) {
+func (c *messageComposer) submitFiles(l localization.Catalog, choice delivery) {
 	b := &c.files
+	if b.edit != nil {
+		c.startEditFiles(l)
+		return
+	}
 	caption := strings.TrimSpace(b.caption.Text())
 	paths := make([]string, len(b.files))
 	for i, f := range b.files {
@@ -459,6 +492,8 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	}
 	b.take(l)
 	c.takeConverted(l)
+	c.takeFileEdits(p, l)
+	c.takeEditFiles(p, l)
 	if !b.modal.Shown() {
 		if len(c.pasted) > len(c.uploading) {
 			c.forgetPasted(nil)
@@ -466,7 +501,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		b.tips = tooltips{}
 		return
 	}
-	if !b.modal.closing && !b.viewing && !b.convert.modal.Shown() {
+	if b.edit == nil && !b.modal.closing && !b.viewing && !b.convert.modal.Shown() {
 		target := c.targetFor(p, b.ready() && !c.draft(c.chat).sending, len(b.files) == 1)
 		if b.sendMenu.update(gtx, target, l, &b.send, func(choice delivery) { c.sendFilesWith(l, choice) }) {
 			gtx = gtx.Disabled()
@@ -481,7 +516,8 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		}
 	}
 	files := b.fileInfo()
-	tabbed := sendfiles.HasDocumentsOption(files)
+	tabs := b.edit == nil || b.edit.album() == model.AlbumNone
+	tabbed := tabs && sendfiles.HasDocumentsOption(files)
 	active := filesAttachmentTab
 	if b.way.Documents {
 		active = filesDocumentTab
@@ -524,6 +560,9 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			if !ok {
 				break
 			}
+			if b.edit != nil {
+				b.edit.captionChanged(b)
+			}
 			if _, ok := ev.(widget.SubmitEvent); ok {
 				c.sendFiles(l)
 			}
@@ -548,7 +587,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			if f.remove.Clicked(gtx) && !dragged {
 				b.files = slices.Delete(b.files, i, i+1)
 				files = slices.Delete(files, i, i+1)
-				tabbed = sendfiles.HasDocumentsOption(files)
+				tabbed = tabs && sendfiles.HasDocumentsOption(files)
 				if len(b.files) == 0 {
 					b.modal.Close()
 				}
@@ -696,7 +735,7 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 			return box.Layout(gtx, map[string]string{key: text})
 		}))
 	}
-	if sendfiles.HasGroupOption(all) {
+	if b.edit == nil && sendfiles.HasGroupOption(all) {
 		option(b.group, "group", l.T("files.group"))
 	}
 	if sendfiles.HasHighQualityOption(all, b.way) {
@@ -708,7 +747,11 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 			if !titled {
 				return layout.Dimensions{}
 			}
-			return label(gtx, b.title(l), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+			title := b.title(l)
+			if b.edit != nil {
+				title = b.edit.title(l)
+			}
+			return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -718,6 +761,9 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if b.edit != nil && b.edit.add != nil {
+				return layout.Dimensions{}
+			}
 			return layout.Stack{}.Layout(gtx,
 				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 					fillRounded(gtx, sc.SurfaceContainerHigh, gtx.Constraints.Min, gtx.Dp(12))
@@ -763,12 +809,20 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 			}
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &b.add, l.T("files.add")) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if e := b.edit; e != nil && (e.add == nil || len(b.files) >= e.room) {
+						return layout.Dimensions{}
+					}
+					return textButton(gtx, &b.add, l.T("files.add"))
+				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &b.cancel, l.T("history.cancel")) }),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							sendGtx.Constraints = gtx.Constraints
+							if b.edit != nil {
+								return textButton(sendGtx, &b.send, l.T("composer.save"))
+							}
 							return b.sendMenu.button(sendGtx, &b.send, l.T("composer.send"))
 						}),
 					)

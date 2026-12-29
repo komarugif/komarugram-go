@@ -105,6 +105,13 @@
 "archive.title" = "Saving messages";
 "archive.waiting" = "Telegram asks to wait {time}…";
 
+"attachment.add" = "Add files";
+"attachment.added" = "Files added.";
+"attachment.album_kind" = "This file cannot be saved as a part of an album.";
+"attachment.attach" = "Attach a file";
+"attachment.attached" = "File attached.";
+"attachment.detach" = "Take out of the album";
+
 "audio.close" = "Close";
 "audio.date" = "{date} at {time}";
 "audio.next" = "Next track";

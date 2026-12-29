@@ -127,7 +127,7 @@ func CanReplaceMedia(m Message, kind ChatKind, now time.Time, limit time.Duratio
 	if m.Media == nil || m.MediaSpoiler || m.Kind != MessagePhoto && m.Kind != MessageVideo && m.Kind != MessageGIF {
 		return false
 	}
-	return Editable(m, kind, now, limit)
+	return editableNow(m, kind, now, limit)
 }
 
 // Formatting kinds of entities, which the message field applies to what is

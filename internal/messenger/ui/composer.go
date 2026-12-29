@@ -78,6 +78,10 @@ type featuredPackResult struct {
 }
 type messageComposer struct {
 	sendMenu sendMenu
+	// fileEdits are the changes of messages' files on their way, and
+	// fileEditSeq counts them as they come and go: see composer_attach.go.
+	fileEdits   []*fileEdit
+	fileEditSeq int
 	// queue is set while the composer is on the page of scheduled messages:
 	// what it sends asks for a date, and tells the chat nothing.
 	queue       *scheduledView
@@ -742,7 +746,11 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				// Chosen from the attachment menu or the box itself.
 				if len(f.paths) > 0 {
 					c.ownCopies(f.paths)
-					c.files.addPaths(c, f.paths, f.form == 2)
+					if f.edit != nil {
+						c.files.editPaths(c, f.paths, f.edit)
+					} else {
+						c.files.addPaths(c, f.paths, f.form == 2)
+					}
 				}
 			case f.form == c.form && f.path != "":
 				fillField(&c.path, f.path)
@@ -903,7 +911,11 @@ drained:
 		}
 	}
 	c.hoverPicker(gtx, l, pickerAllowed)
-	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
+	if attach := c.attach.Clicked(gtx); attach && d.editing != nil {
+		if e := c.editingFile(d); e != nil {
+			c.chooseEdit(e)
+		}
+	} else if attach && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
 		if c.attachOpen && !c.fingerKeepsFocus() {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
@@ -1317,7 +1329,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(x, row.Min.Y, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				rights := c.permissions(chat)
-				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
+				disabled := click == &c.attach && (d.editing == nil && len(c.attachmentOrder()) == 0 || d.editing != nil && c.editingFile(d) == nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
 				if disabled {
 					gtx = gtx.Disabled()

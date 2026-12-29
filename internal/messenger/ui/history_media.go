@@ -241,6 +241,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		p.media.OfferLoad(target)
 	}
 	frame, preview, err := status.Frame, status.Preview, status.Err
+	if picture := p.composer.fileEditPicture(m); picture != nil {
+		frame = picture
+	}
 	loading, cancelled := status.Loading, status.Cancelled
 	// A GIF tells how it comes over the still it shows, once it is one to
 	// wait for.

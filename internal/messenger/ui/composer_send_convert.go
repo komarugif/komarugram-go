@@ -225,7 +225,7 @@ func (c *messageComposer) layoutConvert(gtx layout.Context, l localization.Catal
 		} else {
 			d.modal.Hide()
 			c.files.modal.focus = true
-			c.submitFiles(d.delivery)
+			c.submitFiles(l, d.delivery)
 			return
 		}
 	}

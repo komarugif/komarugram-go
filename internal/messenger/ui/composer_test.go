@@ -532,6 +532,8 @@ func composerRender(t *testing.T) {
 			}
 		}
 		h.p.composer.files.convert.askConvert()
+	case "attach-replace", "attach-progress", "attach-add", "attach-add-progress", "attach-menu":
+		attachRender(t, h, os.Getenv("COMPOSER_VIEW"))
 	case "forward-schedule":
 		h.scheduleForward(t)
 	case "inline-schedule":

@@ -29,6 +29,8 @@
 "action.users_game" = "lng_users_playing_game";
 "action.users_typing" = "lng_users_typing";
 
+"attachment.album_kind" = "lng_edit_media_album_error";
+
 "audio.close" = "lng_close";
 "audio.date" = "lng_player_message_date";
 "audio.next" = "lng_shortcuts_media_next";

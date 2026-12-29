@@ -69,6 +69,12 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 	if id < 0 && edit.Text == nil {
 		return s.rescheduleOutgoing(chat, id, edit.Schedule)
 	}
+	return s.editScheduled(ctx, chat, id, edit, nil)
+}
+
+// editScheduled is EditScheduledMessage, and gives the message media, unless
+// nil.
+func (s *Store) editScheduled(ctx context.Context, chat int64, id model.ScheduledID, edit model.ScheduledEdit, media tg.InputMediaClass) error {
 	if id <= 0 {
 		return model.ErrEditForbidden
 	}
@@ -106,7 +112,7 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 		// Local emoji stay on this device, as in an edit of the history.
 		projection := outgoingEntry{LocalEmoji: edit.Text != nil && s.local().Media && !s.Premium().Active && !s.savedChat(peer.key())}
 		if edit.Text != nil {
-			if err := model.CheckEdit(item.Message, *edit.Text); err != nil {
+			if err := model.CheckEdit(item.Message, *edit.Text); err != nil && (media == nil || !errors.Is(err, model.ErrMessageEmpty)) {
 				return err
 			}
 			if projection.LocalEmoji {
@@ -114,6 +120,9 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 			}
 			req.SetMessage(*edit.Text)
 			req.SetEntities(inputEntities(projection.wireEntities(edit.Entities)))
+		}
+		if media != nil {
+			req.SetMedia(media)
 		}
 		res, err := api.MessagesEditMessage(ctx, req)
 		if err != nil && !(projection.LocalEmoji && tgerr.Is(err, "MESSAGE_NOT_MODIFIED")) {
