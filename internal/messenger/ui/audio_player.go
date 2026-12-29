@@ -234,7 +234,8 @@ func openFile(ctx context.Context, source model.ConversationStore, m model.Messa
 		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
 	}); ok && m.Media.Size > 0 && !strings.HasPrefix(m.Media.ID, "inline/") {
 		streamCtx := context.Background()
-		if m.TimedMedia() {
+		if m.TimedMedia() || model.IsSecretDialog(m.Key.ChatID) {
+			// Nothing of a secret chat goes on loading once it is left.
 			streamCtx = ctx
 		}
 		r, size, closeStream, err := s.MediaStream(streamCtx, m)
@@ -692,6 +693,9 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	release := func() {
 		releaseDecoder()
 		f.close()
+		if p.secret != nil {
+			clear(f.data)
+		}
 		if video != nil {
 			video.close()
 		}

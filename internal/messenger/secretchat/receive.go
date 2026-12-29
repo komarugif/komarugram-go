@@ -222,6 +222,7 @@ func (m *mutation) resend(a *e2e.DecryptedMessageActionResend) error {
 }
 
 func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
+	defer clear(p.Layer)
 	s := &m.Stream
 	ack := m.acknowledged(l)
 	if ack < s.Ack || ack > s.Attempted {

@@ -163,6 +163,7 @@ func (e *entry) setPosition(at time.Duration) {
 }
 
 type Manager struct {
+	private  bool // SetPrivate
 	activity *model.MediaActivity
 	revision uint64
 	// loadingSeen counts the media asked for that were still loading,
@@ -1059,6 +1060,49 @@ func (m *Manager) Release() {
 	m.avc.retire()
 }
 
+// SetPrivate has the files of a secret chat overwritten once decoded, for
+// a manager of one.
+func (m *Manager) SetPrivate() { m.private = true }
+
+// Wipe overwrites the pictures decoded, after a while in which the last
+// frames that show them are drawn. It is called on the UI thread, once
+// after Close.
+func (m *Manager) Wipe(after time.Duration) {
+	var pictures []image.Image
+	for _, e := range m.entries {
+		e.mu.Lock()
+		if !e.sticker { // Public, and shared.
+			pictures = append(pictures, e.frame, e.still, e.preview)
+		}
+		e.mu.Unlock()
+	}
+	for _, h := range m.held {
+		pictures = append(pictures, h)
+	}
+	clear(m.entries)
+	clear(m.held)
+	time.AfterFunc(after, func() {
+		for _, im := range pictures {
+			wipePicture(im)
+		}
+	})
+}
+
+func wipePicture(im image.Image) {
+	switch im := im.(type) {
+	case *image.RGBA:
+		clear(im.Pix)
+	case *image.NRGBA:
+		clear(im.Pix)
+	case *image.Gray:
+		clear(im.Pix)
+	case *image.YCbCr:
+		clear(im.Y)
+		clear(im.Cb)
+		clear(im.Cr)
+	}
+}
+
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
@@ -1175,6 +1219,11 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		release()
 		publish(nil, err)
 		return
+	}
+	if m.private && model.IsSecretDialog(msg.Key.ChatID) && msg.Kind != model.MessageSticker {
+		// The file as it was decrypted for this alone: every decoder
+		// opened below is closed by then.
+		defer clear(data)
 	}
 	var frame func(time.Duration) (image.Image, error)
 	// period is how long a frame of the animation lasts.

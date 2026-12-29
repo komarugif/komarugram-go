@@ -46,8 +46,10 @@ func (v *securityView) secretSetupLayout(gtx layout.Context, l localization.Cata
 		}), vspace(8), layout.Rigid(buttons))
 }
 
-// Draw directly from the current snapshot. Never cache the comparison
-// image or retain the code in a widget when the window locks.
+// Draw directly from the current snapshot, with no cache of the comparison
+// image and no widget keeping the code when the window locks. The text
+// shaper of the window does keep the layout of the code until others take
+// its place: it is a digest of the first key, which opens nothing.
 func layoutSecretVerification(gtx layout.Context, l localization.Catalog, chat secretchat.Chat, locked bool) layout.Dimensions {
 	if locked || chat.State != secretchat.Established || chat.Verification == (secretchat.Verification{}) {
 		return layout.Dimensions{}

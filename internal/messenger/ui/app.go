@@ -3302,6 +3302,8 @@ func (a *App) LockHidden() bool {
 		return false
 	}
 	a.windowLocked.Store(true)
+	// Out of sight there may be no frame to do it in.
+	a.secrets.clear()
 	a.window.SetTitle(a.catalog().T("app.title"))
 	a.music.CloseWindow()
 	a.viewerWindows.closeAll()

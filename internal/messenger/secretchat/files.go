@@ -170,7 +170,12 @@ func (i *Inbox) Media(ctx context.Context, chat, local int, mediaID string, fetc
 			return nil, err
 		}
 		defer closeStream()
-		return io.ReadAll(io.NewSectionReader(reader, 0, n))
+		data := make([]byte, n)
+		if _, err := io.ReadFull(io.NewSectionReader(reader, 0, n), data); err != nil {
+			clear(data)
+			return nil, err
+		}
+		return data, nil
 	}
 	if len(body) == 0 {
 		if fetch == nil {

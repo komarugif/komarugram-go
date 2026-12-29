@@ -15,6 +15,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
@@ -263,6 +264,9 @@ func (p *secretPage) hideEffects() {
 func (p *secretPage) dropViewer() {
 	if p.viewer != nil {
 		p.viewer.Destroy()
+		for _, m := range []*chatmedia.Manager{p.viewer.full, p.viewer.mid, p.viewer.thumbs} {
+			m.Wipe(wipeAfter)
+		}
 		p.viewer = nil
 		p.page.tileViewer = nil
 	}
@@ -277,10 +281,22 @@ func (p *secretPage) closeHistory() {
 		p.page = nil
 		page.dropLeaving()
 		page.Close()
+		if page.media != nil {
+			page.media.Wipe(wipeAfter)
+		}
+		// The textures go with the pictures: those of the other chats are
+		// made again as they are drawn.
+		if page.images != nil {
+			page.images.Release()
+		}
 	}
 	if p.data != nil {
+		clear(p.data.history.Messages)
 		p.data.history = model.History{}
 		p.data = nil
+	}
+	for i := range p.messages {
+		wipeMessage(&p.messages[i])
 	}
 	p.messages = nil
 	p.readThrough = 0
@@ -371,6 +387,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		h.images = &a.images
 		h.kind = model.KindSecret
 		h.setTouch(&a.touch)
+		h.media.SetPrivate()
 		if a.window != nil {
 			a.dressPage(h, a.window)
 			// A player of its own: neither the music window nor the system's
@@ -545,6 +562,9 @@ func (p *secretPage) mediaViewer(a *App) *mediaViewer {
 		v := newMediaViewer(p.data, &a.images, p.invalidate)
 		page := p.page
 		v.window = a.window
+		v.full.SetPrivate()
+		v.mid.SetPrivate()
+		v.thumbs.SetPrivate()
 		v.play = func(gtx layout.Context, m model.Message, start time.Duration, l localization.Catalog) {
 			page.playFromViewer(gtx, v, page.media, m, start, l)
 		}
@@ -678,6 +698,20 @@ func (p *secretPage) visible(gtx layout.Context) {
 	if p.readThrough > 0 && previous != p.readThrough {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+}
+
+// wipeAfter is how long the pictures of a chat left are kept: the frames
+// that show it going may still draw them.
+const wipeAfter = time.Second
+
+// wipeMessage forgets what m says. Its text is left to the collector, as strings
+// are; what is bytes is overwritten.
+func wipeMessage(m *secretchat.Message) {
+	if a := m.Attachment; a != nil && a.Media != nil {
+		clear(a.Media.Preview)
+		clear(a.Media.Waveform)
+	}
+	*m = secretchat.Message{}
 }
 
 // mayKeep reports whether m may be copied and saved: a secret chat keeps

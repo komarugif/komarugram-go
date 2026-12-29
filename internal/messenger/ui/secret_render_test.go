@@ -1323,6 +1323,7 @@ func TestSecretWindow(t *testing.T) {
 		*p = *demoSecretPage("chat", secretchat.Established)
 		d := p.store.(*privateDemo)
 		d.offline = true
+		d.history = slices.Clone(d.history) // leaving wipes the page's own
 		p.leave()
 		h.frame()
 		clickLabel(t, &h.router, a.catalog().T("secret_chat.title")+", "+d.SecretPeerName(2), 0)

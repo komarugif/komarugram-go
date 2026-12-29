@@ -56,7 +56,13 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 			return nil, err
 		}
 		defer closeStream()
-		return io.ReadAll(io.NewSectionReader(reader, 0, size))
+		// Read into its size at once: growing would leave copies behind.
+		data := make([]byte, size)
+		if _, err := io.ReadFull(io.NewSectionReader(reader, 0, size), data); err != nil {
+			clear(data)
+			return nil, err
+		}
+		return data, nil
 	}
 	fetch := func(ctx context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
 		c := s.history

@@ -284,8 +284,12 @@ Search runs on the visible history, including filenames and contact cards.
 It retains only matching keys and drops expired results on refresh.
 Layouts and scroll positions stay out of the ordinary cache. Leaving
 drops the editor and transcript from the view. Locking also drops the
-private rows. The window lock cannot guarantee memory erasure or screenshot
-prevention.
+private rows, at once for a window out of sight. Leaving overwrites the
+decoded pictures, previews, files and voice buffers a second later, once no
+frame draws them, and drops the window's textures. Text cannot be
+overwritten: Go strings and the text shaper's cache of layouts, shared by
+the window, keep it until the memory is reused. The window lock cannot
+guarantee memory erasure or screenshot prevention.
 
 #### Everyday controls
 
