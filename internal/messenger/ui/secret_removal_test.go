@@ -14,6 +14,8 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/unit"
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
@@ -94,11 +96,20 @@ func TestSecretRowMenu(t *testing.T) {
 		}
 
 		// Nothing is done before it is asked, and nothing after a refusal.
+		var pictured []int64
+		draw := ask.avatar
+		ask.avatar = func(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+			pictured = append(pictured, id)
+			return draw(gtx, id, kind, title, size)
+		}
 		h.secretMenu(91)
 		h.tap(l.T("secret_chat.flush"))
 		h.frame()
 		if !h.shows(l.T("secret_chat.flush_hint")) || p.screen != "" {
 			t.Fatal("clearing is not asked about over the list")
+		}
+		if len(pictured) == 0 || pictured[0] != 2 {
+			t.Fatal("the picture is not of the person", pictured)
 		}
 		h.escape()
 		done("the refusal")

@@ -239,7 +239,9 @@ func (d *secretRemoval) layout(gtx layout.Context, l localization.Catalog) {
 								draw = avatar
 							}
 							gtx.Constraints.Min = image.Point{}
-							return draw(gtx, d.chat.ID, d.chat.Kind, secretTitle(l, d.chat), 40)
+							// The picture is of who it is with: the chat has none.
+							id, kind := recipientAvatar(d.chat)
+							return draw(gtx, id, kind, secretTitle(l, d.chat), 40)
 						}),
 						layout.Rigid(layout.Spacer{Width: 12}.Layout),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
