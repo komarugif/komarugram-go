@@ -982,7 +982,7 @@ func (v *mediaViewer) Layout(gtx layout.Context, l localization.Catalog, animate
 	if v.timed.refused {
 		v.Close()
 	} else if v.open {
-		v.timed.badge(gtx)
+		v.timed.badge(gtx, animate)
 	}
 	v.publishCurrent()
 	if v.open {

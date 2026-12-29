@@ -176,6 +176,10 @@ type Message struct {
 	ContentRevision uint64
 	// LocalStatus is a transient annotation beside the message time.
 	LocalStatus string `json:"-"`
+	// ExpiresAt is when a message of a secret chat goes, LifeTime seconds
+	// after its countdown began; zero while nothing counts.
+	ExpiresAt time.Time `json:"-"`
+	LifeTime  int       `json:"-"`
 	// NoForwards is set when the message protects its content: it cannot
 	// be forwarded or saved.
 	NoForwards bool `json:",omitempty"`

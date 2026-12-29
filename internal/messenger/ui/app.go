@@ -2769,7 +2769,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 		v.Layout(viewerGtx, a.catalog(), animate)
 		if v == a.secrets.viewer && v.open {
-			a.secrets.viewerTimer(viewerGtx)
+			a.secrets.viewerTimer(viewerGtx, animate)
 		}
 	}
 	a.layoutBoxViewer(viewerGtx)

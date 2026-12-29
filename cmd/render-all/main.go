@@ -245,6 +245,7 @@ func screens() []render {
 		render{"music-queue", "TestRenderMusicQueue", []string{"AUDIO_PNG_DIR={out}"}},
 		render{"spoiler-dust", "TestRenderSpoilerDust", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"media-dust", "TestRenderMediaDust", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"countdown-sparks", "TestRenderCountdownSparks", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-leaves", "TestRenderMessageLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"secret-expiry", "TestRenderSecretExpiry", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"secret-viewer", "TestRenderSecretViewer", []string{"EFFECTS_PNG_DIR={out}"}},

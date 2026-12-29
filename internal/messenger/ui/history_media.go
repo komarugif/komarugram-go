@@ -394,10 +394,10 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 					d := min(gtx.Dp(44), size.X, size.Y)
 					offset(gtx, size.Sub(image.Pt(d, d)).Div(2), func(gtx layout.Context) layout.Dimensions {
 						if m.TimedMedia() {
-							return cloudMediaBadge(gtx, p.source, m, d)
+							return cloudMediaBadge(gtx, p.source, m, d, animate)
 						}
 						if timer, ok := p.secret.data.timers[m.Key.MessageID]; ok {
-							return timer.badge(gtx, d)
+							return timer.badge(gtx, d, animate, wdk.AnimationMessageContent)
 						}
 						fillRounded(gtx, token.NewMatColorFromHexRGBA(0x00000080), image.Pt(d, d), d/2)
 						if o := p.secret.opening; o != nil && o.message.Key == m.Key {
@@ -637,6 +637,10 @@ func (r *messageRow) tileMedia(m model.Message, size image.Point) model.Message 
 	}
 	return r.tile
 }
+
+// ringInset is how far the line of ring lies from the edge.
+const ringInset = unit.Dp(3)
+
 func ring(gtx layout.Context, diameter int, progress float32, animate bool, kind wdk.AnimationKind) {
 	start := -math.Pi / 2
 	if progress <= 0 {
@@ -647,7 +651,7 @@ func ring(gtx layout.Context, diameter int, progress float32, animate bool, kind
 		}
 	}
 	center := float32(diameter) / 2
-	radius := center - float32(gtx.Dp(3))
+	radius := center - float32(gtx.Dp(ringInset))
 	var path clip.Path
 	path.Begin(gtx.Ops)
 	steps := max(2, int(progress*64))

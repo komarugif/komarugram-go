@@ -306,6 +306,11 @@ guarantee memory erasure or screenshot prevention.
   conversations with one peer. These rows never enter recent cloud
   searches or the cloud dialog list. The normal
   Telegram search tab still sends its search query to Telegram.
+* Beside its time a message with a timer tells how long that is, and once
+  it runs counts down in a ring that burns away. Covered media count on
+  their tile and in the viewer. The ring gives off sparks as in Android's
+  `TimerParticles` (`countdown_sparks.go`), beside a time in its last ten
+  seconds only: a line may count for a week.
 * A right click on a row of the list pins the conversation, clears its
   history or deletes it without opening it (`secret_removal.go`), as its
   state allows. Deleting closes the exchange for both sides, which takes a

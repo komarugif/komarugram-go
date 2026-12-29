@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
@@ -48,7 +49,7 @@ func (v *cloudView) close() {
 	*v = cloudView{}
 }
 
-func (v *cloudView) badge(gtx layout.Context) {
+func (v *cloudView) badge(gtx layout.Context, animate bool) {
 	if v.store == nil {
 		return
 	}
@@ -57,15 +58,15 @@ func (v *cloudView) badge(gtx layout.Context) {
 			if v.timer.until.IsZero() {
 				return cloudTimerLabel(gtx, gtx.Dp(44), model.ViewOnce)
 			}
-			return v.timer.badge(gtx, gtx.Dp(44))
+			return v.timer.badge(gtx, gtx.Dp(44), animate, wdk.AnimationViewer)
 		})
 	})
 }
 
-func cloudMediaBadge(gtx layout.Context, source model.ConversationStore, m model.Message, d int) layout.Dimensions {
+func cloudMediaBadge(gtx layout.Context, source model.ConversationStore, m model.Message, d int, animate bool) layout.Dimensions {
 	if s, ok := source.(model.MediaTimers); ok {
 		if until, active := s.MediaDeadline(m.Key); active && !until.IsZero() {
-			return (secretCountdown{until: until, ttl: m.MediaTTL}).badge(gtx, d)
+			return (secretCountdown{until: until, ttl: m.MediaTTL}).badge(gtx, d, animate, wdk.AnimationMessageContent)
 		}
 	}
 	return cloudTimerLabel(gtx, d, m.MediaTTL)

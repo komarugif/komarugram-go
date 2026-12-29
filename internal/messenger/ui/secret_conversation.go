@@ -570,7 +570,11 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		if v.Delivered && v.Outgoing && !v.Read {
 			m.LocalStatus = l.T("secret_chat.delivered")
 		}
-		if v.TTL > 0 {
+		if _, counted := s.timers[id]; counted {
+			// Its picture, or its recording's time, counts down.
+		} else if v.Expires > 0 {
+			m.ExpiresAt, m.LifeTime = time.Unix(v.Expires, 0), v.TTL
+		} else if v.TTL > 0 {
 			if m.LocalStatus != "" {
 				m.LocalStatus += " · "
 			}
@@ -580,7 +584,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		// layout and text shaping of the entire conversation.
 		if i < len(s.history.Messages) {
 			old := s.history.Messages[i]
-			if old.Key == m.Key && old.Kind == m.Kind && old.GroupedID == m.GroupedID && old.ReplyToMessageID == m.ReplyToMessageID && old.Text == m.Text && old.LocalStatus == m.LocalStatus && old.SendError == m.SendError && old.Sending == m.Sending && (m.Sending || old.Date.Equal(m.Date)) {
+			if old.Key == m.Key && old.Kind == m.Kind && old.GroupedID == m.GroupedID && old.ReplyToMessageID == m.ReplyToMessageID && old.Text == m.Text && old.LocalStatus == m.LocalStatus && old.ExpiresAt.Equal(m.ExpiresAt) && old.SendError == m.SendError && old.Sending == m.Sending && (m.Sending || old.Date.Equal(m.Date)) {
 				m.ContentRevision, m.Date = old.ContentRevision, old.Date
 			}
 		}

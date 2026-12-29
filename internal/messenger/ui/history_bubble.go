@@ -1029,6 +1029,12 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 			}), layout.Rigid(layout.Spacer{Width: 3}.Layout))
 		}
 	}
+	if !m.ExpiresAt.IsZero() {
+		items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return secretCountdown{until: m.ExpiresAt, ttl: m.LifeTime}.line(gtx, l, col)
+		}))
+		text(" · ")
+	}
 	text(footerText(gtx, m, l))
 	if state != model.SendNone {
 		items = append(items, layout.Rigid(layout.Spacer{Width: 3}.Layout), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

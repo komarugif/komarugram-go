@@ -499,6 +499,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"pending", "chat", secretchat.Established, ""},
 			{"stopped", "chat", secretchat.Established, ""},
 			{"timed", "chat", secretchat.Established, ""},
+			{"countdown", "chat", secretchat.Established, ""},
+			{"countdown-dark", "chat", secretchat.Established, ""},
 			{"timed-upload", "chat", secretchat.Established, ""},
 			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
 			{"transparent", "chat", secretchat.Established, ""},
@@ -571,6 +573,13 @@ func TestRenderSecretChats(t *testing.T) {
 				p.messages = append(p.messages[:2], secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, Attachment: demoPendingFile()},
 					secretchat.Message{LocalID: 5, RandomID: 48, Outgoing: true, Text: "И текст следом"})
 			}
+			if strings.HasPrefix(tc.name, "countdown") {
+				now := time.Now().Unix()
+				p.messages[1].TTL, p.messages[1].Expires = 604800, now+300000
+				p.messages[2].Expires = now + 22
+				p.messages[3].Read, p.messages[3].Expires = true, now+7
+				p.messages = append(p.messages, secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, Read: true, TTL: 3600, Expires: now + 2000, Date: int(now), Attachment: demoPendingFile()})
+			}
 			if tc.name == "timed" || tc.name == "timed-upload" {
 				if tc.name == "timed-upload" {
 					p.store.(*privateDemo).upload = model.UploadStatus{Done: 400 << 10, Total: 1 << 20}
@@ -602,7 +611,7 @@ func TestRenderSecretChats(t *testing.T) {
 			renderPNG(t, filepath.Join(dir, "private-"+tc.name+".png"), size, 6, func(gtx layout.Context) {
 				gtx.Now = gtx.Now.Add(time.Duration(step) * 100 * time.Millisecond)
 				gtx.Source = router.Source()
-				if tc.name == "dark" || tc.name == "transparent" || tc.name == "delete-phone" || tc.name == "choose-phone" {
+				if tc.name == "dark" || tc.name == "countdown-dark" || tc.name == "transparent" || tc.name == "delete-phone" || tc.name == "choose-phone" {
 					wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 					exp.Background(gtx)
 				}
