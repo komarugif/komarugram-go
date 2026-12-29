@@ -125,8 +125,10 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 // ContentRevision must change when anything affecting layout changes (an edit,
 // media metadata becoming available, reply preview update, and so on).
 type Message struct {
-	WebPage *WebPreview `json:",omitempty"`
-	Gift    *Gift       `json:",omitempty"`
+	// Scheduled is set only on display copies in the scheduled messages page.
+	Scheduled *ScheduledMessage `json:"-"`
+	WebPage   *WebPreview       `json:",omitempty"`
+	Gift      *Gift             `json:",omitempty"`
 	// Place is the location or venue the message shows; Contact, the
 	// contact it shares.
 	Place   *Place   `json:",omitempty"`

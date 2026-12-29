@@ -191,6 +191,9 @@ func (c *messageComposer) fieldSides(gtx layout.Context, p *chatPage, chat int64
 	if p.bot.offered {
 		right -= slot
 	}
+	if p.scheduled.offered(chat, d) {
+		right -= slot
+	}
 	if c.offersGift(p, chat, d) {
 		right -= slot
 	}

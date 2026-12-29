@@ -129,5 +129,6 @@ func (v *mediaViewer) layoutMore(gtx layout.Context, m model.Message, l localiza
 	}
 	// Its right edge is the button's: the one before the last (layoutBar).
 	at := image.Pt(gtx.Constraints.Max.X-gtx.Dp(12+40+8), gtx.Dp(viewerBar)-gtx.Dp(4))
+	o.menu.holder = &v.keys
 	layoutActionMenu(gtx, &o.menu, o.open, at, &o.dismiss, &o.panel, rows, nil, 0, nil)
 }

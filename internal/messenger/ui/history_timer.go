@@ -7,6 +7,7 @@ import (
 	"image"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -101,7 +102,7 @@ func (d *historyTimerDialog) layout(gtx layout.Context, p *chatPage, l localizat
 				vspace(8),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.Y = 0
-					return d.list.Layout(gtx, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return keynav.PlainList(gtx, &d.list, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
 						days := historyPeriods[i]
 						title := l.T("secret_chat.off")
 						if days != 0 {

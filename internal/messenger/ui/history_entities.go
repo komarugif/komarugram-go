@@ -623,7 +623,8 @@ func (p *chatPage) entityMenuLayout(gtx layout.Context, l localization.Catalog) 
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	}
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = p.messageMenu.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

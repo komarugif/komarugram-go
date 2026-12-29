@@ -437,7 +437,7 @@ func drawCommunityBadge(gtx layout.Context, click *widget.Clickable, avatar imag
 	corner := avatar.Add(image.Pt(px-inner+gtx.Dp(3)-border, px-inner+gtx.Dp(3)-border))
 	offset(gtx, corner, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(outer, outer))
-		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return clickTarget(gtx, click, outer/2, func(gtx layout.Context) layout.Dimensions {
 			wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			fillRounded(gtx, ring, image.Pt(outer, outer), outer/2)

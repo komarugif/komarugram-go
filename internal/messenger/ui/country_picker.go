@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/layout"
@@ -38,6 +39,7 @@ type countryPicker struct {
 	list   scroll.List
 	rows   map[string]*surface
 	cancel surface
+	keys   keynav.Keys
 
 	// entries are every country by name in the language of catalog, shown
 	// the ones that match query.
@@ -64,6 +66,7 @@ func (c *countryPicker) Shown() bool { return c.modal.Shown() }
 // Open shows the dialog, with an empty search.
 func (c *countryPicker) Open(gtx layout.Context) {
 	c.search.SetText("")
+	c.keys = keynav.Keys{}
 	c.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 	// The search takes the focus, not the dialog.
 	c.modal.field = &c.search
@@ -119,15 +122,9 @@ func (c *countryPicker) Layout(gtx layout.Context, l localization.Catalog) (stri
 		}
 	}
 	if !c.modal.closing {
-		// Enter takes the first of the list.
-		for {
-			ev, more := c.search.Update(gtx)
-			if !more {
-				break
-			}
-			if _, submitted := ev.(widget.SubmitEvent); submitted && len(c.shown) > 0 {
-				pick(c.shown[0].iso)
-			}
+		// Enter takes the row the arrows chose, or the first of the list.
+		if c.keys.Entered(fieldSubmitted(gtx, &c.search)) && len(c.shown) > 0 {
+			pick(c.shown[0].iso)
 		}
 		if c.cancel.Clicked(gtx) {
 			c.modal.Close()
@@ -163,8 +160,10 @@ func (c *countryPicker) Layout(gtx layout.Context, l localization.Catalog) (stri
 							})
 						})
 					}
-					return c.list.Layout(gtx, len(c.shown), func(gtx layout.Context, i int) layout.Dimensions {
-						return c.row(gtx, c.shown[i])
+					return c.keys.Field(gtx, &c.search, func(gtx layout.Context) layout.Dimensions {
+						return c.list.Layout(gtx, len(c.shown), func(gtx layout.Context, i int) layout.Dimensions {
+							return c.row(gtx, c.shown[i])
+						})
 					})
 				}),
 				vspace(8),

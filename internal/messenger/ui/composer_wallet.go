@@ -304,6 +304,7 @@ func (d *chatWalletDialog) apply(result chatWalletReply) {
 }
 
 func (d *chatWalletDialog) layout(gtx layout.Context, l localization.Catalog) {
+	d.modal.confirmsPayment(&d.submit.click, &d.approve.click, &d.unlock.click)
 	shown := d.modal.Layout(gtx, d.stage == chatWalletSending, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

@@ -117,7 +117,7 @@ func (d *fileDrop) documentsAt(p image.Point, m unit.Metric) bool {
 
 // takesFiles reports whether files may be sent to the chat of the page.
 func (p *chatPage) takesFiles() bool {
-	if p == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || p.top() != p {
+	if p == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || p.top() != p && !p.scheduled.open() {
 		return false
 	}
 	return p.composer.permissions(p.chat).Any(model.SendAttachments)

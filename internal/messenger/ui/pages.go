@@ -77,6 +77,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if selection != nil {
 		selection.over = pageOverNone
 		switch {
+		case selection.layoutScheduled(gtx, c, l):
+			selection.over = pageOverScheduled
+			return layout.Dimensions{Size: size}
 		case selection.layoutJournal(gtx, c, l):
 			selection.over = pageOverJournal
 			return layout.Dimensions{Size: size}
@@ -185,7 +188,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if selection != nil && head == nil {
 		hgtx := gtx
 		hgtx.Constraints = layout.Exact(header)
-		selection.header.Layout(hgtx, func(gtx layout.Context) layout.Dimensions {
+		clickTarget(hgtx, &selection.header, 0, func(gtx layout.Context) layout.Dimensions {
 			// The header opens the chat's info: it is named by the chat.
 			wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)

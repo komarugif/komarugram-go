@@ -77,6 +77,7 @@ type mediaViewer struct {
 	inline       *inlinePreview
 	rounds       *roundStrip
 	inlineButton widget.Clickable
+	enter        viewerEnter
 	news         *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
 	// own frames; nil leaves them as they are.
@@ -143,7 +144,8 @@ type mediaViewer struct {
 	gallery viewerGallery
 	offset  string
 
-	backdrop, picture, prev, next, close, detach widget.Clickable
+	backdrop                           wdk.ClickArea
+	picture, prev, next, close, detach widget.Clickable
 	// save and copy keep the photo on screen; kept brings what they gave,
 	// and toast tells it, over the strip.
 	save, copy widget.Clickable
@@ -309,6 +311,9 @@ const (
 	galleryNews
 	galleryInline
 	galleryRounds
+	// galleryQueue is the media of the scheduled messages: all of it comes
+	// with it, under keys of the page's own, none of the chat's.
+	galleryQueue
 )
 
 // before reports whether the item of a goes before b's: by their ids, the
@@ -331,7 +336,7 @@ func (g viewerGallery) holds(m model.Message) bool {
 	if g == galleryRounds {
 		return m.Kind == model.MessageVideo // normalized by roundPreviews
 	}
-	if g == galleryBox || g == galleryNews || g == galleryInline {
+	if g == galleryBox || g == galleryNews || g == galleryInline || g == galleryQueue {
 		return m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF
 	}
 	if g == galleryShared {
@@ -362,7 +367,7 @@ func (v *mediaViewer) pages(g viewerGallery) bool {
 	case galleryRounds:
 		_, ok := v.source.(model.RoundGallery)
 		return ok || v.shared != nil
-	case galleryBox, galleryNews, galleryInline:
+	case galleryBox, galleryNews, galleryInline, galleryQueue:
 		return false
 	}
 	return v.photos != nil
@@ -479,6 +484,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 
 func (v *mediaViewer) showList(chat int64, current model.MessageID) {
 	v.inline = nil
+	v.enter = viewerEnter{}
 	v.rounds = nil
 	if v.gallery == galleryRounds {
 		v.rounds = new(roundStrip)
@@ -510,6 +516,19 @@ func (v *mediaViewer) OpenVideo(chat int64, m model.Message, known []model.Messa
 	}
 	v.Open(chat, m, known)
 	v.autoplay, v.autoplayAt = m.Key.MessageID, at
+}
+
+// OpenQueue shows m, media of a scheduled message, among that of known, all
+// that are scheduled in the chat; a video plays from at, as in OpenVideo.
+func (v *mediaViewer) OpenQueue(chat int64, m model.Message, known []model.Message, at time.Duration) {
+	if m.Kind == model.MessageVideo && v.open && v.current == m.Key.MessageID && v.gallery == galleryQueue && v.video.state(m).active {
+		v.OpenVideo(chat, m, nil, at)
+		return
+	}
+	v.openList(chat, m, mediaList{items: known, ended: [2]bool{true, true}, gallery: galleryQueue})
+	if m.Kind == model.MessageVideo {
+		v.autoplay, v.autoplayAt = m.Key.MessageID, at
+	}
 }
 
 // OpenAlone shows m without a gallery, as a GIF is.
@@ -1197,12 +1216,10 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	// here, under everything drawn after it, it takes no clicks from them.
 	event.Op(gtx.Ops, &v.controls.moves)
 	// The open viewer's backdrop takes clicks outside the picture.
-	v.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		fill := v.backdropColor
-		fill.A = uint8(float32(fill.A) * travel * closeFade)
-		paint.Fill(gtx.Ops, fill)
-		return layout.Dimensions{Size: size}
-	})
+	v.backdrop.Layout(gtx, size)
+	fill := v.backdropColor
+	fill.A = uint8(float32(fill.A) * travel * closeFade)
+	paint.Fill(gtx.Ops, fill)
 
 	if editing {
 		v.edit.placeStage(gtx, size)
@@ -1315,13 +1332,15 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 }
 
 func (v *mediaViewer) keyEvents(gtx layout.Context, items []model.Message, i int, photo, stage image.Point) {
-	if v.focus {
+	// The viewer has the keyboard again once a button Tab came to lets go.
+	if v.focus || gtx.Focused(nil) && v.blocksInput() {
 		gtx.Execute(key.FocusCmd{Tag: &v.keys})
 		// Early dismissal skips the frame that closes the editor. Register
 		// the viewer's focus target here so Gio keeps the restored focus.
 		gtx.Event(key.FocusFilter{Target: &v.keys})
 		v.focus = false
 	}
+	v.enter.events(gtx, v)
 	for {
 		id, e, ok := v.shortcuts.next(gtx, &v.keys, "viewer.previous", "viewer.next", "viewer.first", "viewer.last", "viewer.zoom_in", "viewer.zoom_out", "viewer.zoom_reset", "viewer.copy", "viewer.save",
 			"viewer.play_pause", "viewer.seek_back", "viewer.seek_forward", "viewer.mute")
@@ -1717,7 +1736,7 @@ func sideZone(gtx layout.Context, tips *tooltips, c *widget.Clickable, r image.R
 	offset(gtx, r.Min, func(gtx layout.Context) layout.Dimensions {
 		size := r.Size()
 		gtx.Constraints = layout.Exact(size)
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return clickTarget(gtx, c, 0, func(gtx layout.Context) layout.Dimensions {
 			wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 			tips.target(gtx, c, tip)
 			if gtx.Enabled() {
@@ -1754,7 +1773,7 @@ func viewerIcon(gtx layout.Context, hovered bool, icon wdk.IconWidget, d int) la
 
 // viewerButton is a round button of the viewer, whose tooltip tells tip.
 func viewerButton(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.IconWidget, d int, tip string) layout.Dimensions {
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, c, d/2, func(gtx layout.Context) layout.Dimensions {
 		wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 		tips.target(gtx, c, tip)
 		if gtx.Enabled() {
@@ -1853,8 +1872,8 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 		return what
 	}
 	switch {
-	case v.gallery == galleryBox || v.gallery == galleryNews:
-		// Both lists can mix media kinds.
+	case v.gallery == galleryBox || v.gallery == galleryNews || v.gallery == galleryQueue:
+		// They lists can mix media kinds.
 		what = l.T("viewer.attachment")
 	case v.gallery == galleryPhotos && !v.alone && !v.isStory(m) && m.StoryOf == nil:
 		// The chat's photos and videos, one after the other.
@@ -1939,7 +1958,7 @@ func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, cur
 		dims := v.strip.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 			st, im, _ := v.stripThumb(items[i], side)
 			return layout.Inset{Right: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &st.click, gtx.Dp(6), func(gtx layout.Context) layout.Dimensions {
 					if gtx.Enabled() {
 						pointer.CursorPointer.Add(gtx.Ops)
 					}

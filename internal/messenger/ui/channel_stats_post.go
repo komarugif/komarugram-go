@@ -251,7 +251,7 @@ func (d *channelStats) layoutMenu(gtx layout.Context, l localization.Catalog) {
 	}
 	rect, corner := m.menu.Place(gtx, at, size, image.Pt(min(gtx.Dp(menuWidth), size.X), gtx.Dp(menuItemHeight+2*menuPadding)))
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.LayoutItems(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		fillRounded(gtx, scheme(gtx).SurfaceContainerHigh, gtx.Constraints.Max, radius)
 		event.Op(gtx.Ops, &m.menu)
 		return layout.Inset{Top: menuPadding, Bottom: menuPadding}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

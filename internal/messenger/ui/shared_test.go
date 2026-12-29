@@ -229,6 +229,9 @@ func TestGiftCardsRestorePointerStateAfterScrimCloses(t *testing.T) {
 			}
 			// No movement or extra frame between the dismissal and this click.
 			click(card)
+			// The info takes the keyboard back as the click comes, which has
+			// the router hand the click over in the frame after.
+			frame()
 			if p.gift == nil {
 				t.Fatal("the first click after dismissal did not open the gift")
 			}

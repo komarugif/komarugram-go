@@ -137,6 +137,7 @@ func (f *frozenView) Layout(gtx layout.Context, l localization.Catalog) {
 			})
 		})
 	}
+	f.modal.confirms(f.appeal.Clickable(), f.close.Clickable())
 	f.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return f.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

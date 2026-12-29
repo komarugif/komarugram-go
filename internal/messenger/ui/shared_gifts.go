@@ -214,7 +214,7 @@ func (p *chatInfo) layoutGiftTarget(gtx layout.Context, target *widget.Clickable
 		*target = widget.Clickable{}
 		return draw(gtx.Disabled())
 	}
-	return target.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, target, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return draw(gtx)
 	})
@@ -609,7 +609,7 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 			// As Telegram Desktop's addGiftLinkTON.
 			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return d.blockchain.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return clickTarget(gtx, &d.blockchain, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 						pointer.CursorPointer.Add(gtx.Ops)
 						link := l.Format("gift.blockchain_link", map[string]string{"arrow": "›"})
 						text := l.Format("gift.blockchain", map[string]string{"link": link})
@@ -634,7 +634,7 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 		if d.manage == nil && !g.Unique && g.Stars > 0 {
 			rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
-				return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &d.terms, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 					pointer.CursorPointer.Add(gtx.Ops)
 					return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
 				})

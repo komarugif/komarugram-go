@@ -240,5 +240,6 @@ func (s *sidebar) layoutMore(gtx layout.Context, current section, bd *blurBackdr
 		items = append(items, infoMenuItem{item: s.moreRows[e.key], icon: e.icon, text: e.title, chosen: e.active(current) || e.on})
 	}
 	at := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y-gtx.Dp(sidebarPadding))
+	s.moreMenu.holder = &s.moreDismiss
 	layoutActionMenu(gtx, &s.moreMenu, s.moreOpen, at, &s.moreDismiss, &s.morePanel, items, nil, 0, bd)
 }

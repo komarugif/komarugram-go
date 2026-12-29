@@ -580,9 +580,9 @@ func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord,
 	if replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}
-	date := s.laterDate(outgoing, sendLaterFileAfter)
-	if date != 0 {
-		req.SetScheduleDate(date)
+	date, err := s.scheduleRequest(outgoing, req, sendLaterFileAfter)
+	if err != nil {
+		return err
 	}
 	res, err := api.MessagesSendInlineBotResult(ctx, req)
 	if inlineExpired(err) {

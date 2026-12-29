@@ -13,6 +13,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/layout"
@@ -65,6 +66,9 @@ type chatList struct {
 	// been clicked.
 	shown  []int64
 	search *searchBar
+	// keys move the cursor over what the search found, while its field has
+	// the keyboard.
+	keys keynav.Keys
 	// panel searches messages too, when the store can; nil filters the
 	// chats by title only.
 	panel *searchPanel
@@ -145,7 +149,7 @@ type chatRow struct {
 
 func newChatList() *chatList {
 	return &chatList{
-		list:   scroll.List{List: layout.List{Axis: layout.Vertical}},
+		list:   scroll.List{List: layout.List{Axis: layout.Vertical}, OneStop: true},
 		rows:   make(map[int64]*chatRow),
 		search: newSearchBar(),
 	}
@@ -232,7 +236,10 @@ func (l *chatList) searching(sec section, narrow bool) bool {
 // Update returns what the user picked, if anything.
 func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.Catalog) (chatPick, bool) {
 	l.search.hint = catalog.T("chat.search")
-	l.search.Update(gtx)
+	if l.keys.Entered(l.search.Update(gtx)) && strings.TrimSpace(l.search.Text()) != "" {
+		// Enter with no row chosen opens the first, as in Telegram Desktop.
+		l.keys.EnterFirst()
+	}
 	if l.panel != nil && sec.kind == sectionSearch {
 		l.panel.Update(gtx, l.search.Text())
 		// A chat picked from what was found goes first in the search
@@ -272,6 +279,25 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		l.openStories(p)
 	}
 	return chatPick{}, false
+}
+
+// holdsKeyboard reports whether the keyboard is with a row of the list or
+// with its search.
+func (l *chatList) holdsKeyboard(gtx layout.Context) bool {
+	if gtx.Focused(&l.search.field) {
+		return true
+	}
+	for _, id := range l.shown {
+		if gtx.Focused(&l.row(id).click) {
+			return true
+		}
+	}
+	for _, it := range l.items {
+		if it.chat != nil && gtx.Focused(&l.row(it.chat.ID).click) || it.found != nil && gtx.Focused(&l.panel.foundRow(it.found.Message.Key).click) {
+			return true
+		}
+	}
+	return false
 }
 
 // storyPeers are the peers of the stories row shared by all chats and the
@@ -316,7 +342,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		// The results of the other tab slide in, as a tab's content does.
 		area := image.Rect(0, headerHeight, size.X, max(size.Y, headerHeight))
 		l.panel.tabs.Slide(gtx, area, func(gtx layout.Context) layout.Dimensions {
-			return l.layoutResults(gtx, selected, catalog)
+			return l.keys.Field(gtx, &l.search.field, func(gtx layout.Context) layout.Dimensions {
+				return l.layoutResults(gtx, selected, catalog)
+			})
 		})
 		if text := l.panel.failure(catalog); text != "" {
 			l.toast.Show(text)
@@ -458,6 +486,10 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		return dims
 	}
 	offset(listGtx, image.Pt(0, headerHeight), func(gtx layout.Context) layout.Dimensions {
+		if sec.kind == sectionSearch && !narrow {
+			all := rows
+			rows = func(gtx layout.Context) layout.Dimensions { return l.keys.Field(gtx, &l.search.field, all) }
+		}
 		if !recording {
 			return rows(gtx)
 		}
@@ -630,6 +662,7 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		button:     catalog.ChatTitle(c),
 		checkable:  true,
 		selected:   selected,
+		current:    selected,
 	}
 	if c.Kind == model.KindSecret && c.SecretPeer != 0 {
 		// The same peer can also have a story and an ordinary dialog.

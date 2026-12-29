@@ -249,11 +249,11 @@ func (v *mediaViewer) canEdit(m model.Message) bool {
 func (v *mediaViewer) canEditNow(m model.Message) bool {
 	// One shown alone is no file of a message: a link's preview, an article's.
 	profile := v.gallery == galleryProfile && model.IsProfilePhoto(m.Key.MessageID)
-	if m.Media == nil || m.NoForwards || m.Local() || m.Key.MessageID <= 0 && !profile || v.isStory(m) || m.StoryOf != nil || v.alone {
+	if m.Media == nil || m.NoForwards || m.Local() || m.Key.MessageID <= 0 && !profile && m.Scheduled == nil || v.isStory(m) || m.StoryOf != nil || v.alone {
 		return false
 	}
 	switch v.gallery {
-	case galleryPhotos, galleryGIFs, galleryShared:
+	case galleryPhotos, galleryGIFs, galleryShared, galleryQueue:
 	case galleryProfile:
 		// What a profile's photo plays is no file to edit: the photo is.
 		if m.Kind != model.MessagePhoto {
@@ -324,6 +324,10 @@ func (v *mediaViewer) canSaveEdit(m model.Message) bool {
 func (v *mediaViewer) canReplyEdit(m model.Message) bool {
 	if v.gallery == galleryProfile {
 		// A profile's photo is no message to reply to.
+		return false
+	}
+	if m.Scheduled != nil {
+		// Nor is one not sent yet, and a reply would go at once.
 		return false
 	}
 	if _, ok := v.source.(model.ComposerStore); !ok {
@@ -610,6 +614,9 @@ func (v *mediaViewer) updateEdit(gtx layout.Context, l localization.Catalog, ani
 // takeKeys takes the keys: Escape goes back a step at a time, and takes the
 // editor's own only here, never the viewer's.
 func (e *viewerEdit) takeKeys(gtx layout.Context, v *mediaViewer, l localization.Catalog) {
+	if gtx.Focused(nil) && !e.text.editing {
+		gtx.Execute(key.FocusCmd{Tag: &e.keys})
+	}
 	for {
 		ev, ok := gtx.Event(
 			key.FocusFilter{Target: &e.keys},

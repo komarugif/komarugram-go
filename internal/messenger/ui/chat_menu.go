@@ -55,7 +55,6 @@ const (
 	// Delete chat, or a basic group's Delete and leave.
 	chatMenuClear
 	chatMenuDelete
-	chatMenuSilent
 	chatMenuAutoDelete
 	chatMenuActions
 	// Private actions stay out of the cloud menu customization catalog.
@@ -87,7 +86,7 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		return []chatMenuAction{chatMenuSearch, chatMenuDelete}
 	}
 	if p.secret != nil {
-		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuSilent, chatMenuPin, chatMenuClear, chatMenuDelete}
+		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuPin, chatMenuClear, chatMenuDelete}
 	}
 	if p.thread {
 		return p.threadMenuActions()
@@ -97,9 +96,6 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
-	if p.composer != nil && p.composer.source != nil && p.kind != model.KindSaved && p.composer.permissions(p.chat).Any(model.SendText|model.SendAttachments) {
-		out = append(out, chatMenuSilent)
-	}
 	if source, ok := p.source.(historyTimerStore); ok && p.threadRoot == 0 && source.CanSetHistoryTimer(p.chat) {
 		out = append(out, chatMenuAutoDelete)
 	}
@@ -192,11 +188,6 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 	switch a {
 	case chatMenuAutoDelete:
 		return l.T("chat_menu.auto_delete")
-	case chatMenuSilent:
-		if p.composer != nil && p.composer.drafts[p.chat] != nil && p.composer.drafts[p.chat].silent {
-			return l.T("composer.with_sound")
-		}
-		return l.T("composer.silent_next")
 	case chatMenuRemoveNews:
 		return l.T("news.remove_channel")
 	case chatMenuRemoveChats:
@@ -246,8 +237,6 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
 	case chatMenuPin:
 		return iconPinMenu
-	case chatMenuSilent:
-		return iconNotificationsOff
 	case chatMenuAutoDelete:
 		return iconHistory
 	case chatMenuKey:
@@ -390,12 +379,6 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			continue
 		}
 		m.open = false
-		if a == chatMenuSilent {
-			d := p.composer.draft(p.chat)
-			d.silent = !d.silent
-			gtx.Execute(op.InvalidateCmd{})
-			return
-		}
 		if a == chatMenuAutoDelete {
 			p.historyTimer.open(p.chat)
 			gtx.Execute(op.InvalidateCmd{})
@@ -503,7 +486,8 @@ func (p *chatPage) layoutChatMenu(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, m.rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = p.messageMenu.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, m.rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()

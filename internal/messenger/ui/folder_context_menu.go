@@ -285,6 +285,7 @@ func (m *folderContextMenu) layout(gtx layout.Context, bd *blurBackdrop, l local
 			gtx.Execute(key.FocusCmd{Tag: &m.dismiss})
 			m.focus = false
 		}
+		m.menu.holder = &m.dismiss
 		layoutActionMenu(gtx, &m.menu, m.open, m.at, &m.dismiss, &m.panel, m.items, nil, 0, bd)
 		if !m.open && m.menu.bounds.Empty() {
 			m.items = nil
@@ -312,6 +313,7 @@ func (m *folderContextMenu) layout(gtx layout.Context, bd *blurBackdrop, l local
 	if m.confirmAction == folderRead {
 		msg, action = "folders.read_sure", "folders.context_read"
 	}
+	m.confirm.confirms(&m.accept.click)
 	m.confirm.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		return m.confirm.Card(gtx, func(gtx layout.Context) layout.Dimensions {

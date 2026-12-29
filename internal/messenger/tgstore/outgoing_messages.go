@@ -32,7 +32,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 		base.SenderName = ""
 	}
 	c.mu.Unlock()
-	if err := s.checkTimers(msg.Files, peer); err != nil {
+	if err := s.checkTimers(msg, peer); err != nil {
 		return nil, err
 	}
 	var messages []model.Message
@@ -172,7 +172,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 		c.pending.seq++
 		m.Key = model.MessageKey{AccountID: c.account, ChatID: chat, MessageID: model.MessageID(-(pendingIDBase + c.pending.seq))}
 		m.ContentRevision = model.Revision(m)
-		pending = append(pending, &pendingMessage{chat: chat, seq: c.pending.seq, msg: m})
+		pending = append(pending, &pendingMessage{scheduled: !msg.Schedule.IsZero(), chat: chat, seq: c.pending.seq, msg: m})
 	}
 	return pending, nil
 }
@@ -283,7 +283,10 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 	confirmed := make([]int, len(e.pending))
 	var scheduled map[int]int
 	if date != 0 {
-		scheduled = scheduledMessages(res)
+		if e.Request.Schedule.IsZero() {
+			defer s.finishGhostRequest()
+		}
+		scheduled = scheduledMessages(res, e.Peer.key())
 		if len(scheduled) == 0 {
 			// It was due by the time it came, and Telegram sent it at once.
 			s.wentOnline()
@@ -299,18 +302,31 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 			}
 		}
 		due, later := scheduled[id]
+		queued := 0
 		q.mu.Lock()
 		if later {
 			// Its id is one of the scheduled, not of the chat's messages.
-			if e.Scheduled == nil {
-				e.Scheduled = map[int64]int{}
+			// A manual schedule is complete once Telegram has it. Only
+			// Ghost.SendLater waits for a corresponding history message.
+			if e.Request.Schedule.IsZero() {
+				if e.Scheduled == nil {
+					e.Scheduled = map[int64]int{}
+				}
+				e.Scheduled[random], e.Due = id, max(e.Due, due)
+			} else {
+				queued = id
 			}
-			e.Scheduled[random], e.Due = id, max(e.Due, due)
 			id = 0
 		}
 		e.Done[random] = id
 		q.mu.Unlock()
 		q.uploads.remove(e.pending[index].msg.Key)
+		if queued != 0 && e.LocalEmoji {
+			m := e.Messages[index]
+			if err := s.keepScheduledEmoji(ctx, e.Peer.key(), queued, m.Text, e.localEmojiEntities(m.Entities)); err != nil {
+				return err
+			}
+		}
 		if id > 0 {
 			if e.LocalEmoji {
 				q.mu.Lock()

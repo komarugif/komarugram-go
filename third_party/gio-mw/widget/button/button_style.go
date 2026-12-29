@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/wdk/block"
+	"gio-mw/wdk/keynav"
 	"image"
 
 	"gioui.org/io/semantic"
@@ -84,6 +85,15 @@ func (s *widgetStyle) layout(gtx layout.Context) layout.Dimensions {
 	}
 	if s.bState == Disabled {
 		return desc.Layout(gtx, false, content)
+	}
+	if keynav.Add(gtx, s.bClickable, widgetDimensions.Size, false) {
+		ring := baseBox
+		ring.StrokeWidth = float32(gtx.Dp(wdk.FocusRingWidth))
+		col := s.getLabelColor()
+		if !s.bDrawText {
+			col = s.getIconColor()
+		}
+		paint.FillShape(gtx.Ops, col.AsNRGBA(), ring.Stroke(gtx))
 	}
 	return s.bClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		desc.Add(gtx.Ops)

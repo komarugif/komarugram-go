@@ -54,6 +54,7 @@ type Store struct {
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
 	outbox             outgoingQueue
+	scheduled          scheduledState
 	localPremium       atomic.Pointer[model.LocalPremium]
 	emojiPaid          sync.Map
 	// sendFailure is the last message that failed, until it is told.
@@ -230,6 +231,7 @@ func (s *Store) Load(ctx context.Context, api *tg.Client) error {
 		return err
 	}
 	s.goLoadStories(ctx, api)
+	s.refreshScheduledQueues()
 	s.startOutgoing()
 	return nil
 }

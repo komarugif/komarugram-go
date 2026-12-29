@@ -30,6 +30,12 @@ func TestPrivateFormatting(t *testing.T) {
 			t.Fatal("format lost", kind)
 		}
 	}
+	// There are no custom emoji here: the ordinary one of the text goes.
+	a.op(t, id, Operation{Kind: SendText, Text: text, Entities: []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 7}, {Kind: model.EntityBold, Offset: 3, Length: 5}}})
+	b.sync(t, Established)
+	if got := b.op(t, id, Operation{}); len(got[len(got)-1].Entities) != 1 {
+		t.Fatal("custom emoji", got[len(got)-1].Entities)
+	}
 	b.restart(t)
 	v, err := b.local.LocalHistory(t.Context(), id)
 	if err != nil || len(v) == 0 || len(v[0].Entities) != 1 || v[0].Entities[0].Kind != model.EntityBold {

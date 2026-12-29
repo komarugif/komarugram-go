@@ -681,15 +681,17 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		if msg.Path != "" {
 			after = sendLaterFileAfter
 		}
-		if date = s.laterDate(outgoing, after); date != 0 {
-			req.SetScheduleDate(date)
+		date, err = s.scheduleRequest(outgoing, req, after)
+		if err != nil {
+			return err
 		}
 		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
 		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
-		if date = s.laterDate(outgoing, sendLaterAfter); date != 0 {
-			req.SetScheduleDate(date)
+		date, err = s.scheduleRequest(outgoing, req, sendLaterAfter)
+		if err != nil {
+			return err
 		}
 		res, err = api.MessagesSendMessage(ctx, req)
 	}

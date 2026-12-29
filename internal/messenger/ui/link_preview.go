@@ -8,6 +8,7 @@ import (
 	"unicode/utf16"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"komarugram/internal/crash"
@@ -129,6 +130,8 @@ func (d *previewConsent) layout(gtx layout.Context, c *messageComposer, l locali
 			}
 		}
 	}
+	// Without the page nothing is asked of its site.
+	d.modal.confirms(&d.send.click, &d.without.click, &d.fetch.click)
 	if !d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(460), max(0, gtx.Constraints.Max.X-gtx.Dp(24)))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -174,7 +177,7 @@ func (d *previewConsent) layout(gtx layout.Context, c *messageComposer, l locali
 			}
 			button(&d.back, "history.cancel")
 			gtx.Constraints.Min.Y = 0
-			return d.list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+			return keynav.PlainList(gtx, &d.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 				return layout.Inset{Top: 6, Bottom: 2}.Layout(gtx, rows[i])
 			})
 		}, defaultCardPadding)

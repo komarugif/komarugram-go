@@ -27,6 +27,7 @@ import (
 // Telegram would not show as videos, and how far making MP4s of them came. It is
 // asked only with an FFmpeg to make them.
 type boxConvert struct {
+	delivery        delivery
 	modal           modal
 	radios          *radio.Radios[bool]
 	convert         bool
@@ -86,6 +87,7 @@ func (c *messageComposer) toConvert() []*boxFile {
 
 // askConvert opens the dialog, converting chosen first: what Telegram shows to all.
 func (d *boxConvert) askConvert() {
+	d.delivery = delivery{}
 	d.convert = true
 	d.radios = radio.NewRadios([]bool{true, false}, true, func(convert bool) { d.convert = convert })
 	d.job = nil
@@ -194,7 +196,7 @@ func (c *messageComposer) takeConverted(l localization.Catalog) {
 	}
 	switch {
 	case err == nil:
-		c.sendFiles(l)
+		c.sendFilesWith(l, d.delivery)
 	case !errors.Is(err, context.Canceled):
 		text := mediaErrorText(err)
 		if errors.Is(err, video.ErrNoH264Encoder) {
@@ -223,7 +225,7 @@ func (c *messageComposer) layoutConvert(gtx layout.Context, l localization.Catal
 		} else {
 			d.modal.Hide()
 			c.files.modal.focus = true
-			c.submitFiles()
+			c.submitFiles(l, d.delivery)
 			return
 		}
 	}
@@ -232,6 +234,7 @@ func (c *messageComposer) layoutConvert(gtx layout.Context, l localization.Catal
 		// frame without it.
 		d.radios.Update(gtx)
 	}
+	d.modal.confirms(&d.confirm.click)
 	shown := d.modal.Layout(gtx, d.job != nil, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

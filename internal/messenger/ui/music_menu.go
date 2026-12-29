@@ -24,7 +24,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -70,7 +69,7 @@ type musicMenu struct {
 	switches              map[string]*wdk.FloatTween
 	page, drawn           string
 	collapse, more, heart surface
-	outside, inside       widget.Clickable
+	outside, inside       wdk.ClickArea
 	rows                  map[string]*surface
 	list                  scroll.List
 	progress              tabRow
@@ -426,7 +425,7 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 	// The player dims under the menu, fading with it.
 	fillRect(gtx, token.MatColor{A: uint8(math.Round(98 * float64(visibility)))}, size)
 	if open {
-		m.outside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+		m.outside.Layout(gtx, size)
 	}
 	rows := p.menuRows(gtx, page, song, state, speed)
 	if m.rows == nil {
@@ -494,7 +493,7 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 			base = sc.Surface.Color
 		}
 		fillRect(gtx, base, panel)
-		m.inside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: panel} })
+		m.inside.Layout(gtx, panel)
 		if page == "speed" {
 			return m.speeds.layout(gtx, speed)
 		}

@@ -274,6 +274,7 @@ func (d *privacyDialog) showDeny() bool {
 
 func (d *privacyDialog) layout(gtx layout.Context, v *privacySettings, l localization.Catalog, caps model.PrivacyCapabilities, child bool) bool {
 	locked := child || d.picker != nil || d.save != nil
+	d.modal.confirms(&d.apply.click)
 	shown := d.modal.Layout(gtx, locked, func(gtx layout.Context) layout.Dimensions {
 		if locked {
 			gtx = gtx.Disabled()

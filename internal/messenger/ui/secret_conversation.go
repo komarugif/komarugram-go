@@ -208,6 +208,27 @@ func privateCard(action int, first, second string) (secretchat.Upload, bool) {
 	return u, true
 }
 
+// privateCardReady tells whether the form's contact or place may go.
+func (c *messageComposer) privateCardReady(p *secretPage) bool {
+	_, ok := privateCard(c.form-1, c.title.Text(), c.path.Text())
+	return ok && p.provisioned && p.results == nil && !c.draft(c.chat).sending
+}
+
+func (c *messageComposer) sendPrivateCard(p *secretPage, silent bool) {
+	u, ok := privateCard(c.form-1, c.title.Text(), c.path.Text())
+	if !ok || !c.privateCardReady(p) {
+		return
+	}
+	op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: silent, Files: []secretchat.Upload{u}}
+	d := c.draft(c.chat)
+	if d.reply != nil {
+		op.ReplyTo = int(d.reply.Key.MessageID)
+		d.reply = nil
+	}
+	p.begin(secretchat.List, op)
+	c.form = 0
+}
+
 func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog, p *secretPage, action int) layout.Dimensions {
 	first, second := "contact_name", "phone"
 	if action == attachPlace {
@@ -230,23 +251,14 @@ func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog
 						return textButton(gtx, &c.cancelForm, l.T("composer.cancel"))
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						u, ok := privateCard(action, c.title.Text(), c.path.Text())
-						d := c.draft(c.chat)
-						ready := ok && p.provisioned && p.results == nil && !d.sending && c.form == action+1
+						ready := c.form == action+1 && c.privateCardReady(p)
 						if c.confirm.Clicked(gtx) && ready {
-							op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: d.silent, Files: []secretchat.Upload{u}}
-							if d.reply != nil {
-								op.ReplyTo = int(d.reply.Key.MessageID)
-								d.reply = nil
-							}
-							p.begin(secretchat.List, op)
-							d.silent = false
-							c.form = 0
+							c.sendPrivateCard(p, false)
 						}
 						if !ready {
 							gtx = gtx.Disabled()
 						}
-						return textButton(gtx, &c.confirm, l.T("composer.send"))
+						return c.sendMenu.button(gtx, &c.confirm, l.T("composer.send"))
 					}))
 			}))
 	})
@@ -323,7 +335,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.consent.modal.Shown() || p.page.linkModal.Shown() || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.sendMenu.open || c.sendConfirm.modal.Shown() || c.consent.modal.Shown() || p.page.linkModal.Shown() || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {

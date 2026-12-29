@@ -119,6 +119,7 @@ func (d *emojiPacksDialog) layout(gtx layout.Context, p *chatPage, l localizatio
 			}
 		}
 	}
+	d.modal.confirms(&d.close.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y, gtx.Dp(140)+min(len(d.refs), 6)*gtx.Dp(56))

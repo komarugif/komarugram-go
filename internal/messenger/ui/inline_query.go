@@ -77,7 +77,9 @@ type inlinePanel struct {
 	hover         hoverPlay
 	menu          inlineMenu
 	selected      int
-	tips          tooltips
+	// entered is set while an Enter in the field chooses a result.
+	entered bool
+	tips    tooltips
 	// area is where the results are in the window, of areaSize.
 	area     viewerSource
 	areaSize image.Point
@@ -393,16 +395,21 @@ func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 		return
 	}
 	if m, ok := b.previewMessage(i); ok {
-		p.previewInline(&inlinePreview{composer: c, first: b.rows[0], opened: m})
+		p.previewInline(&inlinePreview{composer: c, first: b.rows[0], opened: m, entered: b.entered})
 	}
 }
 
-func (c *messageComposer) sendInline(i int) {
+func (c *messageComposer) inlineChoice(i int) *model.InlineChoice {
 	b := &c.inline
 	if c.chat != b.chat || i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
-		return
+		return nil
 	}
 	row := b.rows[i]
-	choice := (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(row.result, b.bot.Username)
-	c.submit(b.chat, model.OutgoingMessage{Inline: choice})
+	return (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(row.result, b.bot.Username)
+}
+
+func (c *messageComposer) sendInline(i int) {
+	if choice := c.inlineChoice(i); choice != nil {
+		c.submit(c.chat, model.OutgoingMessage{Inline: choice})
+	}
 }

@@ -162,6 +162,11 @@ func TestSendFilesTimersRefuseFallback(t *testing.T) {
 	if err := s.Send(t.Context(), 5, msg); !errors.Is(err, model.ErrTimerScheduled) {
 		t.Fatalf("scheduled timer: %v", err)
 	}
+	s.SetGhost(model.Ghost{})
+	msg.RandomID, msg.Schedule = 100, model.Schedule{At: time.Now().Add(time.Hour)}
+	if err := s.Send(t.Context(), 5, msg); !errors.Is(err, model.ErrTimerScheduled) {
+		t.Fatalf("timer with a date: %v", err)
+	}
 	if server.uploads != 0 || len(server.singles)+len(server.albums) != 0 {
 		t.Fatal("invalid selection reached Telegram")
 	}

@@ -87,6 +87,8 @@ func (m *mutation) formatMessage(msg *e2e.DecryptedMessage, entities []model.Ent
 	for _, e := range model.SortEntities(entities) {
 		o, n := e.Offset, e.Length
 		switch e.Kind {
+		case model.EntityEmoji:
+			// The text has the ordinary emoji in its place.
 		case model.EntityBold:
 			wire = append(wire, &e2e.MessageEntityBold{Offset: o, Length: n})
 		case model.EntityItalic:

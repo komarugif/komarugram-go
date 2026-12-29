@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/radio"
 
 	"gioui.org/layout"
@@ -474,10 +475,11 @@ func (p *settingsPage) overlayRules(gtx layout.Context, l localization.Catalog) 
 	u := &p.usage
 	v := &u.rules
 	if v.dialog.Shown() && u.snap != nil && v.prefs != nil {
+		v.dialog.confirms(&v.save.click)
 		v.dialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 			return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-				return v.scroll.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+				return keynav.PlainList(gtx, &v.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 					if v.kind == ruleDialogExceptions {
 						return p.layoutExceptions(gtx, l)
 					}

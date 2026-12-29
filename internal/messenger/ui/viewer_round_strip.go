@@ -155,7 +155,7 @@ func (r *roundStrip) layout(gtx layout.Context, v *mediaViewer, items []model.Me
 			size := rect.Size()
 			defer clip.Ellipse{Max: size}.Push(gtx.Ops).Pop()
 			st, im, loading := v.stripThumb(m, s.small)
-			return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return clickTarget(gtx, &st.click, size.Y/2, func(gtx layout.Context) layout.Dimensions {
 				title := m.SenderName
 				if v.inline != nil {
 					title, _, _ = inlineLabels(v.inline.composer.inline.rows[m.Key.MessageID-1].result, l)

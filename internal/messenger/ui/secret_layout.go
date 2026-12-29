@@ -8,8 +8,12 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -77,6 +81,27 @@ func (p *secretPage) layout(gtx layout.Context, l localization.Catalog) layout.D
 	p.expire(gtx)
 	sc := scheme(gtx)
 	fillRect(gtx, sc.SurfaceContainerLow, gtx.Constraints.Max)
+	page := func(gtx layout.Context) layout.Dimensions { return p.layoutScreen(gtx, l) }
+	if p.screen == "setup" {
+		// The form has fields and an Enter of its own.
+		return page(gtx)
+	}
+	// The page has the keyboard as a dialog does: Enter does what it asks,
+	// the arrows and Tab go over what is on it.
+	event.Op(gtx.Ops, p)
+	for {
+		if _, ok := gtx.Event(key.FocusFilter{Target: p}); !ok {
+			break
+		}
+	}
+	if gtx.Focused(nil) {
+		gtx.Execute(key.FocusCmd{Tag: p})
+	}
+	return keynav.Dialog{Holder: p, Main: []*widget.Clickable{&p.confirm.click}}.Layout(gtx, page)
+}
+
+func (p *secretPage) layoutScreen(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(840), gtx.Constraints.Max.X)
 		gtx.Constraints.Min = gtx.Constraints.Max
@@ -222,7 +247,7 @@ func (p *secretPage) prompt(gtx layout.Context, l localization.Catalog) layout.D
 					// Keep the new chat button in reach even with a long list.
 					middle = layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.Y = 0
-						return p.options.Layout(gtx, len(chats)+1, func(gtx layout.Context, i int) layout.Dimensions {
+						return keynav.PlainList(gtx, &p.options, len(chats)+1, func(gtx layout.Context, i int) layout.Dimensions {
 							if i == len(chats) {
 								return layout.Inset{Top: 12}.Layout(gtx, description)
 							}
@@ -291,7 +316,7 @@ func (p *secretPage) settings(gtx layout.Context, l localization.Catalog) layout
 		gtx.Constraints.Max.X = min(gtx.Dp(480), gtx.Constraints.Max.X)
 		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return card(gtx, func(gtx layout.Context) layout.Dimensions {
-				return p.options.Layout(gtx, len(secretTimers), func(gtx layout.Context, i int) layout.Dimensions {
+				return keynav.PlainList(gtx, &p.options, len(secretTimers), func(gtx layout.Context, i int) layout.Dimensions {
 					v := secretTimers[i]
 					var icon wdk.IconWidget = iconHistory
 					if v == p.state.TTL {

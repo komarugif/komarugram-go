@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
@@ -51,7 +52,7 @@ func (b *filesBox) hasTimer() bool {
 }
 
 func (p *chatPage) canTimeAttachment(f *boxFile) bool {
-	if !f.ready {
+	if !f.ready || p.queue != nil || p.composer != nil && p.composer.files.edit != nil {
 		return false
 	}
 	if p.secret != nil {
@@ -135,7 +136,7 @@ func (b *filesBox) layoutTimer(gtx layout.Context, secret *secretPage, l localiz
 				vspace(8),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.Y = 0
-					return d.list.Layout(gtx, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
+					return keynav.PlainList(gtx, &d.list, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
 						seconds := d.choices[i]
 						title := attachmentDuration(l, seconds)
 						if seconds == 0 && secret != nil {

@@ -143,6 +143,7 @@ func (d *newsInterestDialog) layout(gtx layout.Context, a *App) {
 			}
 		}
 	}
+	d.modal.confirms(&d.close.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(460), gtx.Constraints.Max.X)
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

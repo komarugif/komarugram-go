@@ -37,6 +37,7 @@ func (t *avatarViewerTarget) Clicked(gtx layout.Context) bool {
 
 func (t *avatarViewerTarget) layout(gtx layout.Context, scale float32, draw layout.Widget) layout.Dimensions {
 	dims := t.Clickable.Layout(gtx, draw)
+	focusMark(gtx, &t.Clickable, dims.Size, avatarShape(gtx, dims.Size).NW)
 	if t.viewer != nil && gtx.Enabled() {
 		t.shape, t.scale = avatarShape(gtx, dims.Size), scale
 		trackViewerRelease(gtx, &t.release, dims.Size)

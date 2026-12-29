@@ -169,6 +169,7 @@ func (d *reactedDialog) layout(gtx layout.Context, p *chatPage, l localization.C
 			d.list = scroll.List{}
 		}
 	}
+	d.modal.confirms(&d.close.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y, gtx.Dp(560))

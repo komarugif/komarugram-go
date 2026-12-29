@@ -21,6 +21,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/f32"
@@ -62,6 +63,8 @@ type composerResult struct {
 	chat    int64
 	request model.OutgoingMessage
 	err     error
+	// takesField is submitWith's.
+	takesField bool
 }
 type pickerResult struct {
 	generation uint64
@@ -79,7 +82,18 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
-	consent     previewConsent
+	consent  previewConsent
+	sendMenu sendMenu
+	// fileEdits are the changes of messages' files on their way, and
+	// fileEditSeq counts them as they come and go: see composer_attach.go.
+	fileEdits   []*fileEdit
+	fileEditSeq int
+	// queue is set while the composer is on the page of scheduled messages:
+	// what it sends asks for a date, and tells the chat nothing.
+	queue *scheduledView
+	// emojiOnly leaves the picker its emoji alone, without tabs: see
+	// composer_send_emoji.go.
+	emojiOnly   bool
 	audioReturn *inlineAudioReturn
 	inline      inlinePanel
 	// inlineDismissed is the track link whose implicit inline panel the
@@ -154,7 +168,7 @@ type messageComposer struct {
 	drafts                 map[int64]*messageDraft
 	chat                   int64
 	attach, smile          surface
-	dismiss                widget.Clickable
+	dismiss                wdk.ClickArea
 	send                   surface
 	pickerOpen, attachOpen bool
 	tab                    model.PickerTab
@@ -435,6 +449,12 @@ func randomMessageID() int64 {
 	return v
 }
 func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
+	c.submitWith(chat, msg, false)
+}
+
+// submitWith sends msg to chat. takesField tells that its text began as the
+// message field's, though msg is not one of the field: sent, it empties it.
+func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, takesField bool) {
 	d := c.draft(chat)
 	if err := c.checkMessage(chat, msg); err != nil {
 		d.err = err
@@ -443,7 +463,6 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	if d.sending || c.source == nil {
 		return
 	}
-	msg.Silent = msg.Silent || d.silent
 	if d.reply != nil && msg.ReplyTo == 0 {
 		msg.ReplyTo = d.reply.Key.MessageID
 	}
@@ -467,15 +486,24 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 		d.err = err
 		return
 	}
+	if c.queue != nil && msg.Schedule.IsZero() {
+		c.sendMenu.asked = &msg
+		c.invalidate()
+		return
+	}
 	d.text = d.editor.Text()
 	draft := msg.Text
-	if msg.Inline != nil {
+	if msg.Inline != nil || takesField {
 		draft = d.text
 	}
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
-	c.noteSent(chat)
+	if msg.Schedule.IsZero() {
+		c.noteSent(chat)
+	} else {
+		c.invalidate()
+	}
 	go func() {
 		defer crash.Recover("send", func(e *crash.Panic) {
 			select {
@@ -493,7 +521,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 			err = c.source.Send(ctx, chat, msg)
 		}
 		select {
-		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft}:
+		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft, takesField: takesField}:
 			c.invalidate()
 		case <-c.ctx.Done():
 		}
@@ -509,10 +537,27 @@ func (c *messageComposer) submitText() {
 		c.submit(c.chat, *d.pending)
 		return
 	}
+	c.submitTextWith(model.Schedule{}, false)
+}
+
+// sendText sends what the field holds. What was refused for its date asks
+// for another: the same one would be refused again.
+func (c *messageComposer) sendText(gtx layout.Context, p *chatPage, d *messageDraft, l localization.Catalog) {
+	if d.pending == nil || !errors.Is(d.err, model.ErrScheduleTooSoon) || !c.canScheduleText(p, d) {
+		c.submitText()
+		return
+	}
+	c.sendMenu.dialog.open(gtx.Now, p.kind == model.KindSaved, d.repeats() && canRepeat(c.source))
+	c.sendMenu.dialog.update(gtx, l)
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
+	d := c.draft(c.chat)
 	if strings.TrimSpace(d.editor.Text()) == "" {
 		return
 	}
-	msg := model.OutgoingMessage{Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)}
+	msg := model.OutgoingMessage{Schedule: when, Silent: silent, Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)}
 	if c.consent.modal.Shown() {
 		return
 	}
@@ -551,7 +596,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 			store.SendSecretTyping(c.chat)
 		}
 	}
-	if g, ok := c.source.(model.GhostStore); ok && strings.TrimSpace(next) != "" {
+	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
 }
@@ -563,12 +608,12 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 func (c *messageComposer) tellAction(chat int64) {
 	g, ok := c.source.(model.GhostStore)
 	switch {
-	case !ok:
+	case !ok || c.queue != nil:
 	case c.recording != nil && c.recording.round != nil:
 		if c.control.phase == recordActive {
 			g.SendAction(c.recording.chat, model.ActionRecordRound)
 		}
-	case c.recording != nil:
+	case c.recording != nil && c.control.phase == recordActive:
 		g.SendAction(c.recording.chat, model.ActionRecordVoice)
 	case c.pickerOpen && c.tab == model.PickerStickers:
 		g.SendAction(chat, model.ActionChooseSticker)
@@ -591,7 +636,7 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if !c.pickerOpen && gtx.Focused(&c.search) || c.form == 0 && (gtx.Focused(&c.title) || gtx.Focused(&c.path)) {
 		free = true
 	}
-	if !free || c.form != 0 || c.recording != nil || c.wallet.Shown() {
+	if c.sendMenu.open || c.sendMenu.dialog.modal.Shown() || !free || c.form != 0 || c.recording != nil || c.wallet.Shown() {
 		return
 	}
 	manualFocus, _ := c.inputPrefs()
@@ -630,7 +675,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			d.restoring = false
 		}
 	}
-	c.walletInUserChat = p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
+	c.walletInUserChat = c.queue == nil && p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
 	if hide := c.paidHidden(gtx, chat); hide != c.hidingPaid {
 		c.hidingPaid = hide
 		c.page, c.pageLoaded = model.PickerPage{}, false
@@ -639,6 +684,8 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.sendMenu = sendMenu{}
+		c.sendConfirm.modal.Hide()
 		c.cancelRecording()
 		c.inline.reset()
 		c.inlineDismissed = ""
@@ -685,12 +732,15 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 					c.control.phase = recordError
 				}
 			}
-			if r.err != nil {
+			if r.err != nil && r.request.Schedule.IsZero() {
 				c.forgetSent(r.chat)
 			}
+			if when := r.request.Schedule; r.err == nil && r.chat == chat && !when.IsZero() {
+				p.toast.Show(scheduledNotice(when, l))
+			}
 			if r.err == nil {
-				d.silent = false
-				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
+				ofField := r.takesField || r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0
+				if ofField && d.editor.Text() == r.draft {
 					if c.textOnly() || p.secret != nil {
 						// Forget the sent text, including the editor's undo stack.
 						delete(c.drafts, r.chat)
@@ -724,7 +774,9 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		case r := <-c.featuredResults:
 			c.takeFeaturedPack(r)
 		case r := <-c.voiceResults:
-			if r.err != nil {
+			if r.review != nil {
+				c.takeVoiceReview(r)
+			} else if r.err != nil {
 				c.draft(r.chat).err = r.err
 			} else if r.path != "" {
 				note := r.note
@@ -735,7 +787,9 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			c.choosing = false
 			if p.err != nil {
 				c.draft(p.chat).err = p.err
-			} else if p.path != "" {
+			} else if p.path != "" && (!p.queued || c.queue != nil) {
+				// Chosen on the page of scheduled messages, it does not go
+				// at once from the chat.
 				note := p.note
 				c.submit(p.chat, model.OutgoingMessage{Path: p.path, Voice: &note})
 			}
@@ -757,7 +811,11 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				// Chosen from the attachment menu or the box itself.
 				if len(f.paths) > 0 {
 					c.ownCopies(f.paths)
-					c.files.addPaths(c, f.paths, f.form == 2)
+					if f.edit != nil {
+						c.files.editPaths(c, f.paths, f.edit)
+					} else {
+						c.files.addPaths(c, f.paths, f.form == 2)
+					}
 				}
 			case f.form == c.form && f.path != "":
 				fillField(&c.path, f.path)
@@ -770,6 +828,12 @@ drained:
 	c.enforcePermissions(gtx)
 	permissions := c.permissions(chat)
 	d := c.draft(chat)
+	// Before the menu of Send, which may take the frame: a composer not seen
+	// drops its recording (App.Layout).
+	c.control.visible = true
+	if c.updateSendMenu(gtx, p, d, l) {
+		return
+	}
 	if p.frozen.Frozen() {
 		c.cancelRecording()
 		return
@@ -843,11 +907,10 @@ drained:
 		if !c.textOnly() {
 			c.editKeys(gtx, chat, d, p)
 		}
-		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
-		if changed {
+		if updateCopy(gtx, &d.editor, d.entities) {
 			c.textChanged(d)
 		}
-		if err != nil {
+		if err := c.updatePaste(gtx, &d.editor, &c.paste, &d.entities, func() { c.textChanged(d) }); err != nil {
 			d.err = err
 		}
 		for {
@@ -873,19 +936,27 @@ drained:
 		if c.suggesting() && c.suggestions.selected >= 0 {
 			c.chooseSuggestion(gtx, d, c.suggestions.rows[c.suggestions.selected])
 		} else if !c.inline.active() {
-			c.submitText()
+			c.sendText(gtx, p, d, l)
 		} else if c.inlineVisible() && !c.inline.menu.open {
 			if c.inline.implicit && c.inline.selected < 0 {
 				// The field holds a link the user pasted, not a query
 				// typed after a bot: Enter sends it as the message.
 				c.submitText()
 			} else {
+				c.inline.entered = true
 				c.chooseInline(p, c.inline.selected)
+				c.inline.entered = false
 			}
 		}
 	}
 	c.updatePickerSearch(gtx)
 	pickerAllowed := !c.textOnly() && permissions.Any(model.SendText|model.SendSticker|model.SendGIF)
+	if p.scheduled.toggle.Clicked(gtx) && p.scheduled.offered(chat, d) {
+		c.pickerOpen, c.attachOpen, c.fieldMenu.open = false, false, false
+		gtx.Execute(key.FocusCmd{})
+		p.openScheduled()
+		return
+	}
 	if c.giftClick.Clicked(gtx) && p.giftTaker(chat).Button {
 		p.sendGift()
 	}
@@ -911,7 +982,11 @@ drained:
 		}
 	}
 	c.hoverPicker(gtx, l, pickerAllowed)
-	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
+	if attach := c.attach.Clicked(gtx); attach && d.editing != nil {
+		if e := c.editingFile(d); e != nil {
+			c.chooseEdit(e)
+		}
+	} else if attach && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
 		if c.attachOpen && !c.fingerKeepsFocus() {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
@@ -923,7 +998,7 @@ drained:
 		if c.inline.active() && !c.inline.implicit {
 			c.cancelInline(gtx, d)
 		} else {
-			c.submitText()
+			c.sendText(gtx, p, d, l)
 		}
 	}
 	if c.dismiss.Clicked(gtx) {
@@ -987,7 +1062,9 @@ func flatEditor(gtx layout.Context, e *widget.Editor, hint string) layout.Dimens
 	}
 	e.LineHeight = style.LineHeight
 	e.Label = hint
-	return e.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, textOp, selection)
+	dims := e.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, textOp, selection)
+	keynav.AddField(gtx, e, dims.Size)
+	return dims
 }
 
 const (
@@ -1127,9 +1204,6 @@ func (c *messageComposer) farIcon(gtx layout.Context, chat int64, send bool) wdk
 	to, from, fromColor := mic, iconSend, sc.Primary.Color
 	if send {
 		to, from, fromColor = iconSend, mic, sc.SurfaceVariant.OnColor
-		if c.draft(chat).silent {
-			to = iconNotificationsOff
-		}
 	}
 	if c.farSwitched.IsZero() {
 		return to
@@ -1232,7 +1306,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Telegram Desktop.
 		c.askDelete = nil
 		parts := []model.Message{*m}
-		p.openDeleteParts(gtx, parts, p.rightsFor(parts))
+		if p.queue != nil {
+			p.queue.ask(gtx, actionDelete, parts)
+		} else {
+			p.openDeleteParts(gtx, parts, p.rightsFor(parts))
+		}
 	}
 	if p.frozen.Frozen() {
 		// A frozen account cannot send: the bar tells why, as Telegram
@@ -1289,7 +1367,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		return layout.Dimensions{Size: size}
 	}
 	if c.pickerOpen || c.attachOpen || c.form != 0 {
-		c.dismiss.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+		c.dismiss.Layout(gtx, size)
 	}
 	// above is the top of the composer, the reply strip included: what
 	// opens from the composer opens over it.
@@ -1326,6 +1404,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			fillRect(gtx, sc.OutlineVariant, image.Pt(s.X, gtx.Dp(1)))
 		}
 		event.Op(gtx.Ops, c)
+		scheduleText := c.canScheduleText(p, d)
 		// Square slots put the icons' circles at the centers of the
 		// capsule's rounded ends, as far from its edges across as along.
 		iconWidth := barSlot(gtx, s)
@@ -1333,7 +1412,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(x, row.Min.Y, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				rights := c.permissions(chat)
-				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
+				disabled := click == &c.attach && (d.editing == nil && len(c.attachmentOrder()) == 0 || d.editing != nil && c.editingFile(d) == nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
 				if disabled {
 					gtx = gtx.Disabled()
@@ -1351,6 +1430,12 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 					content = content.SetOpacity(0.38)
 				}
 				style := surfaceStyle{area: circle, radius: d / 2, background: content.SetOpacity(0), content: content, button: label}
+				if r := c.recording; r != nil && click == &c.send && r.menu != nil && !disabled {
+					defer r.menu.target(gtx, size)
+				}
+				if click == &c.send && !disabled && scheduleText {
+					defer c.sendMenu.target(gtx, size)
+				}
 				if click == &c.micClick && !disabled {
 					defer c.layoutRecordButton(gtx, circle)
 					if !c.videoMode() {
@@ -1411,9 +1496,6 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			button(s.X-iconWidth, &c.micClick, c.farIcon(gtx, chat, false), l.T(name))
 		case farWrite:
 			label := l.T("composer.send")
-			if d.silent {
-				label = l.T("composer.send_silent")
-			}
 			if d.sending {
 				label = l.T("composer.sending")
 			}
@@ -1432,8 +1514,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			icon, label := p.toggleKeyboard(gtx, chat, l)
 			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
 		}
+		extra := fieldRight
+		if v := &p.scheduled; v.offered(chat, d) {
+			button(fieldRight, &v.toggle, iconCalendar, l.T(scheduledTitle(p.kind)))
+			drawBadgeRight(gtx, image.Pt(fieldRight+iconWidth, gtx.Dp(2)), len(v.items), sc.Primary.Color, sc.Primary.OnColor)
+			extra += iconWidth
+		}
 		if c.offersGift(p, chat, d) {
-			button(fieldRight, &c.giftClick, iconGift, l.T("gift_send.title"))
+			button(extra, &c.giftClick, iconGift, l.T("gift_send.title"))
 		}
 		inRect(gtx, image.Rect(fieldLeft, 0, fieldRight, s.Y), func(gtx layout.Context) layout.Dimensions {
 			if !c.permissions(chat).Allows(model.SendText) {
@@ -1512,7 +1600,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		order := c.attachmentOrder()
 		h := min(gtx.Dp(48)*len(order), max(0, settled-gtx.Dp(8)))
 		area := image.Rect(pad, settled-h-gtx.Dp(8), pad+w, settled-gtx.Dp(8))
-		c.attachMenu.Layout(gtx, c.attachOpen, area, menuFromBottomLeft, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
+		c.attachMenu.quiet = c.touch.byFinger()
+		c.attachMenu.LayoutItems(gtx, c.attachOpen, area, menuFromBottomLeft, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
 			menuSize := gtx.Constraints.Max
 			sc := scheme(gtx)
 			defer clip.UniformRRect(image.Rectangle{Max: menuSize}, gtx.Dp(12)).Push(gtx.Ops).Pop()
@@ -1572,6 +1661,20 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	c.layoutFieldMenu(gtx, d, p, l)
 	return layout.Dimensions{Size: size}
 }
+func (c *messageComposer) sendTasks(l localization.Catalog, choice delivery) {
+	msg := model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: strings.TrimSpace(c.title.Text())}
+	for _, task := range strings.Split(c.tasks.Text(), "\n") {
+		if task = strings.TrimSpace(task); task != "" {
+			msg.Tasks = append(msg.Tasks, task)
+		}
+	}
+	if len(msg.Tasks) == 0 {
+		c.draft(c.chat).err = fmt.Errorf("%s", l.T("composer.items"))
+		return
+	}
+	c.submit(c.chat, msg)
+}
+
 func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog, p *chatPage) {
 	if c.form != 0 {
 		c.formShown = c.form
@@ -1618,28 +1721,11 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 			}()
 		}
 		if c.confirm.Clicked(gtx) {
-			msg := model.OutgoingMessage{}
-			if form != 3 {
-				// The path typed opens the box, as a file chosen does.
-				if path := strings.TrimSpace(c.path.Text()); path != "" {
-					c.form = 0
-					c.files.addPaths(c, []string{path}, form == 2)
-				}
-			}
 			if form == 3 {
-				msg.Path = ""
-				msg.Text = strings.TrimSpace(c.title.Text())
-				for _, task := range strings.Split(c.tasks.Text(), "\n") {
-					if task = strings.TrimSpace(task); task != "" {
-						msg.Tasks = append(msg.Tasks, task)
-					}
-				}
-				if len(msg.Tasks) == 0 {
-					c.draft(c.chat).err = fmt.Errorf("%s", l.T("composer.items"))
-				}
-			}
-			if form == 3 && len(msg.Tasks) > 0 {
-				c.submit(c.chat, msg)
+				c.sendTasks(l, delivery{})
+			} else if path := strings.TrimSpace(c.path.Text()); path != "" {
+				c.form = 0
+				c.files.addPaths(c, []string{path}, form == 2)
 			}
 		}
 		return layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1673,7 +1759,12 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 						return textButton(gtx, &c.browse, l.T("composer.browse"))
 					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return textButton(gtx, &c.cancelForm, l.T("composer.cancel"))
-					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &c.confirm, l.T("composer.send")) }))
+					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if form == 3 {
+							return c.sendMenu.button(gtx, &c.confirm, l.T("composer.send"))
+						}
+						return textButton(gtx, &c.confirm, l.T("composer.send"))
+					}))
 				}),
 			)
 		})

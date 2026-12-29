@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -47,18 +48,25 @@ type modal struct {
 	focus      bool
 	field      event.Tag
 	visibility wdk.FloatTween
-	scrim      widget.Clickable
+	scrim      wdk.ClickArea
 	// panel takes the clicks on the dialog itself, which would otherwise
 	// reach the scrim.
 	panel struct{}
 	// back, if set, handles Escape first: it reports whether it went back
 	// within the dialog, which then stays open.
 	back func() bool
+	// enterKey is what Enter does while the keyboard is with the dialog and
+	// not with another of its buttons. The owner names the buttons in every
+	// frame, with confirms.
+	enterKey keynav.Dialog
 	// canClose lets the owner defer dismissal, including scrim clicks.
 	canClose func() bool
 	// toast tells the outcome of what was done in the dialog, at its
 	// bottom.
 	toast toast
+	// shift moves the dialog from the middle of the area to a side, for what
+	// is beside it.
+	shift int
 	// visible is how much the dialog showed in the frame drawn last.
 	visible float32
 }
@@ -71,6 +79,21 @@ func (m *modal) Entered() bool { return m.shown && !m.closing && m.visible >= 1 
 func (m *modal) Open() {
 	*m = modal{shown: true, focus: true, back: m.back, canClose: m.canClose, field: m.field}
 }
+
+// confirms names the button that Enter clicks in this frame, the dialog's
+// main action: of several, the first that is laid out and enabled. A dialog
+// that comes unasked, over what the user may be typing, names none, or one
+// that does no harm.
+func (m *modal) confirms(buttons ...*widget.Clickable) { m.enterKey.Main = buttons }
+
+// confirmsPayment is confirms for what sends money: an Enter held since the
+// step before does not count.
+func (m *modal) confirmsPayment(buttons ...*widget.Clickable) {
+	m.enterKey.Main, m.enterKey.Held = buttons, true
+}
+
+// enter clicks the main button, for an Enter in a field of the dialog.
+func (m *modal) enter() { m.enterKey.Entered = true }
 
 // Close animates the dialog out; Layout reports when it is done.
 func (m *modal) Close() {
@@ -152,7 +175,7 @@ func (m *modal) Layout(gtx layout.Context, locked bool, content layout.Widget) b
 	paint.Fill(gtx.Ops, scrim.AsNRGBA())
 	// The keyboard focus target lies under the scrim, which takes the clicks.
 	event.Op(gtx.Ops, m)
-	m.scrim.Layout(gtx, func(layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+	m.scrim.Layout(gtx, size)
 	if m.focus {
 		var tag event.Tag = m
 		if m.field != nil {
@@ -160,14 +183,22 @@ func (m *modal) Layout(gtx layout.Context, locked bool, content layout.Widget) b
 		}
 		gtx.Execute(key.FocusCmd{Tag: tag})
 		m.focus = false
+	} else if gtx.Focused(nil) {
+		// What had the focus in the dialog is gone, or let go of it.
+		gtx.Execute(key.FocusCmd{Tag: m})
 	}
 
 	macro := op.Record(gtx.Ops)
 	inner := gtx
 	inner.Constraints = layout.Constraints{Max: size}
-	dims := content(inner)
+	enterKey := m.enterKey
+	m.enterKey, enterKey.Holder = keynav.Dialog{}, m
+	if locked {
+		enterKey.Main = nil
+	}
+	dims := enterKey.Layout(inner, content)
 	call := macro.Stop()
-	defer op.Offset(size.Sub(dims.Size).Div(2)).Push(gtx.Ops).Pop()
+	defer op.Offset(size.Sub(dims.Size).Div(2).Add(image.Pt(m.shift, 0))).Push(gtx.Ops).Pop()
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.panel)
 	area.Pop()

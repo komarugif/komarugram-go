@@ -64,6 +64,12 @@ const (
 	actionSaveMusic
 	actionRetryOutgoing
 	actionCancelOutgoing
+	actionSendNow
+	actionReschedule
+	actionAttachFile
+	actionReplaceFile
+	actionAddFiles
+	actionDetachFile
 	menuActions
 )
 
@@ -176,14 +182,26 @@ func (p *chatPage) menuMessage() (model.Message, bool) {
 
 // menuText is the text Copy Text copies: the message's, or an album's
 // caption.
-func menuText(m model.Message) string {
-	var texts []string
+func menuText(m model.Message) string { return menuRich(m).Text }
+
+// menuRich is menuText with the formatting a field keeps.
+func menuRich(m model.Message) model.RichText {
+	var out model.RichText
 	for _, part := range messageParts(m) {
-		if part.Text != "" {
-			texts = append(texts, part.Text)
+		if part.Text == "" {
+			continue
 		}
+		if out.Text != "" {
+			out.Text += "\n"
+		}
+		at := u16Len(out.Text)
+		for _, e := range model.EditableEntities(part) {
+			e.Offset += at
+			out.Entities = append(out.Entities, e)
+		}
+		out.Text += part.Text
 	}
-	return strings.Join(texts, "\n")
+	return out
 }
 
 // menuSelectedText is the text selected in m, when some is.
@@ -270,6 +288,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 		}
 		return p.secretMenuActions(m)
 	}
+	if p.queue != nil {
+		return p.queue.actions(m)
+	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
 	}
@@ -290,6 +311,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	selected := p.selection.selected[m.Key.MessageID]
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
+	}
+	if !selected {
+		out = append(out, p.attachActions(m)...)
 	}
 	protected := false
 	for _, part := range parts {
@@ -524,6 +548,46 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	}
 	parts := messageParts(m)
+	if p.attachDo(gtx, a, m) {
+		return
+	}
+	if p.queue != nil {
+		switch a {
+		case actionRetryOutgoing, actionCancelOutgoing:
+			// The row ID is its position in the scheduled overlay. The
+			// outbox needs the original key, owned by the parent chat.
+			if _, ok := p.uploading(gtx, m); ok && a == actionCancelOutgoing {
+				for _, part := range parts {
+					p.cancelUpload(part)
+				}
+			} else if m.Scheduled != nil && m.Scheduled.ID < 0 {
+				if a == actionCancelOutgoing {
+					for _, part := range parts {
+						p.queue.erase(true, part.Scheduled.ID)
+					}
+				}
+				m.Key.MessageID = model.MessageID(m.Scheduled.ID)
+				p.overChat.menuDo(gtx, a, m, l)
+			}
+			return
+		case actionEdit:
+			if part, ok := p.editablePart(m); ok {
+				p.composer.startEdit(gtx, p.chat, part, p.kind)
+			}
+			return
+		case actionSendNow, actionReschedule, actionDelete:
+			if p.selection.selected[m.Key.MessageID] {
+				parts = p.selectedParts()
+			}
+			if a == actionReschedule {
+				// The date is that of the whole album, or of all a request
+				// on this device sends.
+				parts = parts[:1]
+			}
+			p.queue.ask(gtx, a, parts)
+			return
+		}
+	}
 	copyText := func(text string) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
 	}
@@ -547,7 +611,7 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 			copySelection(gtx, r)
 		}
 	case actionCopyText:
-		copyText(menuText(m))
+		copyRich(gtx, menuRich(m), nil)
 	case actionCopyLink:
 		if link, public, ok := p.menuLink(m); ok {
 			copyText(link)
@@ -687,6 +751,18 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("outbox.retry")
 	case actionCancelOutgoing:
 		return l.T("outbox.cancel")
+	case actionSendNow:
+		return l.T("schedule.send_now")
+	case actionReschedule:
+		return l.T("schedule.reschedule")
+	case actionAttachFile:
+		return l.T("attachment.attach")
+	case actionReplaceFile:
+		return l.T("editor.replace")
+	case actionAddFiles:
+		return l.T("attachment.add")
+	case actionDetachFile:
+		return l.T("attachment.detach")
 	case actionReply:
 		return l.T("menu.reply")
 	case actionEdit:
@@ -777,6 +853,18 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRepeat
 	case actionCancelOutgoing:
 		return iconDelete
+	case actionSendNow:
+		return iconSend
+	case actionReschedule:
+		return iconCalendar
+	case actionAttachFile:
+		return iconAttach
+	case actionReplaceFile:
+		return iconRefresh
+	case actionAddFiles:
+		return iconAttachPhoto
+	case actionDetachFile:
+		return iconClose
 	case actionReply:
 		return iconReply
 	case actionEdit:
@@ -885,7 +973,8 @@ func (p *chatPage) menuLayout(gtx layout.Context, l localization.Catalog) {
 		// A closing menu lets clicks through to the messages under it.
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	}
-	m.menu.Layout(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = p.messageMenu.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

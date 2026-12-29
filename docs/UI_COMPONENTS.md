@@ -185,6 +185,8 @@ in it, and the widths on both sides of the limit.
 | Component | Use it for |
 |---|---|
 | `surface` + `surfaceStyle` | Anything clickable: background of the selected state, hover and press state layer, ripple, pointer cursor, its class, name and selection to accessibility (see "Semantics"). Rows, chips, tabs and text buttons all embed it. |
+| `calendar` (`calendar.go`) | A month grid with Monday first. Pass the selected day and inclusive limits in one time zone to `Update`, keep its returned day and pass it to `Layout`. Browsing months leaves the selection alone. |
+| `timePicker` (`calendar.go`) | Two numeric `textField`s for local hours and minutes. Call `Set` when opening a form, then `Update` before `Layout`. `On(day)` rejects invalid numbers and local times skipped by daylight saving. The caller checks its own date limits. |
 | `textButton(gtx, *surface, text)` | A text-only button in the primary color, as in dialogs and status lines. |
 | `tonalButton(gtx, *surface, text, count)` | A filled button in the secondary container color with an optional count, as the actions over selected messages. Where those do not fit the header, as in a phone's window, `selectionBar.layoutNarrow` draws them as Telegram for Android does: the cross and the count at the start, icons with tooltips at the end. |
 | `navigationButton` | Icon and title with a 48 dp target, for navigation controls. Header back buttons keep `backButtonGap` (8 dp) before the following title or avatar, as settings and comments do. |
@@ -223,7 +225,7 @@ in it, and the widths on both sides of the limit.
 | `folderChip` (`folderbar.go`) | A capsule that is selected or not, with an optional counter: folders in the compact layout, sections of the search, a profile's collectible usernames. Put several in a horizontal `scroll.List`. |
 | `richLabel` (`rich_label.go`) | A label of `model.TextRun`s: bold and italic parts, custom emoji drawn as their pictures in a square of their own. A custom emoji Telegram marks of the text's color (`MessageMedia.TextColor`, `chatmedia.Manager.TextColored`) is its shape in the text's color, as Telegram Desktop draws it, here and wherever custom emoji are drawn: `emojiFrame`, `imageOps.Colored`. `maxLines: 1` cuts one line with an ellipsis. `markedRuns` makes the runs of a catalog's text whose bold parts are between `**`, as Telegram Desktop's `lng_…` texts mark them. |
 | `motionTrack`, `drawStreak` (`motion_blur.go`) | Motion blur, as a camera's 180° shutter: `motionTrack.Streak` is how far a picture moved while the shutter was open (none on its first frame or after it stood still), and `drawStreak` draws the picture as the average of where it was, in premultiplied colors, which blending lays over the background exactly (drawing copies half transparent would not). It asks for the next frame, in which a picture that stopped is sharp. Only with `animate`; the picture must be an image: `App.avatarSprite` makes one of an avatar, a photo cut to its shape or the initials drawn once by the GPU off the frame. The cover's gifts streak in flight, its avatar as it moves into the header. |
-| `modal` (`modal.go`) | Its optional `canClose` callback may defer dismissal, including clicks on the scrim, while the owner asks about unsaved changes. A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
+| `modal` (`modal.go`) | Enter clicks the button its owner names with `confirms`, and Tab stays in it ("Navigation with the keyboard"). Its optional `canClose` callback may defer dismissal, including clicks on the scrim, while the owner asks about unsaved changes. A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
 | `chatRemoval` (`chat_removal.go`) | The one dialog that clears a chat's history, deletes the chat or leaves it, of the window (`App.removal`): the menus of the list and of the header open it with `open(chat, clear)`. It asks the store what that comes to (`model.ChatRemover.PlanRemoval`), then shows its boxes (for the others too, block the bot) and who a group is left to. `App.updateChatDialogs` takes its input before what it lies over. `FOLDER_MENU_PNG_DIR` with `TestChatRemoval` renders it. |
 | `userBlocking` (`block_user.go`), `blockedSettings` (`settings_blocked.go`) | Blocks and unblocks a user, a person after a question (`App.askBlock`), from the list, the info and the button in the place of the field of a user blocked; the settings' list of the blocked, with its choice of another (a `chatPickerList`). `TestBlockUser` and `TestBlockFromInfo` render them, as above. |
 | `shownMark`, `drawMarkBadge`, `markButtons` (`unread_marks.go`) | The unread mentions and reactions: the badge of a row (one, a mention before a reaction), and the buttons over the history that go from one to the next, with a menu that reads all. `seenMarks` tells the store which were on screen. The frame's calm hides them (`calmMentions`, `calmReactions`). `TestUnreadMarks` renders them, as above. |
@@ -527,7 +529,7 @@ size-stability fixes remain in place.
 
 `App.slide` slides what opens over a chat's page or a forum's list, in from the
 right and out to it: the comments to a post, a topic, the history of a
-message's edits, a chat's journal. `newsPage.slide` does it in the discussion
+message's edits, a chat's journal or scheduled messages. `newsPage.slide` does it in the discussion
 beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
 `pagePath`: a page of a new kind joins it by a value of `pageOver`, and
 `opensOver` tells which pages slide over which; others change at once.
@@ -1802,7 +1804,7 @@ new piece sits next to its neighbours.
   reply, with a floating and a classic composer. They are skipped unless their
   variable (`STATS_PNG_DIR` for channel statistics, `BOOST_PNG_DIR` for boosts,
   `COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
-  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
+  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `KEYBOARD_PNG_DIR`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`
   with `COMPOSER_PNG` shows the picker's recommendations; `COMPOSER_VIEW=voice`,
@@ -1929,6 +1931,180 @@ the same frame wins; the Gio fork asks for a frame once the focused handler
 is gone (`komarugif/gio/LOCAL_CHANGES.md`). A new overlay needs nothing
 for this: take the keyboard when it opens, and the field gets it back. A `modal` takes it on its own; a dialog whose
 search or caption should have it names that as the modal's `field`.
+
+## Sending later
+
+Each Send button owns a `sendMenu`. It uses `menuPress` and `contextMenu`
+for a right click or a held finger. Run `update` before handling a click
+or the Enter key. Draw the menu above the parent card with `over`.
+`sendTarget` describes the recipient and available choices. `undated` leaves
+only sending without sound: in a secret chat, which keeps nothing for later,
+and for files with a timer of their own, which Telegram schedules none of. A
+forward takes the recipient and the choices from its destination. A recording stops before the menu opens
+and stays ready for review if the user dismisses the menu or calendar.
+
+`scheduleDialog` combines the shared calendar and time picker in a
+scrollable `modal`. It owns the ten-second minimum, one-year horizon,
+reminders in Saved Messages, silent delivery and Premium repeat choices.
+Only single messages can repeat, and inline results cannot. File conversion
+retains the chosen `delivery`. Picker and inline menus capture the item
+or query result before opening the calendar.
+
+Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder`,
+`schedule-repeat`, `media-menu`, `media-schedule`, `forward-schedule` or
+`inline-schedule`. The `picker-menu` render covers stickers and GIFs.
+
+The calendar button in an empty composer opens `scheduledView` for the
+chat or topic. It uses `overlayView` for the list, message bubbles and
+selection bar. The list assigns negative row numbers in delivery order, and
+a message keeps its own while others come and go. What the user deletes
+(`scheduledView.erase`) leaves with the effect of a deleted message in a
+chat, and what is sent only goes.
+
+The page has the chat's own composer (`messageComposer.queue`), with its
+draft. Whatever it sends asks for the date: `submit` keeps a message without
+one for the calendar, and the box of files and a recording ask before they
+let go of what they hold (`sendTarget.asks`). A new way to send goes through
+`submit`. "Edit" edits in the field, an album by its caption, and the edit ends with
+the page. An album goes to another date whole, by one of its messages.
+Typing there tells the chat nothing.
+
+Use the `ScheduledID` from the attached queue entry for every operation.
+A negative queue ID identifies a local request Telegram has not taken. On
+its way it shows the sending mark and how far its file went, and can be
+cancelled. Failed, it can also be retried or rescheduled, which sends it
+again. Both use its original outbox key. Ghost delays stay
+in chat as pending messages until delivery, even with this overlay open.
+Capture those IDs before showing a confirmation, since updates from other
+devices can reorder the list. Rescheduling reuses `scheduleDialog` with
+the original time and repeat period. Render these states with
+`COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
+`queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
+`queue-send`.
+
+## Copying and pasting formatted text
+
+Text copied from a message (`copySelection`, Copy Text) or from the message field
+and the caption of files is pasted there with its formatting, links and custom
+emoji (`copied_text.go`). The clipboard takes the text alone: `copyRich` keeps the
+formatting of what was copied last in the process, for all windows and accounts,
+and `updatePaste` puts it back when the text pasted is the same. So it is not kept
+over a restart, nor exchanged with Telegram Desktop, which has a clipboard format
+of its own for it. A new place that copies a message's text calls `copyRich`; a
+new formatted field calls `updateCopy` before its editor's `Update`, as the editor
+copies plain text by itself.
+
+## Emoji in the caption of files
+
+The box of files has the composer's picker for its caption
+(`composer_send_emoji.go`): a composer of its own with `pick` and `emojiOnly`
+set, as stickers and GIFs are messages of their own. It stands beside the box,
+which moves aside for it (`modal.shift`), and over the files, above the caption,
+where both do not fit. Escape and a click beside the box close it first. The
+caption keeps its formatting and custom emoji (`filesBox.captionEntities`), those
+of the composer's text it starts with too. Render it with
+`COMPOSER_VIEW=files-emoji` and `files-emoji-narrow`.
+
+## A GIF with a caption
+
+The menu of a GIF in the picker has "Send GIF with caption"
+(`composer_send_gif.go`): the box of files opens with the GIF, playing, in place
+of files (`filesBox.gif`), and with all else of the box: the caption that begins
+as the field's text, its emoji, sending later or without sound. Sent, it empties
+the field (`submitWith`). A GIF the search's bot found goes as the bot has it and
+offers none, as in Telegram Desktop; its box also edits the GIF and hides it under
+a spoiler, which ours does not. Render it with `COMPOSER_VIEW=gif-caption` and
+`gif-caption-emoji`.
+
+## Changing the files of a message
+
+`composer_attach.go` has the box of files change those of a message there is
+(`filesBox.edit`, a `boxEdit`): give a text its first file, replace one, alone
+or a part of an album, or add to a scheduled message. It opens from the message's
+menu (`attachActions`, by the part of the album pressed), from the paper clip
+while a message is edited, and from files dropped or pasted then. The box keeps
+the caption with its formatting and closes at once: the message shows the new
+file and how far it went over it, as one being sent does (`fileEditsShown`,
+`chatPage.uploading`), and a click there stops it. One that failed opens the box
+again as it was. An album takes files of its own kind only
+(`model.AlbumTypeOf`).
+
+What Telegram cannot do is not offered: adding to an album that was sent, and
+taking the only file out of a message. A scheduled message is added to by
+scheduling it anew for the same time and deleting the old one
+(`tgstore.AddScheduledFiles`). A part taken out of an album is deleted, and its
+caption goes over to another part (`carriedCaption`), unless it is deleted for
+the account alone.
+
+The viewer opened from the scheduled messages goes through theirs alone
+(`galleryQueue`), and its editor replaces the file: it offers no reply and no
+forwarding. Render the box with `COMPOSER_VIEW=attach-menu`, `attach-replace`,
+`attach-progress`, `attach-add` or `attach-add-progress`.
+
+## Navigation with the keyboard
+
+Tab and Shift+Tab leave the message field for the buttons and rows of the
+window, the arrows go over them, Enter and Space click, and Escape, or a
+press of the pointer anywhere, gives the keyboard back to the field. The
+mechanism is `gio-mw/wdk/keynav`, which `appwindow` puts around the `Update`
+and the `Layout` of every window's content (`keynav.Layout`), as fields take
+their keys in either; Gio itself moves the focus with Tab alone on a
+desktop.
+
+- **What is drawn over a `surface` needs nothing**: it takes part, and shows
+  the keyboard on it with a state layer and a ring along its edge, inside it
+  (`wdk.FocusRing`, in the color of its content), so that no size changes and
+  no list cuts the ring. The gio-mw buttons, switches, check boxes and radio
+  buttons do too. A `widget.Clickable` of its own is laid out with
+  `clickTarget` instead of its `Layout`; its ring is in two colors, as it may
+  lie over a photo. What only closes something by a click beside it is a
+  `wdk.ClickArea`, which Tab never comes to: a scrim, a menu's surroundings.
+- **A list** is a `scroll.List`, or a `layout.List` laid out with
+  `keynav.PlainList`: the arrows scroll it for the next row, past headings too,
+  with Page Up, Page Down, Home and End. `OneStop` makes a list too long to go
+  through with Tab one stop of it (the chats, the topics, a chat's messages):
+  Tab comes to the row whose content is open (`surfaceStyle.current`), and
+  leaves the list.
+- **A search field over a list** keeps the keyboard, to go on typing, while Up
+  and Down move a cursor over the rows, drawn as the focus is: a
+  `keynav.Keys`, whose `Field` lays out the rows. Enter clicks the row under
+  the cursor; `Entered` tells of an Enter with none, for the first row
+  (`EnterFirst`) or the dialog's button (`modal.enter`). `chatPickerList` has it
+  for every picker of chats.
+- **A menu** is laid out with `contextMenu.LayoutItems`, not `Layout`, which is
+  for panels: while it is open it has the keyboard, the arrows and Tab go round
+  its items, and right and left open and close a `submenu`. A menu whose owner
+  gives the focus to a tag of its own names it as `holder`. One opened by a
+  finger leaves the keyboard where it is (`quiet`).
+- **A dialog** names the button of its main action in every frame, before
+  `Layout`, with `modal.confirms`: Enter clicks it, let go after one press,
+  while the keyboard is with the dialog or in a field of one line that passes
+  Enter on (`modal.enter`), and not with another button. An Enter held down
+  since it opened the dialog does not count, and a button not laid out or
+  disabled is not clicked. `confirmsPayment` is for what sends money, after a
+  step an Enter may have ended. A dialog that comes unasked, over what the
+  user may be typing (the offers, the ended session), names none. With two
+  ways to do it, the one that does less harm: a message is deleted for
+  oneself. Tab and the arrows do not leave a dialog.
+
+A panel that stands beside a dialog, as the emoji beside the box of files, is
+laid out in a `keynav.Dialog` with the dialog's `modal` as its `Holder`: Tab
+goes over both.
+
+In the media viewer Enter sends the result of an inline bot shown
+(`viewerEnter`), unless Tab came to a button.
+
+Without a `keynav.Nav` in the frame's context, as in most harnesses of the
+tests, all of this is off, and only the focus itself is drawn: a test of the
+keyboard wraps its frame in `keynav.Layout`, `Update` with it, and does for Tab what the window
+does (`keyWindow` in `keyboard_nav_test.go`). `KEYBOARD_PNG_DIR` renders where
+the keyboard is, in both themes. The cursor of a `Keys` is not told to screen
+readers, which are told of the field.
+
+Not reached by the keyboard: the links in a message's text, its quick
+reaction, the sliders, and what only a right click opens, as the menus of a
+chat, of a message, of Send and of the picker's items (opened by the mouse, they
+take the keys). The whole list is in `docs/TECH_DEBT.md`.
 
 ## Composer permissions
 

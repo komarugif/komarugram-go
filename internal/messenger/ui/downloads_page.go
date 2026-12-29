@@ -635,6 +635,7 @@ func (p *downloadsPage) layoutConfirm(gtx layout.Context, l localization.Catalog
 	if n > 1 {
 		title, about = l.Count("downloads.delete_sure", n, nil), l.T("downloads.delete_in_cloud")
 	}
+	p.confirm.confirms(&p.confirmDelete.click)
 	p.confirm.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return p.confirm.Card(gtx, func(gtx layout.Context) layout.Dimensions {

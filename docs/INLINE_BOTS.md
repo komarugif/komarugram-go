@@ -383,6 +383,9 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   added to the outgoing message. Near the end the viewer asks
   the panel for the next page. Send uses the displayed row's result id
   and its page's query id, even when two rows show the same file.
+  Enter sends it too, a circle of the strip below as well, once let go
+  (`viewer_enter.go`): the Enter that opened the viewer from the field,
+  held down, sends nothing.
 - A `video` result can carry a round video message. The viewer gets a
   video preview so it decodes the thumbnail as a picture and plays the MP4.
   The inline choice keeps `MessageRound` for permissions and local history.
@@ -400,9 +403,11 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   the one chosen as a click on the row or tile does,
   Escape leaves the panel for the field — more than tdesktop, which has no
   keyboard there.
-- Right-click on a result: a menu with "Send" (sends at once, the preview's
-  shortcut), "Open" for photos and videos and "Save GIF" for GIFs; silent
-  and scheduled sending once the composer has them.
+- Right-click a result to send it immediately, schedule it, open a photo
+  or video, or save a GIF. The recipient determines whether silent sending
+  and sending when online are available. The calendar retains the result ID
+  and query ID of the chosen row. Telegram's inline send method accepts
+  a scheduled date but has no repeat option.
 
 ### 4.4 Messages and buttons
 
@@ -634,9 +639,8 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    `TestInlineSuggestions`, `TestRenderInline` (both themes and hover)
    and `inline-recent.tree.txt` in `SEMANTICS_DIR`.
 
-Later, with the features they need: silent and scheduled sending of results
-(with the composer's), game and invoice results (with games and payments),
-widget results (with HTML widgets). Never: the user's location for
+Later, with the features they need: game and invoice results (with games
+and payments), widget results (with HTML widgets). Never: the user's location for
 `bot_inline_geo` bots (decision 1).
 
 ### Checking with a real account

@@ -440,7 +440,7 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 	}
 	// As materialgram draws files: a round button in the primary color,
 	// the name and the size beside it.
-	return r.media.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, &r.media, gtx.Dp(8), func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		sc := scheme(gtx)
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

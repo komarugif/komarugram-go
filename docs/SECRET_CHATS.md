@@ -309,12 +309,22 @@ guarantee memory erasure or screenshot prevention.
   Reading and deleting work offline too, and are sent on reconnecting.
 * Text can be copied and attachments saved, except those with a short
   timer. Nothing can be forwarded.
-* **Send next silently** in the header applies to the next send. The file
-  preview has its own **Send without sound** checkbox. The encrypted
+* The menu of Send, by a right click or a held finger, has **Send without
+  sound** alone, for a text, files, a recording, a sticker, a GIF, a contact
+  and a place: it is the menu of the other chats (`sendTarget.undated` in
+  `composer_schedule.go`), and nothing here waits for a date. The encrypted
   message and the text or file RPC carry the silent flag. The outbox
   keeps it for retries. A notification after an incoming commit contains
   only the application name and generic new-message text. It obeys
   private notification settings, focus and silent delivery.
+* Text copied in the client is pasted with its formatting here too. A custom
+  emoji becomes the ordinary one it stands for (`withoutCustomEmoji`). What
+  keeps the formatting of the text copied last has a digest of the text, not
+  the text.
+* The questions over the window (start, accept, close, clear, the timer) take
+  the keyboard as a dialog does: Enter does what is asked, the arrows and Tab
+  go over the buttons and the periods. In the question about a link's preview
+  Enter sends without it until it was fetched.
 * Typing uses `messages.setEncryptedTyping` and
   `updateEncryptedChatTyping`. Ghost Mode controls sending. The indicator
   is transient and ends on receipt or after six seconds.

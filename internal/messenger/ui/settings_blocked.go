@@ -103,6 +103,7 @@ func (b *blockedSettings) overlay(gtx layout.Context, v *privacySettings, l loca
 		b.update(gtx, v, list)
 	}
 	choosing := b.picker != nil
+	b.modal.confirms(&b.close.click)
 	b.modal.Layout(gtx, choosing, func(gtx layout.Context) layout.Dimensions {
 		if choosing {
 			gtx = gtx.Disabled()

@@ -225,6 +225,8 @@ func (s *Store) openThread(ctx context.Context, id int64) error {
 	c.mu.Lock()
 	t.group, t.top, t.root = group, top, root
 	c.mu.Unlock()
+	// The thread's schedule was asked for before its group was known.
+	s.scheduled.revision.Add(1)
 	return s.threadPage(ctx, id, 0)
 }
 
@@ -326,6 +328,14 @@ func (s *Store) loadOlderComments(id int64) {
 	})
 }
 
+func inThread(m model.Message, top int, topic bool) bool {
+	if topic {
+		// The General topic's messages have no header to say so.
+		return m.TopicID() == top
+	}
+	return int(m.ReplyToTopID) == top || int(m.ReplyToMessageID) == top
+}
+
 // mergeThreads puts a new or edited message of a discussion group into the
 // threads it belongs to; a new one counts in them. The caller holds c.mu.
 func (c *conversation) mergeThreads(m model.Message, isNew bool) {
@@ -337,11 +347,7 @@ func (c *conversation) mergeThreads(m model.Message, isNew bool) {
 		if h == nil {
 			continue
 		}
-		in := int(m.ReplyToTopID) == t.top || int(m.ReplyToMessageID) == t.top
-		if t.topic {
-			// The General topic's messages have no header to say so.
-			in = m.TopicID() == t.top
-		}
+		in := inThread(m, t.top, t.topic)
 		// One before the first message loaded is among the older pages, which
 		// bring it, and counted with them: here there would be a hole after
 		// it.

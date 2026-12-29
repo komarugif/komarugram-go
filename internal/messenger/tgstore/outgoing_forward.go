@@ -31,6 +31,9 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	if len(ids) == 0 {
 		return nil
 	}
+	if err := options.Schedule.Validate(len(ids)); err != nil {
+		return err
+	}
 	if !s.CanSend(to) {
 		return errors.New("cannot forward to this chat")
 	}
@@ -68,7 +71,10 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	if !knownSource || !knownTarget || cache == nil {
 		return errors.New("unknown forwarding peer")
 	}
-	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id, Paced: options.Paced}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
+	if err := s.checkSchedule(target, options.Schedule); err != nil {
+		return err
+	}
+	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id, Paced: options.Paced, Schedule: options.Schedule, Silent: options.Silent}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
 	if threadCopy != nil {
 		e.ThreadPost, e.Topic, e.ThreadTop = threadCopy.post, threadCopy.topic, threadCopy.top
 	}
@@ -89,7 +95,7 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 			return errors.New("message forwarding is protected")
 		}
 		f := m.Forwarded(model.ForwardSource{Chat: from, Name: source.Name, Saved: source.Rights.Self || s.savedChat(from)}, options)
-		pending, err := s.outgoingMessages(ctx, to, model.OutgoingMessage{Text: f.Text, Entities: f.Entities}, e.Created)
+		pending, err := s.outgoingMessages(ctx, to, model.OutgoingMessage{Schedule: options.Schedule, Text: f.Text, Entities: f.Entities}, e.Created)
 		if err != nil {
 			return err
 		}
@@ -122,6 +128,9 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 		c.touchPending(to)
 		c.mu.Unlock()
 		q.entries = append(q.entries, e)
+		if !options.Schedule.IsZero() {
+			s.scheduled.revision.Add(1)
+		}
 		return nil
 	}(); err != nil {
 		return err
@@ -171,10 +180,6 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 		if len(req.ID) == 0 {
 			continue
 		}
-		date := s.laterDate(e, sendLaterAfter)
-		if date != 0 {
-			req.SetScheduleDate(date)
-		}
 		if asked && e.Request.Paced {
 			select {
 			case <-time.After(outgoingPace):
@@ -183,6 +188,10 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 			}
 		}
 		asked = true
+		date, err := s.scheduleRequest(e, req, sendLaterAfter)
+		if err != nil {
+			return err
+		}
 		res, err := api.MessagesForwardMessages(ctx, req)
 		if err != nil {
 			return fmt.Errorf("forward: %w", err)

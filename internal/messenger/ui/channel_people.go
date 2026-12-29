@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/checkbox"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -141,6 +142,7 @@ type peoplePage struct {
 	buttons         map[int64]*personButtons
 	search          widget.Editor
 	clear           searchClear
+	keys            keynav.Keys
 	query           string
 	offset, maximum int
 	more            bool
@@ -215,10 +217,8 @@ func (p *peoplePage) load(more, delay bool) {
 }
 
 func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
-	for {
-		if _, ok := p.search.Update(gtx); !ok {
-			break
-		}
+	if p.keys.Entered(fieldSubmitted(gtx, &p.search)) && len(p.people) > 0 {
+		p.keys.EnterFirst()
 	}
 	if q := strings.TrimSpace(p.search.Text()); q != p.query {
 		p.query = q
@@ -265,7 +265,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 			if p.job != nil && len(p.people) == 0 {
 				return m.info.loader.page(gtx, l)
 			}
-			return p.scroll.list.Layout(gtx, len(p.people)+1, func(gtx layout.Context, i int) layout.Dimensions {
+			person := func(gtx layout.Context, i int) layout.Dimensions {
 				if i < len(p.people) {
 					return p.rowPerson(gtx, l, p.people[i])
 				}
@@ -276,6 +276,9 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 					return manageHint(l.T("manage.partial"))(gtx)
 				}
 				return layout.Dimensions{}
+			}
+			return p.keys.Field(gtx, &p.search, func(gtx layout.Context) layout.Dimensions {
+				return p.scroll.list.Layout(gtx, len(p.people)+1, person)
 			})
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if !p.picking() {

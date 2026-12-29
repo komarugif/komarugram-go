@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/button"
 	"gio-mw/widget/indicator"
 
@@ -317,7 +318,7 @@ func (o *storageOffer) layoutChoose(gtx layout.Context, l localization.Catalog) 
 		rest = append(rest, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(288))
 			gtx.Constraints.Min.Y = 0
-			return o.list.Layout(gtx, len(o.candidates), func(gtx layout.Context, i int) layout.Dimensions {
+			return keynav.PlainList(gtx, &o.list, len(o.candidates), func(gtx layout.Context, i int) layout.Dimensions {
 				return actionRow(gtx, &o.rows[i], iconKindChannel, o.candidates[i].Title)
 			})
 		}))

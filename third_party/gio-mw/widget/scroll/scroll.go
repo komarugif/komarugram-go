@@ -14,6 +14,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/f32"
 	"gioui.org/gesture"
@@ -190,11 +191,15 @@ type Measurements interface {
 type List struct {
 	Measurements Measurements
 	layout.List
+	// OneStop makes the list one stop of Tab, which leaves it for what is
+	// after it; the arrows go over its rows (wdk/keynav). For a list too
+	// long to go through with Tab.
+	OneStop bool
 	// HideScrollbar turns the scrollbar off; smooth scrolling stays.
 	HideScrollbar bool
 
 	// Tags of the input areas.
-	area, track byte
+	area, track, keys byte
 
 	// wheel is the wheel's animation (wheel.go); remainder the fraction of
 	// a pixel not applied yet.
@@ -240,7 +245,9 @@ func (l *List) Layout(gtx layout.Context, n int, w layout.ListElement) layout.Di
 	animating := l.wheel.active
 	moved := l.applyWheel(gtx)
 	l.applyAutoscroll(gtx)
-	dims := l.List.Layout(gtx, n, w)
+	dims := keynav.List(gtx, &l.keys, l.Axis, keyScroller{l, n}, l.OneStop, func(gtx layout.Context) layout.Dimensions {
+		return l.List.Layout(gtx, n, w)
+	})
 	if moved != 0 && l.Position.First == before.First && l.Position.Offset == before.Offset-moved {
 		// The list is at its end in the direction of the animation.
 		l.stopWheel()
@@ -268,6 +275,37 @@ func (l *List) Layout(gtx layout.Context, n int, w layout.ListElement) layout.Di
 	l.layoutAutoscroll(gtx, dims.Size)
 	return dims
 }
+
+// keyScroller scrolls a list of n elements for the keyboard, at once: a key
+// held down is faster than a wheel's gliding.
+type keyScroller struct {
+	l *List
+	n int
+}
+
+func (s keyScroller) ScrollPixels(px int) {
+	s.l.stopWheel()
+	s.l.stopPageGlide()
+	s.l.addOffset(float32(px))
+}
+
+func (s keyScroller) Jump(end bool) {
+	s.l.stopWheel()
+	s.l.stopPageGlide()
+	if m := s.l.Measurements; m != nil {
+		s.l.Position.BeforeEnd = true
+		if end {
+			s.l.seek(m.Total())
+		} else {
+			s.l.seek(0)
+		}
+		return
+	}
+	keynav.Jump(&s.l.List, s.n, end)
+}
+
+func (s keyScroller) AtStart() bool { return keynav.AtStart(&s.l.List) }
+func (s keyScroller) AtEnd() bool   { return keynav.AtEnd(&s.l.List) }
 
 // main returns the coordinate of p along the list axis.
 func (l *List) main(p image.Point) int {

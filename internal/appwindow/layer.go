@@ -11,6 +11,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/button"
 
 	"gioui.org/app"
@@ -71,6 +72,7 @@ type layer struct {
 	entered bool
 	leave   *button.Button
 	outside gesture.Click
+	keys    keynav.Nav
 	// fills is whether the layer covered the window in the last frame.
 	fills bool
 	// at is where the content was in the window in the last frame, and told
@@ -370,8 +372,10 @@ func (l *layer) layout(gtx layout.Context, size image.Point, insets app.Insets) 
 	body.Constraints = layout.Exact(image.Pt(place.Dx(), place.Dy()-header))
 	below := op.Offset(image.Pt(0, header)).Push(gtx.Ops)
 	area := clip.Rect{Max: body.Constraints.Max}.Push(gtx.Ops)
-	l.content.Update(body)
-	l.content.Layout(body)
+	keynav.Layout(body, &l.keys, func(gtx layout.Context) {
+		l.content.Update(gtx)
+		l.content.Layout(gtx)
+	})
 	area.Pop()
 	below.Pop()
 	card.Pop()

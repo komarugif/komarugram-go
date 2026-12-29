@@ -73,7 +73,7 @@ func (d *privateDemo) SecretFiles(ctx context.Context, id int64, m model.Outgoin
 		return nil, secretchat.ErrOperation
 	}
 	d.files = m.Files
-	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Text: m.Text, ReplyTo: int(m.ReplyTo), Entities: m.Entities})
+	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Silent: m.Silent, Text: m.Text, ReplyTo: int(m.ReplyTo), Entities: m.Entities})
 }
 
 func (d *privateDemo) SecretStatus() (bool, bool, uint64) { return true, !d.offline, 1 }
@@ -449,6 +449,7 @@ func TestRenderSecretChats(t *testing.T) {
 			{"setup", "setup", secretchat.Invited, ""},
 			{"phone", "chat", secretchat.Established, "composer.send"},
 			{"consent", "chat", secretchat.Established, "preview.fetch"},
+			{"send-menu", "chat", secretchat.Established, "schedule.silent"},
 			{"offline", "chat", secretchat.Established, ""},
 			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
 			{"transparent", "chat", secretchat.Established, ""},
@@ -588,6 +589,8 @@ func TestRenderSecretChats(t *testing.T) {
 							p.page.chatSearch.field.SetText("ключи")
 						case "attachments":
 							c.attachOpen = true
+						case "send-menu":
+							c.sendMenu.show(gtx, c.targetFor(p.page, true, false))
 						case "contact":
 							c.form = attachContact + 1
 							c.title.SetText("Анна")

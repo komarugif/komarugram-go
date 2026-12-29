@@ -533,11 +533,15 @@ func (s *Store) updateConfig() updates.Config {
 	return updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
+			s.refreshScheduledQueues()
 			s.reloadDialogs()
 		},
 		OnChannelTooLong: func(id int64) {
 			chat := peerID(&tg.PeerChannel{ChannelID: id})
 			s.endLive(chat)
+			s.history.mu.Lock()
+			s.requestSchedule(chat)
+			s.history.mu.Unlock()
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
@@ -2061,6 +2065,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
+	s.sentScheduledEmoji(ctx, all)
 	s.sentLater(ctx, all)
 	refreshFilters := false
 	for i := 0; i < len(all); i++ {
@@ -2074,6 +2079,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			// A provisioned account routes these to the inbox instead.
 			s.Secrets.Observe(u.Chat, s.Me().ID)
 			s.secretChanged()
+		case *tg.UpdateNewScheduledMessage, *tg.UpdateDeleteScheduledMessages:
+			if err := s.spare("update scheduled messages", s.applyScheduledUpdate(ctx, u)); err != nil {
+				return err
+			}
 		case *tg.UpdateWalletState:
 			s.applyWalletUpdate(u.State)
 		case *tg.UpdateWalletGaslessInfo:

@@ -625,6 +625,7 @@ func (v *mediaViewer) layoutSend(gtx layout.Context, l localization.Catalog) {
 		s.radios.Update(gtx)
 	}
 	locked := s.dialog == editDialogWork
+	s.modal.confirms(&s.confirm.click)
 	shown := s.modal.Layout(gtx, locked, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

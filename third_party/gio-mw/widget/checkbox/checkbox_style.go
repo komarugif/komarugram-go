@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/wdk/block"
+	"gio-mw/wdk/keynav"
 	"image"
 	"image/color"
 	"math"
@@ -130,7 +131,7 @@ func (s *widgetStyle[T]) getParentCheckboxState(gtx layout.Context) widgetState 
 		return pressed
 	} else if s.parent.Hovered() {
 		return hovered
-	} else if gtx.Focused(s.parent) {
+	} else if keynav.On(gtx, s.parent) {
 		return focused
 	}
 	return enabled
@@ -144,7 +145,7 @@ func (s *widgetStyle[T]) getCheckboxState(gtx layout.Context, value T) widgetSta
 		return pressed
 	} else if s.Checkboxes.clickable[value].Hovered() {
 		return hovered
-	} else if gtx.Focused(s.Checkboxes.clickable[value]) {
+	} else if keynav.On(gtx, s.Checkboxes.clickable[value]) {
 		return focused
 	}
 	return enabled
@@ -211,10 +212,12 @@ func (s checkboxStyle) layoutClickable(gtx layout.Context, content layout.Widget
 	if s.cState == hovered || s.cState == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return s.cClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := s.cClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		desc.Add(gtx.Ops)
 		return content(gtx)
 	})
+	keynav.Add(gtx, s.cClickable, dims.Size, false)
+	return dims
 }
 
 func (s checkboxStyle) layoutLabel(gtx layout.Context, label string) layout.Dimensions {
@@ -228,7 +231,7 @@ func (s checkboxStyle) layoutLabel(gtx layout.Context, label string) layout.Dime
 }
 
 func (s checkboxStyle) layoutTarget(gtx layout.Context) layout.Dimensions {
-	if s.cState == focused {
+	if s.cState != disabled && keynav.On(gtx, s.cClickable) {
 		s.drawFocusIndicator(gtx)
 	}
 	p := block.UniformPadding(unit.Dp(4))

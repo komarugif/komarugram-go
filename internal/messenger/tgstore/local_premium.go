@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -526,6 +527,67 @@ func (s *Store) applyLocalEmoji(ctx context.Context, m model.Message) model.Mess
 		}
 	}
 	return m
+}
+
+func scheduledEmojiKey(chat int64, id int) string {
+	return fmt.Sprintf("local-premium/scheduled-emoji/%d/%d", chat, id)
+}
+
+// keepScheduledEmoji keeps the local emoji of what is scheduled as id, whose
+// ids are not the history's, until sentScheduledEmoji.
+func (s *Store) keepScheduledEmoji(ctx context.Context, chat int64, id int, text string, local []model.Entity) error {
+	if len(local) == 0 {
+		return s.Cache().DeleteKey(ctx, scheduledEmojiKey(chat, id))
+	}
+	return s.Cache().Put(ctx, scheduledEmojiKey(chat, id), localEmoji{Text: text, Entities: local})
+}
+
+func (s *Store) applyScheduledEmoji(ctx context.Context, chat int64, item model.ScheduledMessage) model.Message {
+	m := item.Message
+	var local localEmoji
+	if !s.local().Media || m.Text == "" {
+		return m
+	}
+	if ok, err := s.Cache().Get(ctx, scheduledEmojiKey(chat, int(item.ID)), &local); ok && err == nil && local.Text == m.Text {
+		m.Entities = mergeLocalEmoji(m.Entities, local.Entities)
+		m.ContentRevision = model.Revision(m)
+	}
+	return m
+}
+
+// sentScheduledEmoji gives the local emoji of scheduled messages to those
+// Telegram made of them. It goes before the updates that bring them are
+// applied. A message that repeats keeps them the first time only: nothing
+// ties its next id to this one.
+func (s *Store) sentScheduledEmoji(ctx context.Context, all []tg.UpdateClass) {
+	cache := s.Cache()
+	if cache == nil {
+		return
+	}
+	for _, u := range all {
+		u, ok := u.(*tg.UpdateDeleteScheduledMessages)
+		if !ok {
+			continue
+		}
+		chat := peerID(u.Peer)
+		sent, _ := u.GetSentMessages()
+		for i, id := range u.Messages {
+			key := scheduledEmojiKey(chat, id)
+			var local localEmoji
+			if ok, err := cache.Get(ctx, key, &local); !ok || err != nil {
+				continue
+			}
+			if i < len(sent) && sent[i] > 0 {
+				if err := s.keepLocalEmoji(ctx, chat, sent[i], local.Text, local.Entities); err != nil {
+					log.Printf("scheduled emoji: %v", err)
+					continue
+				}
+			}
+			if err := cache.DeleteKey(ctx, key); err != nil {
+				log.Printf("scheduled emoji: %v", err)
+			}
+		}
+	}
 }
 
 func (s *Store) keepLocalSticker(ctx context.Context, e *outgoingEntry) error {
