@@ -134,15 +134,27 @@ func TestFieldLines(t *testing.T) {
 	f := manageField("", 255)
 	f.editor.SingleLine = false
 	heights := map[int]int{}
-	for _, lines := range []int{1, 3, 5, 7, 12} {
+	var step int
+	for lines := 1; lines <= 12; lines++ {
 		f.editor.SetText(strings.Repeat("line\n", lines-1) + "line")
 		gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Constraints{Max: image.Pt(400, 600)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		heights[lines] = f.Layout(gtx, "About", false).Size.Y
+		step = gtx.Sp(f.editor.LineHeight)
 	}
-	// The heights of lines are rounded as one text.
-	same := func(a, b int) bool { return max(a, b)-min(a, b) <= 2 }
-	if !same(heights[1], heights[3]) || !same(heights[5]-heights[3], heights[7]-heights[5]) || heights[5] < heights[3]+30 || !same(heights[12], heights[7]) {
-		t.Fatal(heights)
+	t.Logf("line height %d, field heights %v", step, heights)
+	// Gio measures the first and last lines by the font's ascent and
+	// descent. Only the distance between baselines is a full line height.
+	// Five lines fit between the three-line minimum and seven-line cap.
+	// Use that measurement to predict the unclamped height for each count.
+	low, high := heights[1], heights[12]
+	if step <= 0 || high-low != (7-3)*step {
+		t.Fatalf("expected four lines of growth at %d px per line, got %v", step, heights)
+	}
+	for lines, got := range heights {
+		want := min(high, max(low, heights[5]+(lines-5)*step))
+		if got != want {
+			t.Errorf("%d lines: height %d, want %d", lines, got, want)
+		}
 	}
 }
