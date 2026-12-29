@@ -44,6 +44,8 @@ type picture struct {
 	// elements, and graphic is it.
 	free    func()
 	graphic *terminal.Graphic
+	// reel is set for a GIF that plays.
+	reel *reel
 }
 
 // canvas is a screen that may show pictures in pixels.
@@ -65,6 +67,13 @@ type canvas interface {
 	UploadFrames(im image.Image, frames int, cells image.Point) (*terminal.Graphic, error)
 	Step(step int64)
 	Moves() bool
+	// A reel is sent a frame at a time, by kitty's protocol alone: see
+	// terminal.Screen.
+	OpenReel(cells image.Point) (*terminal.Graphic, error)
+	AddFrame(reel *terminal.Graphic, im image.Image) error
+	EndReel(reel *terminal.Graphic)
+	PassReel(reel *terminal.Graphic)
+	ReelRoom(ctx context.Context, reel *terminal.Graphic, wait time.Duration) (bool, error)
 	Free(*terminal.Graphic)
 }
 
@@ -255,6 +264,12 @@ func pixelCells(w, h int, box, cell image.Point) image.Point {
 	return whole
 }
 
+// filling is the size of a picture of size of, made as large as fits in size.
+func filling(of, size image.Point) image.Point {
+	scale := min(float64(size.X)/float64(of.X), float64(size.Y)/float64(of.Y))
+	return image.Pt(min(max(int(float64(of.X)*scale+0.5), 1), size.X), min(max(int(float64(of.Y)*scale+0.5), 1), size.Y))
+}
+
 // inCells is the picture in data as large as its cells are, to the pixel: a
 // terminal scales what is not, and Konsole does by repeating rows and columns,
 // which breaks letters. A picture fills them but for its shape, and is not
@@ -263,11 +278,10 @@ func pixelCells(w, h int, box, cell image.Point) image.Point {
 // under it.
 func inCells(ctx context.Context, data []byte, size image.Point, stretch, solid bool) (image.Image, error) {
 	im, err := stills.Decode(ctx, data, func(w, h int) image.Point {
-		scale := min(float64(size.X)/float64(w), float64(size.Y)/float64(h))
-		if scale >= 1 && !stretch {
+		if w <= size.X && h <= size.Y && !stretch {
 			return image.Pt(w, h)
 		}
-		return image.Pt(min(max(int(float64(w)*scale+0.5), 1), size.X), min(max(int(float64(h)*scale+0.5), 1), size.Y))
+		return filling(image.Pt(w, h), size)
 	})
 	if err != nil || im.Rect.Size() == size {
 		return im, err
@@ -454,7 +468,7 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 	if a.pictures.still {
 		p = a.settling(m, box)
 	} else {
-		p = a.drawn(m, box, true)
+		p = a.playing(m, box, true)
 	}
 	switch {
 	case p == nil || p.err != nil:
@@ -519,7 +533,7 @@ func inGallery(m model.Message) bool {
 
 // showPicture opens m over the chat, and reports whether it has a picture.
 func (a *App) showPicture(m model.Message) bool {
-	if _, ok := still(m, 1, 1); !ok {
+	if _, ok := still(m, 1, 1); !ok && !a.plays(m) {
 		return false
 	}
 	s := &shownPicture{chat: a.chat.chat.ID}
@@ -668,7 +682,7 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 	if len(under) > h-5 {
 		under = nil
 	}
-	one := a.drawn(m, image.Pt(w-2, h-2-len(under)), false)
+	one := a.playing(m, image.Pt(w-2, h-2-len(under)), false)
 	note := l.T("history.loading")
 	switch {
 	case one == nil:

@@ -423,6 +423,7 @@
 "cli.small" = "The terminal is too small";
 "cli.spoiler" = "hidden";
 "cli.emoji_moving" = "Animated custom emoji";
+"cli.gifs_moving" = "Animated GIFs";
 "cli.spoiler_dust" = "Animated spoilers";
 "cli.taken" = "The account is open in KomaruGram.";
 "cli.terminal_about" = "These settings are of the terminal alone.";

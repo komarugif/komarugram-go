@@ -593,8 +593,9 @@ func (a *App) openViewer() {
 func (a *App) openMedia(m model.Message) {
 	v := a.chat
 	// A picture opens over the chat, unless the settings send it to the
-	// window; a video plays in the window, and is a still without one.
-	picture := m.Kind == model.MessagePhoto || m.StoryOf != nil && !m.StoryOf.Video
+	// window, and so does a GIF where it plays; a video plays in the window,
+	// and is a still without one.
+	picture := m.Kind == model.MessagePhoto || a.plays(m) || m.StoryOf != nil && !m.StoryOf.Video
 	if picture && !a.Preferences.Global().Terminal.PicturesInWindow && a.showPicture(m) {
 		return
 	}

@@ -108,7 +108,7 @@ func TestNoAvatars(t *testing.T) {
 		t.Errorf("avatars by default:\n%s", s)
 	}
 	h.want(h.press("s", enter), "[ ] Аватары")
-	h.press(down, down, down, down, enter)
+	h.press(down, down, down, down, down, enter)
 	if !h.a.Preferences.Global().Terminal.Avatars {
 		t.Errorf("not turned on:\n%s", h.draw())
 	}

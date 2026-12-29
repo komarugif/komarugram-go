@@ -12,8 +12,8 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// What moves between frames by itself, the dust of spoilers and custom emoji:
-// a step of both draws no widget and asks the store for nothing.
+// What moves between frames by itself, the dust of spoilers, custom emoji and
+// GIFs (gif.go): a step of all draws no widget and asks the store for nothing.
 //
 // Emoji move where the terminal keeps the pictures sent to it: it has all the
 // frames of one side by side in a picture, and is told which of them to show.
@@ -23,7 +23,7 @@ import (
 const (
 	// motionStep is how long each step shows. Konsole paints all of its window
 	// anew whenever a picture changes, one or many: twice as many steps cost it
-	// twice as much, and so would two clocks of the dust and of the emoji.
+	// twice as much, and so would a clock for each kind of what moves.
 	motionStep = 100 * time.Millisecond
 	// mostFrames is how many are kept of an emoji: Telegram's take three
 	// seconds at most, thirty of them.
@@ -44,15 +44,26 @@ func newMotion() motion { return motion{due: make(chan struct{}, 1)} }
 
 // movesEmoji reports whether custom emoji move.
 func (a *App) movesEmoji() bool {
-	p := &a.pictures
-	return p.canvas != nil && !p.still && !a.Preferences.Global().Terminal.StillEmoji
+	return a.keepsPictures() && !a.Preferences.Global().Terminal.StillEmoji
 }
+
+// movesGIFs reports whether GIFs play.
+func (a *App) movesGIFs() bool {
+	return a.keepsPictures() && !a.Preferences.Global().Terminal.StillGIFs
+}
+
+// keepsPictures reports whether the terminal keeps pictures: only then they
+// may move.
+func (a *App) keepsPictures() bool { return a.pictures.canvas != nil && !a.pictures.still }
+
+// moves reports whether any pictures are to.
+func (a *App) moves() bool { return a.movesEmoji() || a.movesGIFs() }
 
 // moveOn has the next step be after a while, if there is anything to move and
 // the terminal has the keyboard: out of sight it would only cost.
 func (a *App) moveOn(after time.Duration) {
 	m := &a.motion
-	if m.armed || !a.focused || len(a.dust.cells) == 0 && !(a.movesEmoji() && a.pictures.canvas.Moves()) {
+	if m.armed || !a.focused || len(a.dust.cells) == 0 && !(a.moves() && a.pictures.canvas.Moves()) {
 		return
 	}
 	m.armed = true
@@ -66,7 +77,7 @@ func (a *App) move() {
 		return
 	}
 	began := time.Now()
-	if a.movesEmoji() {
+	if a.moves() {
 		a.pictures.canvas.Step(a.Now().UnixMilli() / motionStep.Milliseconds())
 	}
 	a.scatter()

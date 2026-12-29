@@ -464,6 +464,7 @@
 "cli.small" = "Окно терминала слишком мало";
 "cli.spoiler" = "скрыто";
 "cli.emoji_moving" = "Анимация custom emoji";
+"cli.gifs_moving" = "Анимация GIF";
 "cli.spoiler_dust" = "Анимация спойлеров";
 "cli.taken" = "Аккаунт открыт в KomaruGram.";
 "cli.terminal_about" = "Эти настройки действуют только в терминале.";

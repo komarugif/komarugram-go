@@ -236,6 +236,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.refresh(w, h, l)
 	a.waving = false
 	v.Flex.Draw(screen)
+	a.pictures.restReels()
 	a.drawDust(screen)
 	a.moveOn(motionStep)
 	if a.waving {

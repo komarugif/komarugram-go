@@ -157,10 +157,10 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 		if s.graphics.own(x, y, picture); ok {
 			// Konsole paints anew the cells that changed, and does not count
 			// a picture that came or moved over them: the color of the text
-			// there is not, another in each row of each picture and in each
-			// frame of one that moves, tells it.
+			// there is not, another in each row of each picture and, in the
+			// first cell of a row, in each frame of one that moves, tells it.
 			turns := 0
-			if s.graphics.moving(picture.id) != nil {
+			if picture.cell.X == 0 && s.graphics.moving(picture.id) != nil {
 				turns = s.graphics.turns
 			}
 			hue := 16 + (int(picture.id)*31+picture.cell.Y+7*turns)%216

@@ -148,6 +148,10 @@ type App struct {
 	filter    *filters.Filter
 	pictures  pictures
 	stickers  stickers
+	films     films
+	// film has a GIF ready to be decoded until release: films' source, but in
+	// tests.
+	film func(filmSource) (open openFilm, release func(), err error)
 	// marked are the custom emoji in texts of one line, by their marks.
 	marked []emojiAt
 	// graphics is whether the terminal shows pictures in pixels, and sixel
@@ -224,6 +228,7 @@ func newApp(o Options, later func(func())) *App {
 	}
 	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
+	a.film = a.films.source
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
@@ -272,6 +277,7 @@ func (a *App) Run(ctx context.Context, screen tcell.Screen) error {
 	a.ctx = ctx
 	defer a.close()
 	defer a.stickers.close()
+	defer a.films.close()
 	a.app.SetScreen(screen).EnablePaste(true)
 	a.running = true
 	a.setFocus()

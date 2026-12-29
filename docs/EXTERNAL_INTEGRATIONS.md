@@ -7,7 +7,8 @@ user's: FFmpeg, mpv, VLC, a browser. Android has none of them and a browser
 starts no programs, so the same section means different things there. This
 document says what it does on each system; what a decoder does inside is in the
 documents linked. The client in a terminal (`cmd/cli`) has the same section, for
-the viewer it opens in a window: the choices of both are in
+the viewer it opens in a window and for the GIFs it plays itself, where the
+terminal knows kitty's protocol: the choices of both are in
 `internal/messenger/settingrules/programs.go`.
 
 Three things play media, and most of the section chooses between them:

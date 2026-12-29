@@ -41,6 +41,8 @@ type Graphic struct {
 	// has more, which lie side by side in what the terminal keeps.
 	cells, pixels image.Point
 	frames        int
+	// reel are the frames of one that has each apart, nil for the others.
+	reel *reel
 	// sixels is the picture for a terminal that keeps none, and under what
 	// shows in its place while it moves, nil for nothing.
 	sixels *sixels
@@ -71,12 +73,13 @@ type owner struct {
 }
 
 // placement is a part of a picture, in its cells, at a cell of the screen, and
-// which of its frames shows.
+// which of its frames shows: sent is the number the terminal knows that by,
+// and frame the place in what goes by it.
 type placement struct {
-	id    uint32
-	at    image.Point
-	part  image.Rectangle
-	frame int
+	id, sent uint32
+	at       image.Point
+	part     image.Rectangle
+	frame    int
 }
 
 // frameAt is the frame of g that shows at a step.
@@ -85,6 +88,16 @@ func (g *Graphic) frameAt(step int64) int {
 		return 0
 	}
 	return int(step % int64(g.frames))
+}
+
+// showing is where the frame of g that shows at a step is, as placement has
+// it; false when there is none yet. The graphics are locked.
+func (g *Graphic) showing(step int64) (sent uint32, frame int, ok bool) {
+	if g.reel != nil {
+		sent, ok = g.reel.showing()
+		return sent, 0, ok
+	}
+	return g.id, g.frameAt(step), true
 }
 
 // graphics are the pictures of a screen. All but the uploads belong to the
@@ -115,12 +128,18 @@ type graphics struct {
 	// what it has to place to the one after, which behind asks for.
 	commands sync.Mutex
 	behind   atomic.Bool
+	// reels is held by each frame of a reel on its way, and caught told by a
+	// frame of the screen that placed its pictures: see addFrame.
+	reels  sync.Mutex
+	caught chan struct{}
 
-	mu     sync.Mutex // Guards what follows.
-	sent   map[uint32]*Graphic
-	freed  []uint32
-	last   uint32
-	closed bool
+	mu    sync.Mutex // Guards what follows.
+	sent  map[uint32]*Graphic
+	freed []uint32
+	last  uint32
+	// lastFrame is the number of the last frame of a reel, over firstFrame.
+	lastFrame uint32
+	closed    bool
 
 	grid []owner
 	size image.Point
@@ -141,7 +160,7 @@ type graphics struct {
 }
 
 func newGraphics(out io.Writer, told func()) *graphics {
-	return &graphics{out: out, told: told, usual: 16, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{},
+	return &graphics{out: out, told: told, usual: 16, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{}, caught: make(chan struct{}, 1),
 		since: map[placement]time.Time{}, now: time.Now}
 }
 
@@ -241,19 +260,38 @@ const chunk = 4096
 
 // upload sends im, so many frames side by side, to be shown in cells.
 func (g *graphics) upload(im image.Image, frames int, cells image.Point) (*Graphic, error) {
-	var data bytes.Buffer
-	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, im); err != nil {
+	text, err := packed(im)
+	if err != nil {
 		return nil, err
 	}
-	text := base64.StdEncoding.EncodeToString(data.Bytes())
-	g.commands.Lock()
-	defer g.commands.Unlock()
 	g.mu.Lock()
 	g.last++
 	size := im.Bounds().Size()
 	p := &Graphic{id: g.last, cells: cells, pixels: image.Pt(size.X/frames, size.Y), frames: frames}
 	g.mu.Unlock()
-	head := fmt.Sprintf("a=t,t=d,f=100,i=%d,", p.id)
+	if err := g.send(p.id, text); err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	g.sent[p.id] = p
+	g.mu.Unlock()
+	return p, nil
+}
+
+// packed is im as the protocol takes it.
+func packed(im image.Image) (string, error) {
+	var data bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, im); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data.Bytes()), nil
+}
+
+// send sends a picture packed as text, for the terminal to keep as id.
+func (g *graphics) send(id uint32, text string) error {
+	g.commands.Lock()
+	defer g.commands.Unlock()
+	head := fmt.Sprintf("a=t,t=d,f=100,i=%d,", id)
 	for text != "" {
 		part := text[:min(chunk, len(text))]
 		text = text[len(part):]
@@ -264,14 +302,11 @@ func (g *graphics) upload(im image.Image, frames int, cells image.Point) (*Graph
 		// The keys go between parts: the terminal is not held for the whole
 		// of a picture on a slow line.
 		if err := g.write(fmt.Appendf(nil, "\x1b_G%sq=2,m=%d;%s\x1b\\", head, more, part)); err != nil {
-			return nil, err
+			return err
 		}
 		head = ""
 	}
-	g.mu.Lock()
-	g.sent[p.id] = p
-	g.mu.Unlock()
-	return p, nil
+	return nil
 }
 
 // free has the terminal let go of p, with the next frame.
@@ -280,10 +315,14 @@ func (g *graphics) free(p *Graphic) {
 	defer g.mu.Unlock()
 	if g.sent[p.id] != nil {
 		delete(g.sent, p.id)
-		if p.sixels != nil {
-			return
+		switch {
+		case p.sixels != nil:
+		case p.reel != nil:
+			g.freed = append(g.freed, p.reel.frames...)
+			p.reel.tell()
+		default:
+			g.freed = append(g.freed, p.id)
 		}
-		g.freed = append(g.freed, p.id)
 	}
 }
 
@@ -367,12 +406,18 @@ func (g *graphics) flush(again bool) {
 		return
 	}
 	defer g.commands.Unlock()
+	placements := g.placements()
 	g.mu.Lock()
 	sent, freed := make(map[uint32]*Graphic, len(g.sent)), g.freed
 	for id, p := range g.sent {
 		sent[id] = p
 	}
 	g.freed = nil
+	for i, p := range placements {
+		if of := sent[p.id]; of != nil {
+			placements[i].sent, placements[i].frame, _ = of.showing(g.step)
+		}
+	}
 	g.mu.Unlock()
 
 	var b bytes.Buffer
@@ -382,12 +427,11 @@ func (g *graphics) flush(again bool) {
 		clear(g.shown)
 	}
 	wanted := map[placement]bool{}
-	for _, p := range g.placements() {
+	for _, p := range placements {
 		of := sent[p.id]
-		if of == nil || p.part.Max.X > of.cells.X || p.part.Max.Y > of.cells.Y {
+		if p.sent == 0 || p.part.Max.X > of.cells.X || p.part.Max.Y > of.cells.Y {
 			continue
 		}
-		p.frame = of.frameAt(g.step)
 		wanted[p] = true
 		if g.shown[p] != 0 {
 			continue
@@ -397,13 +441,13 @@ func (g *graphics) flush(again bool) {
 		from := image.Pt(p.part.Min.X*of.pixels.X/of.cells.X, p.part.Min.Y*of.pixels.Y/of.cells.Y)
 		to := image.Pt(p.part.Max.X*of.pixels.X/of.cells.X, p.part.Max.Y*of.pixels.Y/of.cells.Y)
 		fmt.Fprintf(&b, "\x1b[%d;%dH\x1b_Ga=p,i=%d,p=%d,x=%d,y=%d,w=%d,h=%d,c=%d,r=%d,C=1,q=2\x1b\\",
-			p.at.Y+1, p.at.X+1, p.id, g.number, p.frame*of.pixels.X+from.X, from.Y, max(to.X-from.X, 1), max(to.Y-from.Y, 1), p.part.Dx(), p.part.Dy())
+			p.at.Y+1, p.at.X+1, p.sent, g.number, p.frame*of.pixels.X+from.X, from.Y, max(to.X-from.X, 1), max(to.Y-from.Y, 1), p.part.Dx(), p.part.Dy())
 	}
 	// Those gone go after the new ones came: one that moved does not blink.
 	for p, number := range g.shown {
 		if !wanted[p] {
 			delete(g.shown, p)
-			fmt.Fprintf(&b, "\x1b_Ga=d,d=i,i=%d,p=%d,q=2\x1b\\", p.id, number)
+			fmt.Fprintf(&b, "\x1b_Ga=d,d=i,i=%d,p=%d,q=2\x1b\\", p.sent, number)
 		}
 	}
 	for _, id := range freed {
@@ -412,6 +456,10 @@ func (g *graphics) flush(again bool) {
 	if b.Len() > 0 {
 		// The cursor and the style are left as tcell knows them.
 		g.write(append(append([]byte("\x1b7"), b.Bytes()...), "\x1b8"...))
+	}
+	select {
+	case g.caught <- struct{}{}:
+	default:
 	}
 }
 
@@ -429,8 +477,15 @@ func (g *graphics) close() {
 	}
 	var b bytes.Buffer
 	b.WriteString("\x1b_Ga=d,d=A,q=2\x1b\\")
-	for id := range g.sent {
-		fmt.Fprintf(&b, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+	for id, p := range g.sent {
+		ids := []uint32{id}
+		if p.reel != nil {
+			ids = p.reel.frames
+			p.reel.tell()
+		}
+		for _, id := range ids {
+			fmt.Fprintf(&b, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+		}
 	}
 	g.out.Write(b.Bytes())
 }
@@ -549,9 +604,13 @@ func (s *Screen) Step(step int64) {
 	was := g.step
 	g.step = step
 	g.turns++
+	turned := g.turnReels(step - was)
 	for i, o := range g.grid {
-		if of := g.moving(o.id); of != nil && of.frameAt(was) != of.frameAt(step) {
-			// Written again, its cells tell that they changed.
+		if o.cell.X != 0 {
+			continue
+		}
+		if of := g.moving(o.id); of != nil && (turned[o.id] || of.frameAt(was) != of.frameAt(step)) {
+			// Written again, the first cell of each row tells that it changed.
 			x, y := i%g.size.X, i/g.size.X
 			r, more, style, _ := s.GetContent(x, y)
 			s.SetContent(x, y, r, more, style)
@@ -566,7 +625,7 @@ func (g *graphics) moving(id uint32) *Graphic {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if of := g.sent[id]; of != nil && of.frames > 1 {
+	if of := g.sent[id]; of != nil && (of.frames > 1 || of.reel != nil && !of.reel.still()) {
 		return of
 	}
 	return nil

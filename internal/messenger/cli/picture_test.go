@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -227,6 +228,12 @@ type pixelScreen struct {
 	// told.
 	frames []int
 	steps  []int64
+	// reels are how many frames each GIF was sent, and played those shown of
+	// one that passes, which passing is set for; ended is how many are whole.
+	reels   map[*terminal.Graphic]int
+	played  int
+	ended   int
+	passing bool
 }
 
 func (s *pixelScreen) Graphics() bool          { return true }
@@ -246,7 +253,61 @@ func (s *pixelScreen) UploadFrames(im image.Image, frames int, cells image.Point
 	return new(terminal.Graphic), nil
 }
 
-func (s *pixelScreen) Moves() bool     { return len(s.frames) > 0 }
+func (s *pixelScreen) OpenReel(image.Point) (*terminal.Graphic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reels == nil {
+		s.reels = map[*terminal.Graphic]int{}
+	}
+	g := new(terminal.Graphic)
+	s.reels[g] = 0
+	return g, nil
+}
+
+func (s *pixelScreen) AddFrame(g *terminal.Graphic, im image.Image) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reels[g]++
+	s.last = im
+	return nil
+}
+
+func (s *pixelScreen) EndReel(*terminal.Graphic) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ended++
+}
+
+func (s *pixelScreen) PassReel(*terminal.Graphic) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passing = true
+}
+
+func (s *pixelScreen) ReelRoom(ctx context.Context, g *terminal.Graphic, _ time.Duration) (bool, error) {
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		room := s.reels[g] < s.played+5
+		s.mu.Unlock()
+		if room {
+			return true, nil
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return false, ctx.Err()
+}
+
+// sent is how many frames all GIFs were sent, of how many.
+func (s *pixelScreen) sent() (frames, reels int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.reels {
+		frames += n
+	}
+	return frames, len(s.reels)
+}
+
+func (s *pixelScreen) Moves() bool     { return len(s.frames) > 0 || len(s.reels) > 0 }
 func (s *pixelScreen) Step(step int64) { s.steps = append(s.steps, step) }
 
 // On a terminal that shows them pictures are sent as they are, once, and let
