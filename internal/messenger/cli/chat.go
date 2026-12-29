@@ -637,7 +637,11 @@ func (p *history) Draw(screen tcell.Screen) {
 			break
 		}
 	}
-	title := styled(" "+terminal.CleanLine(l.ChatTitle(v.chat)), bold)
+	name := terminal.CleanLine(l.ChatTitle(v.chat))
+	title := styled(" "+name, bold)
+	if a.drawsAvatars() {
+		title = append(append(line{{" ", plain}}, a.avatar(faceOf(v.chat, name), lineAvatar)[0]...), title...)
+	}
 	if v.chat.Members > 0 {
 		title = append(title, span{" · " + l.Count(membersKey(v.chat.Kind), v.chat.Members, nil), dim})
 	}

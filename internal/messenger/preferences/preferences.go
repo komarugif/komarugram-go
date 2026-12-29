@@ -341,6 +341,8 @@ type Terminal struct {
 	// StillSpoilers fills spoilers with a plain gray in place of a dust that
 	// moves.
 	StillSpoilers bool `json:"still_spoilers,omitempty"`
+	// Avatars shows the avatars, where the terminal shows pictures in pixels.
+	Avatars bool `json:"avatars,omitempty"`
 }
 
 // ChatLook is how every chat is drawn: one look for the light theme and

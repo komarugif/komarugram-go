@@ -331,14 +331,23 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 	}
 	// cell has left at the one end of the row and right at the other, each
 	// under a tag of its own. What others wrote is no tag.
+	title := terminal.CleanLine(l.ChatTitle(chat.Chat))
 	cell := func(left, leftTag, right, rightTag string) *tview.TableCell {
-		left = terminal.Cut(mark+left, a.list.width-terminal.Width(right)-1)
-		pad := repeat(" ", a.list.width-terminal.Width(left)-terminal.Width(right))
+		before := styled(mark, plain)
+		if a.drawsAvatars() {
+			before = append(append(before, a.avatar(faceOf(chat.Chat, title), listAvatar)[row%listRow]...), span{" ", plain})
+		}
+		room := a.list.width - before.width()
+		left = terminal.Cut(left, room-terminal.Width(right)-1)
+		pad := repeat(" ", room-terminal.Width(left)-terminal.Width(right))
 		tagged := ""
-		for _, s := range a.emojiLine(left, plain) {
-			switch fg, _, _ := s.style.Decompose(); {
+		for _, s := range append(before, a.emojiLine(left, plain)...) {
+			switch fg, bg, _ := s.style.Decompose(); {
 			case s.style == cover:
 				tagged += coverTag + s.text + "[-:-:-]"
+			case bg.IsRGB():
+				// A cell of an avatar that is not there yet.
+				tagged += fmt.Sprintf("[white:#%06x:b]", bg.Hex()) + s.text + "[-:-:-]"
 			case fg.IsRGB():
 				// A cell of a picture, which its color tells.
 				tagged += fmt.Sprintf("[#%06x]", fg.Hex()) + s.text + "[-:-:-]"
@@ -348,7 +357,6 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 		}
 		return tview.NewTableCell(tagged + pad + rightTag + tview.Escape(right)).SetStyle(style).SetTransparency(false)
 	}
-	title := terminal.CleanLine(l.ChatTitle(chat.Chat))
 	if row%listRow == 0 {
 		when := ""
 		date := chat.LastTime

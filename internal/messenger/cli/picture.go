@@ -75,6 +75,16 @@ type pictureKey struct {
 // those a scroll goes back to. A screen of albums may have more.
 const maxPictures = 48
 
+// maxSmall is that for those of a few cells, emoji and avatars, which are many
+// and hold little.
+const (
+	maxSmall   = 400
+	smallCells = 8
+)
+
+// small reports whether the picture is of a few cells.
+func (k pictureKey) small() bool { return k.size.X*k.size.Y <= smallCells }
+
 // pictures draw what messages show, aside. They belong to Run's goroutine,
 // but for the drawing.
 type pictures struct {
@@ -141,12 +151,22 @@ func (p *pictures) keep(key pictureKey) (one *picture, fresh bool) {
 		kept.used = p.use
 		return kept, false
 	}
+	most, like := maxPictures, 0
+	if key.small() {
+		most = maxSmall
+	}
+	for k := range p.kept {
+		if k.small() == key.small() {
+			like++
+		}
+	}
 	for k, old := range p.kept {
-		if len(p.kept) < maxPictures {
+		if like < most {
 			break
 		}
-		if old.used <= p.before {
+		if k.small() == key.small() && old.used <= p.before {
 			p.drop(k)
+			like--
 		}
 	}
 	one = &picture{size: key.size, used: p.use}

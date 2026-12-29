@@ -284,6 +284,19 @@ func (a *App) dressed(row string, from int, in inText, style tcell.Style) line {
 	return out
 }
 
+// avatarOfSender is whose avatar is beside the name over m, 0 for none: in a
+// group, where there are many, its members' and that of the group for those who
+// write in its name.
+func avatarOfSender(c model.Chat, m model.Message) int64 {
+	switch {
+	case c.Kind != model.KindGroup:
+		return 0
+	case m.SenderID != 0:
+		return m.SenderID
+	}
+	return c.ID
+}
+
 // senderName is who wrote m, by its name in the chat.
 func (v *chatView) senderName(m model.Message, l localization.Catalog) string {
 	switch {
@@ -336,6 +349,9 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			style = style.Foreground(nameColors[uint64(m.SenderID)%uint64(len(nameColors))])
 		}
 		who := styled(name, style)
+		if id := avatarOfSender(v.chat, m); id != 0 && a.drawsAvatars() {
+			who = append(append(append(line{}, a.avatar(face{id: id, title: name}, lineAvatar)[0]...), span{" ", plain}), who...)
+		}
 		if m.PostAuthor != "" {
 			who = append(who, span{" · " + terminal.CleanLine(m.PostAuthor), dim})
 		}

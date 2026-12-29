@@ -146,8 +146,13 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 		// empty under it.
 		picture, ok := graphicCell(primary, combining, style)
 		if !ok && primary == graphicRune {
-			// One whose color was changed is of no picture.
-			primary, combining = ' ', nil
+			// One written again in another color is of the picture that is
+			// there; and of none when it is not that cell of it.
+			if there := s.graphics.owner(x, y); there.id != 0 && len(combining) == 2 && there.cell == image.Pt(int(combining[1]-digits), int(combining[0]-digits)) {
+				picture, ok = there, true
+			} else {
+				primary, combining = ' ', nil
+			}
 		}
 		if s.graphics.own(x, y, picture); ok {
 			// Konsole paints anew the cells that changed, and does not count

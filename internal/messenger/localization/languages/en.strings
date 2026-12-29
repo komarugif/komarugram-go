@@ -323,6 +323,7 @@
 
 "cli.accounts" = "Accounts";
 "cli.archive_show" = "Show the archive";
+"cli.avatars" = "Avatars";
 "cli.block" = "Block";
 "cli.community" = "The terminal client does not open communities yet.";
 "cli.demo" = "demo";

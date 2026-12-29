@@ -7,10 +7,8 @@ package ui
 
 import (
 	"image"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -65,25 +63,17 @@ func exact(gtx layout.Context, size image.Point, w layout.Widget) layout.Dimensi
 	return w(gtx)
 }
 
-// Avatar colors, as used for user pictures by Telegram Desktop.
-var avatarColors = []token.MatColor{
-	token.NewMatColorFromHexRGB(0xE17076),
-	token.NewMatColorFromHexRGB(0xFAA774),
-	token.NewMatColorFromHexRGB(0xA695E7),
-	token.NewMatColorFromHexRGB(0x7BC862),
-	token.NewMatColorFromHexRGB(0x6EC9CB),
-	token.NewMatColorFromHexRGB(0x65AADD),
-	token.NewMatColorFromHexRGB(0xEE7AAE),
-}
+// avatarColors are model.AvatarColors for drawing.
+var avatarColors = func() (out []token.MatColor) {
+	for _, c := range model.AvatarColors {
+		out = append(out, token.NewMatColorFromHexRGB(c))
+	}
+	return out
+}()
 
 var white = token.NewMatColorFromHexRGB(0xFFFFFF)
 
-// avatarColorIndex picks a color for an id. Ids of groups and channels are
-// negative, so the remainder is brought into range.
-func avatarColorIndex(id int64) int {
-	n := int64(len(avatarColors))
-	return int((id%n + n) % n)
-}
+func avatarColorIndex(id int64) int { return model.AvatarColorIndex(id) }
 
 // avatar draws a round picture of the given size: initials on a color picked
 // by id, or the bookmark for Saved Messages.
@@ -92,7 +82,7 @@ func avatar(gtx layout.Context, id int64, kind model.ChatKind, title string, siz
 	sz := image.Pt(px, px)
 	color := avatarColors[avatarColorIndex(id)]
 	if kind == model.KindSaved {
-		color = avatarColors[5]
+		color = avatarColors[model.SavedAvatarColor]
 	}
 	paint.FillShape(gtx.Ops, color.AsNRGBA(), avatarShape(gtx, sz).Op(gtx.Ops))
 	gtx.Constraints = layout.Exact(sz)
@@ -135,7 +125,7 @@ func initials(title string) string {
 	if ok {
 		return out
 	}
-	out = titleInitials(title)
+	out = model.Initials(title)
 	initialsCache.Lock()
 	if initialsCache.of == nil || len(initialsCache.of) >= 4096 {
 		initialsCache.of = map[string]string{}
@@ -143,23 +133,6 @@ func initials(title string) string {
 	initialsCache.of[title] = out
 	initialsCache.Unlock()
 	return out
-}
-
-// titleInitials are the initials of title, made.
-func titleInitials(title string) string {
-	var out []rune
-	for _, word := range strings.Fields(title) {
-		for _, r := range word {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				out = append(out, unicode.ToUpper(r))
-				break
-			}
-		}
-		if len(out) == 2 {
-			break
-		}
-	}
-	return string(out)
 }
 
 // chatTime formats the time of the last message like chat lists do: the
