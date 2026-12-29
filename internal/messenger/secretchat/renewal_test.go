@@ -47,10 +47,15 @@ func TestRenewalAfterRestart(t *testing.T) {
 	b.sync(t, Established)
 	b.restart(t)
 	a.sync(t, Established)
-	checkRenewed(t, a, b, id, initial)
+	// The side that committed may still have been sending under the old
+	// key: it goes at the first message under the new.
+	if y := b.snapshot(t, id); !bytes.Equal(y.Stream.Previous, initial.Key) {
+		t.Fatal("old key dropped before the initiator switched")
+	}
 	a.send(t, id, "new key")
 	b.sync(t, Established)
 	b.want(t, id, "new key")
+	checkRenewed(t, a, b, id, initial)
 }
 
 func TestSimultaneousRenewal(t *testing.T) {
@@ -62,6 +67,10 @@ func TestSimultaneousRenewal(t *testing.T) {
 		a.sync(t, Established)
 		b.sync(t, Established)
 	}
+	a.send(t, id, "from a")
+	b.send(t, id, "from b")
+	a.sync(t, Established)
+	b.sync(t, Established)
 	checkRenewed(t, a, b, id, initial)
 }
 

@@ -126,6 +126,19 @@ func (h *Handshake) drain(ctx context.Context, reconnect bool) error {
 			pending[id] = true
 		}
 		for _, c := range chats {
+			if c.Unsupported {
+				// This build may read what stopped an earlier one.
+				x, err := h.load(ctx, c.ID)
+				if err != nil {
+					return err
+				}
+				x.Unsupported = false
+				err = h.save(ctx, &x, 0)
+				x.erase()
+				if err != nil {
+					return err
+				}
+			}
 			if !pending[c.ID] && (c.State == Closing || c.State == Established) {
 				ids = append(ids, c.ID)
 			}

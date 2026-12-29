@@ -458,6 +458,9 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		}
 		if v.UnsupportedMedia {
 			m.Text = l.T("secret_chat.media")
+			if v.Text != "" {
+				m.Text += "\n\n" + v.Text
+			}
 		} else if v.Outgoing || v.Read || v.TTL == 0 {
 			m.Entities = v.Entities
 			// Telegram may send a plain URL without an explicit URL entity.

@@ -12,7 +12,9 @@ import (
 	"github.com/gotd/td/tg/e2e"
 )
 
-const maxGap = 64
+// maxGap is how many slots of the peer's may be missing at once: a week
+// offline can leave out hundreds, as the server keeps nothing older.
+const maxGap = 1000
 
 // Nothing else about a received message crosses the notification boundary.
 type incomingNotice struct {
@@ -115,7 +117,7 @@ func (m *mutation) timestamp(date int) int64 {
 }
 
 func (m *mutation) accept(p buffered) error {
-	ack, seq, err := sequence(p.Layer, m.Initiator)
+	_, seq, err := sequence(p.Layer, m.Initiator)
 	if err != nil {
 		return err
 	}
@@ -126,12 +128,15 @@ func (m *mutation) accept(p buffered) error {
 	if _, exists := s.Gaps[seq]; exists {
 		return nil
 	}
-	if seq-s.In > maxGap || ack > s.Attempted || ack < s.Ack {
+	if seq-s.In > maxGap {
 		return ErrExchange
 	}
 	l, err := decodeLayer(p.Layer, p.ID)
 	if err != nil {
 		return err
+	}
+	if ack := m.acknowledged(l); ack > s.Attempted || ack < s.Ack {
+		return ErrExchange
 	}
 	if r := s.Renewal; r != nil && len(r.Candidate) == 256 && fingerprint(mt.Key(r.Candidate)) == p.Fingerprint {
 		m.useCandidate()
@@ -184,9 +189,22 @@ func (m *mutation) accept(p buffered) error {
 	return m.maybeRenew()
 }
 
+// acknowledged is how many of our slots the packet says it has received.
+// Asked again for a message it has since deleted, Android fills the slot
+// with a deletion numbered in_seq_no = out_seq_no + 1, which says nothing
+// of what it has (SecretChatHelper.resendMessages).
+func (m *mutation) acknowledged(l *e2e.DecryptedMessageLayer) int {
+	if msg, ok := l.Message.(*e2e.DecryptedMessageService); ok && l.OutSeqNo/2 < m.Stream.RequestedUntil {
+		if _, ok := msg.Action.(*e2e.DecryptedMessageActionDeleteMessages); ok {
+			return m.Stream.Ack
+		}
+	}
+	return l.InSeqNo / 2
+}
+
 func (m *mutation) resend(a *e2e.DecryptedMessageActionResend) error {
 	start, end := a.StartSeqNo, a.EndSeqNo
-	if start < 0 || end < start || start%2 != parity(m.Initiator) || end%2 != start%2 || end/2 >= m.Stream.Attempted || end/2-start/2 >= maxGap {
+	if start < 0 || end < start || start%2 != parity(m.Initiator) || end%2 != start%2 || end/2 >= m.Stream.Attempted {
 		return ErrExchange
 	}
 	result, err := m.tx.ExecContext(m.ctx, "UPDATE secret_outbox SET pending=1 WHERE chat=? AND seq BETWEEN ? AND ?", m.ID, start/2, end/2)
@@ -205,7 +223,7 @@ func (m *mutation) resend(a *e2e.DecryptedMessageActionResend) error {
 
 func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 	s := &m.Stream
-	ack := l.InSeqNo / 2
+	ack := m.acknowledged(l)
 	if ack < s.Ack || ack > s.Attempted {
 		return ErrExchange
 	}
@@ -272,12 +290,11 @@ func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMes
 			if err := m.storeAttachment(p.ID, a, ref, nil); err != nil {
 				return err
 			}
-		} else {
-			text = ""
 		}
 	}
 	if !validText(text) {
-		return ErrUnsupported
+		// Nothing says how to show it. The slot and a placeholder stay.
+		text, entities, placeholder = "", nil, true
 	}
 	if err := m.storeFormatting(p.ID, text, entities, false); err != nil {
 		return err
@@ -299,9 +316,6 @@ func (m *mutation) action(action e2e.DecryptedMessageActionClass, date int) erro
 		}
 		m.TTL = a.TTLSeconds
 	case *e2e.DecryptedMessageActionDeleteMessages:
-		if len(a.RandomIDs) > maxDeleteIDs {
-			return ErrUnsupported
-		}
 		for _, id := range a.RandomIDs {
 			if err := m.remove(id); err != nil {
 				return err
@@ -310,9 +324,6 @@ func (m *mutation) action(action e2e.DecryptedMessageActionClass, date int) erro
 	case *e2e.DecryptedMessageActionFlushHistory:
 		return m.clearHistory()
 	case *e2e.DecryptedMessageActionReadMessages:
-		if len(a.RandomIDs) > 1024 {
-			return ErrUnsupported
-		}
 		for _, id := range a.RandomIDs {
 			if err := m.opened(true, id, m.timestamp(date)); err != nil {
 				return err

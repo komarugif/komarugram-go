@@ -153,13 +153,20 @@ func (m *mutation) rekey(action e2e.DecryptedMessageActionClass) error {
 		if len(m.Key) != 256 || fingerprint(mt.Key(m.Key)) != a.KeyFingerprint {
 			return ErrExchange
 		}
-		return m.confirm()
+		// The initiator may still send under the old key: Android does
+		// until a packet under the new one reaches it. Keep the old one for
+		// receiving until its first packet under the new, in ordered.
+		s.abandon()
+		return m.service(&e2e.DecryptedMessageActionNoop{})
 	case *e2e.DecryptedMessageActionAbortKey:
 		if r != nil && r.ID == a.ExchangeID {
 			if s.Previous != nil {
 				return ErrExchange
 			}
 			s.abandon()
+			// Not again at the next packet: a peer that always aborts would
+			// be asked for ever.
+			s.Sent, s.Received, s.Created = 0, 0, m.now
 		}
 		return nil
 	}

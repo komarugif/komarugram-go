@@ -138,7 +138,11 @@ func decodeLayer(data []byte, id int64) (*e2e.DecryptedMessageLayer, error) {
 	b := bin.Buffer{Buf: data}
 	var l e2e.DecryptedMessageLayer
 	if l.Decode(&b) != nil || len(b.Buf) != 0 || l.Message == nil {
-		return nil, ErrUnsupported
+		loose, err := lenientLayer(data, id)
+		if err != nil {
+			return nil, err
+		}
+		l = *loose
 	}
 	if len(l.RandomBytes) < 15 || l.Layer < initialLayer || l.Message.GetRandomID() != id || id == 0 {
 		return nil, ErrExchange

@@ -183,19 +183,27 @@ History reads never mark messages as read. The UI requests a separate receipt.
   and service actions share both counters. History preserves each direction's
   sequence and places replies after the sends they acknowledge. For messages
   crossing in flight, it merges the two streams by server date, keeping the
-  acknowledged boundary on ties. A gap can span up to 64 slots with
+  acknowledged boundary on ties. A gap can span up to 1000 slots with
   at most 2 MiB of authenticated layers buffered per chat. Resend requests
   inside a gap take effect immediately and only once. An invalid sequence,
   excessive gap or unavailable requested slot closes the exchange.
-  Unsupported authenticated service actions stop the affected conversation
-  with `ErrUnsupported`. Known unsupported media become private placeholders.
+  Android fills the slot of a message it has deleted with a deletion whose
+  `in_seq_no` is `out_seq_no + 1`: in a slot we asked for, that number
+  acknowledges nothing.
+* **Unknown constructors.** Android writes entities of its cloud layer into
+  the private one: `messageEntityBlockquote#f1ccaaac`, TON addresses,
+  mentions. `lenient.go` reads those it knows. Of the rest it keeps the
+  text, or a placeholder, and the slot. An unknown service action is passed
+  over, as on Android. `ErrUnsupported` remains for a peer below layer 73;
+  the history stays readable, and the next connection tries again.
 * **[Key renewal](https://core.telegram.org/api/end-to-end/pfs).** The
   worker checks on activity for 100 sent and received packets combined,
   or seven days with at least one outgoing packet. Simultaneous proposals
   use the larger signed exchange ID. Proposals, candidate keys and commit
   packets survive restart. A new-key packet ahead of a missing commit can
-  trigger a resend. The initiator retains the previous receive key until
-  ordered confirmation. The original verification display stays fixed.
+  trigger a resend. Both sides retain the previous receive key until the
+  first ordered packet under the new one: after its commit Android goes on
+  sending under the old key until our confirmation reaches it. The original verification display stays fixed.
 * **Reads and removal.** History receipts use
   [messages.readEncryptedHistory](https://core.telegram.org/method/messages.readEncryptedHistory).
   Opening content is a separate encrypted action. A timer change applies
