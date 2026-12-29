@@ -24,6 +24,7 @@ type API interface {
 // Manager is for one connection attempt, like updates.Manager. On failure
 // the account host constructs a new one and replays from committed storage.
 type Manager struct {
+	OnTyping func(int)
 	manager  *updates.Manager
 	storage  *storage
 	readOnly bool
@@ -43,6 +44,7 @@ func NewManager(cfg updates.Config, inbox *Inbox, readOnly bool) *Manager {
 	cfg.Storage = s
 	cfg.StopOnApplyError = true
 	cfg.BeforeRun = updates.BeforeRunBuffer
+	m := &Manager{storage: s, readOnly: readOnly}
 	cloud := cfg.Handler
 	cfg.Handler = telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {
 		// gotd normalizes live and difference batches to Updates. Never
@@ -58,6 +60,13 @@ func NewManager(cfg updates.Config, inbox *Inbox, readOnly bool) *Manager {
 		if err := inbox.keep(ctx, batch.Updates[first:]); err != nil {
 			return err
 		}
+		if !readOnly && m.OnTyping != nil {
+			for _, v := range batch.Updates[first:] {
+				if u, ok := v.(*tg.UpdateEncryptedChatTyping); ok {
+					m.OnTyping(u.ChatID)
+				}
+			}
+		}
 		rest := *batch
 		rest.Updates = slices.DeleteFunc(slices.Clone(batch.Updates), secretUpdate)
 		if len(rest.Updates)+len(rest.Users)+len(rest.Chats) == 0 {
@@ -65,7 +74,8 @@ func NewManager(cfg updates.Config, inbox *Inbox, readOnly bool) *Manager {
 		}
 		return cloud.Handle(ctx, &rest)
 	})
-	return &Manager{manager: updates.New(cfg), storage: s, readOnly: readOnly}
+	m.manager = updates.New(cfg)
+	return m
 }
 
 func secretUpdate(u tg.UpdateClass) bool {

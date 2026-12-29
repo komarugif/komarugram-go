@@ -68,6 +68,7 @@ type Chat struct {
 	Verification Verification
 	TTL          int
 	Unsupported  bool
+	Pinned       bool  `json:"-"`
 	Ready        bool  `json:"-"`
 	Unread       int   `json:"-"`
 	LastDate     int64 `json:"-"` // newest visible message, or the start of an empty chat
@@ -105,6 +106,7 @@ func (x *exchange) close(state State) {
 // A durable operation always precedes the corresponding RPC. The update
 // handler independently commits incoming events while an RPC is in flight.
 type Handshake struct {
+	notice     func(int, int, bool)
 	inbox      *Inbox
 	api        ExchangeAPI
 	now        func() time.Time
@@ -166,7 +168,7 @@ func (h *Handshake) edit(ctx context.Context, x *exchange, event int64, apply fu
 			}
 		}
 		if x.State == Closing || x.State == Closed {
-			for _, q := range []string{"DELETE FROM secret_messages WHERE chat=?", "DELETE FROM secret_outbox WHERE chat=?"} {
+			for _, q := range []string{"DELETE FROM secret_messages WHERE chat=?", "DELETE FROM secret_outbox WHERE chat=?", "DELETE FROM secret_local WHERE chat=?"} {
 				if _, err := tx.ExecContext(ctx, q, x.ID); err != nil {
 					return err
 				}
@@ -214,7 +216,7 @@ func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT payload,
  (SELECT count(*) FROM secret_messages m WHERE m.chat=x.chat AND outgoing=0 AND seen=0 AND (expires=0 OR expires>?)),
  COALESCE((SELECT date FROM secret_messages m WHERE m.chat=x.chat AND (expires=0 OR expires>?)
- ORDER BY date DESC LIMIT 1),0)
+ ORDER BY date DESC LIMIT 1),0), EXISTS(SELECT 1 FROM secret_local WHERE chat=x.chat AND pinned=1)
  FROM secret_exchanges x ORDER BY chat`, now, now)
 	if err != nil {
 		return nil, err
@@ -225,7 +227,8 @@ func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
 		var b []byte
 		var unread int
 		var last int64
-		if err := rows.Scan(&b, &unread, &last); err != nil {
+		var pinned bool
+		if err := rows.Scan(&b, &unread, &last, &pinned); err != nil {
 			return nil, err
 		}
 		var c struct {
@@ -239,6 +242,7 @@ func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
 		if err != nil {
 			return nil, ErrExchange
 		}
+		c.Pinned = pinned
 		c.Unread = unread
 		c.LastDate = last
 		if last == 0 {

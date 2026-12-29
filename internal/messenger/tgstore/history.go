@@ -515,7 +515,9 @@ func (s *Store) UpdatesWithInbox(inbox *secretchat.Inbox) *secretchat.Manager {
 	s.ghost.mu.Lock()
 	readOnly := s.ghost.silent
 	s.ghost.mu.Unlock()
-	return secretchat.NewManager(s.updateConfig(), inbox, readOnly)
+	m := secretchat.NewManager(s.updateConfig(), inbox, readOnly)
+	m.OnTyping = s.secretTyping
+	return m
 }
 
 func (s *Store) RunSecrets(ctx context.Context, api secretchat.ExchangeAPI, inbox *secretchat.Inbox) error {

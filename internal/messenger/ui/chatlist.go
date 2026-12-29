@@ -391,7 +391,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			private = l.secrets.dialogs
 			for i, d := range private {
 				d.slot = i + sort.Search(len(visible), func(j int) bool {
-					return !visible[j].Pinned && visible[j].SortTime().Before(d.LastTime)
+					return !visible[j].Pinned && (d.Pinned || visible[j].SortTime().Before(d.LastTime))
 				})
 			}
 		}
@@ -427,7 +427,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			if len(private) > 0 {
 				before := sort.Search(len(private), func(j int) bool { return private[j].slot >= i })
 				if before < len(private) && private[before].slot == i {
-					return l.secrets.layoutRow(gtx, catalog, narrow, l, before)
+					return l.secrets.layoutRow(gtx, catalog, narrow, l, private[before])
 				}
 				i -= before
 			}
@@ -538,6 +538,13 @@ func withMembersLine(c model.Chat, catalog localization.Catalog) model.Chat {
 // layoutResults draws the results of the search panel.
 func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog localization.Catalog) layout.Dimensions {
 	l.items = l.panel.items(catalog)
+	var private []*secretDialog
+	if l.secrets != nil && l.panel.section == model.SearchChats {
+		private = l.secrets.matching(l.search.Text())
+		if len(private) > 0 && len(l.items) == 1 && l.items[0].status && !l.panel.results.Loading && l.panel.results.Err == nil {
+			l.items = nil
+		}
+	}
 	l.shown = l.shown[:0]
 	now := time.Now()
 	recent := &l.panel.recent
@@ -547,8 +554,11 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 	if overlays.menus {
 		record = op.Record(gtx.Ops)
 	}
-	dims := l.list.Layout(gtx, len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
-		it := l.items[i]
+	dims := l.list.Layout(gtx, len(private)+len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
+		if i < len(private) {
+			return l.secrets.layoutRow(gtx, catalog, false, l, private[i])
+		}
+		it := l.items[i-len(private)]
 		switch {
 		case it.recentHeading:
 			return recent.layoutHeading(gtx, catalog)
@@ -568,7 +578,7 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 		}
 		return l.panel.layoutStatus(gtx, catalog)
 	})
-	l.panel.moreNear(l.list.Position, len(l.items))
+	l.panel.moreNear(l.list.Position, len(l.items)+len(private))
 	if overlays.menus {
 		call := record.Stop()
 		call.Add(gtx.Ops)
@@ -805,7 +815,7 @@ func (l *chatList) layoutLine(gtx layout.Context, line *previewLine, c model.Cha
 // privateChat reports whether c is a chat with one person, where what they
 // do is told without their name.
 func privateChat(c model.Chat) bool {
-	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved
+	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved || c.Kind == model.KindSecret
 }
 
 // chatOnline reports whether c marks its user online, and has the

@@ -173,7 +173,7 @@ func TestSendFilesAsAnAlbum(t *testing.T) {
 	s, server := filesStore(t)
 	dir := t.TempDir()
 	paths := []string{picture(t, dir, "a.png", 2000, 1000), picture(t, dir, "b.png", 30, 20), picture(t, dir, "c.png", 40, 40)}
-	err := s.Send(context.Background(), 5, model.OutgoingMessage{RandomID: 1000, Text: " Holiday ", ReplyTo: 4,
+	err := s.Send(context.Background(), 5, model.OutgoingMessage{Silent: true, RandomID: 1000, Text: " Holiday ", ReplyTo: 4,
 		Files: &model.OutgoingFiles{Paths: paths, Group: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +187,9 @@ func TestSendFilesAsAnAlbum(t *testing.T) {
 		}
 	}
 	album := server.albums[0]
+	if !album.Silent {
+		t.Fatal("album sent with sound")
+	}
 	if reply, ok := album.ReplyTo.(*tg.InputReplyToMessage); !ok || reply.ReplyToMsgID != 4 {
 		t.Fatalf("reply %+v", album.ReplyTo)
 	}

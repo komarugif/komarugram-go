@@ -149,7 +149,7 @@ func TestExpiryDuringBlockedExchange(t *testing.T) {
 		t.Fatal("expiry notification", err)
 	}
 	var count int
-	if err := b.local.db.QueryRow("SELECT count(*) FROM secret_messages WHERE chat=?", id).Scan(&count); err != nil || count != 0 {
+	if err := b.local.db.QueryRow("SELECT count(*) FROM secret_messages WHERE chat=? AND ttl>0", id).Scan(&count); err != nil || count != 0 {
 		t.Fatal("expired text survived", err)
 	}
 }

@@ -283,8 +283,9 @@ type chatPage struct {
 	prefs   *preferences.Store
 	account func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
-	chatSearch chatSearch
-	chatMenu   chatMenu
+	chatSearch   chatSearch
+	chatMenu     chatMenu
+	historyTimer historyTimerDialog
 	// glide is the history's way to a message, nil when it is on none, and
 	// tint what tells the message it went to; infoAsked, set when the menu
 	// asks for the chat's info.

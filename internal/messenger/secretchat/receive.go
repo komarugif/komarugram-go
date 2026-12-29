@@ -14,6 +14,12 @@ import (
 
 const maxGap = 64
 
+// Nothing else about a received message crosses the notification boundary.
+type incomingNotice struct {
+	date   int
+	silent bool
+}
+
 // Store only authenticated, out-of-order layers in the protected database.
 // A resend request inside a gap has already been acted on.
 type buffered struct {
@@ -67,7 +73,19 @@ func (h *Handshake) receive(ctx context.Context, x *exchange, e Event) error {
 			_, err = h.inbox.db.ExecContext(ctx, "UPDATE secret_inbox SET quarantine=1 WHERE id=?", e.ID)
 			return err
 		}
-		err = h.edit(ctx, x, e.ID, func(m *mutation) error { return m.accept(packet) })
+		var notices []incomingNotice
+		err = h.edit(ctx, x, e.ID, func(m *mutation) error {
+			if err := m.accept(packet); err != nil {
+				return err
+			}
+			notices = m.notices
+			return nil
+		})
+		if err == nil && h.notice != nil {
+			for _, n := range notices {
+				h.notice(x.ID, n.date, n.silent)
+			}
+		}
 	default:
 		// A lifecycle update arriving between passes belongs to the next drain.
 		return nil
@@ -214,8 +232,10 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 	m.PeerLayer = max(m.PeerLayer, l.Layer)
 	switch msg := l.Message.(type) {
 	case *e2e.DecryptedMessage:
+		m.notices = append(m.notices, incomingNotice{p.Date, msg.Silent})
 		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, msg.GroupedID, msg.Entities)
 	case *e2e.DecryptedMessage46:
+		m.notices = append(m.notices, incomingNotice{date: p.Date})
 		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, 0, msg.Entities)
 	case *e2e.DecryptedMessageService:
 		if _, ok := msg.Action.(*e2e.DecryptedMessageActionScreenshotMessages); ok {
@@ -224,7 +244,13 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 			}
 			return m.storeAttachment(p.ID, Attachment{Screenshot: true}, fileRef{}, nil)
 		}
-		return m.action(msg.Action, p.Date)
+		if err := m.action(msg.Action, p.Date); err != nil {
+			return err
+		}
+		if _, ok := msg.Action.(*e2e.DecryptedMessageActionSetMessageTTL); ok {
+			return m.timerEvent(p.ID, p.Date, false)
+		}
+		return nil
 	}
 	return ErrUnsupported
 }

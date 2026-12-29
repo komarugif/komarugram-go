@@ -70,11 +70,11 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 // SecretFiles prepares the entire selection before committing any packet.
 // None of the paths or cloud upload handles enter the private history.
 func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessage) ([]secretchat.Message, error) {
-	enabled, online, _ := s.SecretStatus()
-	if !enabled || !online || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) > 0 {
+	enabled, _, _ := s.SecretStatus()
+	if !enabled || !s.SecretHasInbox() || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) > 0 {
 		return nil, secretchat.ErrOperation
 	}
-	op := secretchat.Operation{Kind: secretchat.SendFiles, ReplyTo: int(m.ReplyTo), Text: m.Text, Entities: m.Entities}
+	op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: m.Silent, ReplyTo: int(m.ReplyTo), Text: m.Text, Entities: m.Entities}
 	if item := m.Item; item != nil {
 		src := item.Media
 		if src.Key.ChatID != 0 || src.Media == nil || (src.Kind != model.MessageSticker && src.Kind != model.MessageGIF) {

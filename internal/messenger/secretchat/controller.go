@@ -17,6 +17,7 @@ import (
 // Controller belongs to one account across reconnects. Before protection
 // exists, invitations are volatile and never enter the ordinary cache.
 type Controller struct {
+	Notice   func(chat, date int, silent bool)
 	mu       sync.Mutex
 	invites  map[int]*tg.EncryptedChatRequested
 	commands chan *command
@@ -79,6 +80,8 @@ const (
 	Discard
 	Retry
 	Retire
+	Pin
+	Unpin
 )
 
 type Request struct {
@@ -196,7 +199,7 @@ func (h *Handshake) watchExpiry(ctx context.Context, changed func()) error {
 // drains are serialized here, independently of gotd's dispatch goroutine.
 func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, changed func()) (runErr error) {
 	var h *Handshake
-	var wake <-chan struct{}
+	var wake, queued <-chan struct{}
 	// A rejected exchange must not disconnect cloud dialogs. Report any
 	// failure to the secret view with the next snapshot, never to a log.
 	var problem error
@@ -205,7 +208,8 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			return err
 		}
 		h = inbox.Handshake(api)
-		wake = inbox.wake
+		h.notice = c.Notice
+		wake, queued = inbox.wake, inbox.queued
 		if _, err := h.expireThrough(ctx, h.now().Unix()); err != nil {
 			return errors.Join(ctx.Err(), err)
 		}
@@ -232,6 +236,10 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-queued:
+				problem = h.flushQueued(ctx)
+				changed()
+				continue
 			case <-wake:
 				problem = h.Sync(ctx)
 				changed()

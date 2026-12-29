@@ -45,6 +45,10 @@ func (c *messageComposer) takeDraft(chat int64) {
 	fillField(&d.editor, cloud.Text)
 	// As the field had it already: putting it there is not typing.
 	d.text, d.entities = cloud.Text, slices.Clone(cloud.Entities)
+	if cloud.ReplyTo > 0 && !model.IsSecretDialog(chat) {
+		d.reply = &model.Message{Key: model.MessageKey{ChatID: chat, MessageID: cloud.ReplyTo}}
+		d.restoring = true
+	}
 }
 
 // keepDraft makes what chat's field holds its draft, and no text none; the
@@ -61,7 +65,7 @@ func (c *messageComposer) keepDraft(chat int64) {
 	if before := d.inlineBefore; before != nil {
 		text, entities, reply = before.text, before.entities, before.reply
 	}
-	if strings.TrimSpace(text) != "" {
+	if strings.TrimSpace(text) != "" || reply != nil {
 		draft = &model.Draft{Text: text, Entities: slices.Clone(entities)}
 		if reply != nil {
 			draft.ReplyTo = reply.Key.MessageID

@@ -128,7 +128,7 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 			continue
 		case 1:
 			text, ents := captionOf(order[0])
-			req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft}
+			req := &tg.MessagesSendMediaRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft}
 			date := s.laterDate(outgoing, sendLaterFileAfter)
 			if date != 0 {
 				if len(out.TTLs) != 0 {
@@ -152,7 +152,7 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 				text, ents := captionOf(place)
 				items = append(items, tg.InputSingleMedia{Media: ready[place], RandomID: ids[i], Message: text, Entities: ents})
 			}
-			req := &tg.MessagesSendMultiMediaRequest{Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
+			req := &tg.MessagesSendMultiMediaRequest{Silent: msg.Silent, Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
 			// Telegram has the files of an album already.
 			date := s.laterDate(outgoing, sendLaterAfter)
 			if date != 0 {

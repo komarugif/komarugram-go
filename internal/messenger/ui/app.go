@@ -2129,6 +2129,19 @@ func (a *App) cancelRecordings() {
 }
 
 func (a *App) open(pick chatPick) {
+	if model.IsSecretDialog(pick.ID) {
+		// Notification clicks can arrive before the first local snapshot.
+		for _, d := range a.secrets.dialogs {
+			if d.ID == pick.ID {
+				a.secrets.open(d.Chat, d.state, "chat")
+				return
+			}
+		}
+		if a.secrets.enabled && (a.secrets.results != nil || !a.secrets.provisioned) {
+			a.openChat.CompareAndSwap(nil, &pick)
+		}
+		return
+	}
 	if a.secrets.inChat() {
 		a.secrets.leave()
 	}

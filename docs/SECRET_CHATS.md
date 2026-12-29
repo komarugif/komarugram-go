@@ -160,7 +160,7 @@ constant-time execution. Review or replace it for private exponents.
 Clearing byte slices cannot guarantee erasure of compiler, heap or SQLite
 copies. These tests establish neither live interoperability nor a security
 audit. Keep decrypted content out of cloud dialogs, FTS, edit archives,
-logs, notifications and shared media caches throughout the next stages.
+logs, notification previews and shared media caches throughout the next stages.
 
 ### 4. Make text reliable before exposing it
 
@@ -221,7 +221,8 @@ and only reads the chosen history. With no matches the original creation
 prompt is unchanged.
 
 All Chats shows private rows with a green lock among ordinary conversations,
-below pinned chats. The newest visible message sets the date, falling back
+with local pins immediately after the cloud pins. The newest visible
+message sets the date, falling back
 to the start of an empty conversation. Only the displayed positions are
 merged. Private rows use `model.KindSecret` and a signed
 32-bit interval around gotd's `constant.ZeroTDLibSecretChatID`. The user ID
@@ -257,16 +258,46 @@ Each open private conversation has its own instance. Its source in
 `model.ComposerStore` with local snapshots and the private sender.
 Search runs on the visible history, including filenames and contact cards.
 It retains only matching keys and drops expired results on refresh.
-There is no cloud draft, typing, forwarding, message search, bot,
-translation or link preview provider. Layouts and scroll positions stay
-out of the ordinary cache. Leaving drops the editor and transcript.
-Locking also drops the private rows. The window lock cannot guarantee
-memory erasure or screenshot prevention.
+Layouts and scroll positions stay out of the ordinary cache. Leaving
+drops the editor and transcript from the view. Locking also drops the
+private rows. The window lock cannot guarantee memory erasure or screenshot
+prevention.
 
-The list and history read the protected database before a connection is
-ready. Expired messages are filtered locally. Sending, receipts, timer
-changes and deletion still require the connected secret chat worker.
-The chat menu and the peer's profile offer key comparison and the timer.
+#### Everyday controls
+
+* The header menu pins a conversation on this device. The Chats search
+  tab matches the names of secret peers locally, including multiple
+  conversations with one peer. These rows never enter recent cloud
+  searches, the forward picker or the cloud dialog list. The normal
+  Telegram search tab still sends its search query to Telegram.
+* Draft text, formatting and the signed local reply slot live in
+  `secret_local` in the protected database. The editor saves during
+  composition and on leaving. It restores the reply only if the target
+  remains visible. Sending clears the matching draft in the outbox
+  transaction. Closing the exchange removes the draft and pin.
+* Text and prepared files enter the same durable outbox online and
+  offline. Reconnection drains pending slots in order. A public sticker
+  or saved GIF that needs a download may still require a connection.
+  Read receipts, timer changes and manual deletion need the worker.
+* **Send next silently** in the header applies to the next send. The file
+  preview has its own **Send without sound** checkbox. The encrypted
+  message and the text or file RPC carry the silent flag. The outbox
+  keeps it for retries. A notification after an incoming commit contains
+  only the application name and generic new-message text. It obeys
+  private notification settings, focus and silent delivery.
+* Typing uses `messages.setEncryptedTyping` and
+  `updateEncryptedChatTyping`. Ghost Mode controls sending. The indicator
+  is transient and ends on receipt or after six seconds.
+* The timer offers every second from 1 through 15, then 30 seconds,
+  one minute, one hour, one day and one week, as in Android's
+  `AlertsCreator.createTTLAlert`. A changed value occupies its service
+  packet's slot on each side. The history shows the actor, local date,
+  time and duration or removal. These events have no expiry of their own.
+  Cloud auto-delete uses `messages.setHistoryTTL` and starts on sending.
+  It is independent of the attachment and secret chat timers.
+
+No private message search, forwarding, bot, translation or link preview
+request goes to the cloud.
 
 **Manual Android checkpoint**
 
@@ -292,6 +323,14 @@ The chat menu and the peer's profile offer key comparison and the timer.
    private database. This requires another confirmation. Record the step,
    client versions and visible state for failures. Omit keys, codes, message
    text, credentials and database files from reports.
+
+Also check a reply draft across lock and restart, a deleted draft target,
+two pinned private chats with the same peer, a name search and a click
+on a notification after a cold start. Queue a silent text and a silent
+file offline, restart, reconnect and check for single delivery and no
+sound. Check typing with Ghost Mode both ways, and changing then
+disabling a 13-second timer. Repeat silent sends and reply drafts in a
+cloud chat. Use dedicated accounts for the cloud auto-delete check.
 
 `TestSecretPageInput` exercises the controls using a simulated peer and
 temporary protection settings. `TestSecretWindow` opens an offline chat in

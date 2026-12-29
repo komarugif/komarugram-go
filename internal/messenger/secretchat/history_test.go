@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,7 +68,9 @@ func (e *endpoint) send(t *testing.T, id int, text string) Message {
 
 func (e *endpoint) want(t *testing.T, id int, texts ...string) []Message {
 	t.Helper()
-	v := e.op(t, id, Operation{})
+	// This helper checks user messages. Timer events have their own
+	// assertions for ordering, direction, dates and persistence.
+	v := slices.DeleteFunc(e.op(t, id, Operation{}), func(v Message) bool { return v.Timer != nil })
 	if len(v) != len(texts) {
 		t.Fatalf("history length %d, want %d", len(v), len(texts))
 	}
@@ -344,7 +347,7 @@ func TestOfflineExpiry(t *testing.T) {
 		// No connected worker, no cleanup pass. The local reader alone
 		// must hide the row whose deadline is already in the past.
 		local, err := e.local.LocalHistory(t.Context(), id)
-		if err != nil || len(local) != 1 || local[0].Text != "permanent" {
+		if err != nil || len(local) != 3 || local[0].Timer == nil || local[1].Timer == nil || local[2].Text != "permanent" {
 			t.Fatal("local snapshot after restart", err)
 		}
 		e.clock(epoch + 510)

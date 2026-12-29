@@ -283,6 +283,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 			selection.layoutChatMenu(gtx, l)
 		}
 		selection.layoutDialogs(gtx, l)
+		selection.historyTimer.layout(gtx, selection, l)
 	}
 	return layout.Dimensions{Size: size}
 }

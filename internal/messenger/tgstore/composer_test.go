@@ -42,7 +42,7 @@ func TestSendTextEntitiesAndAcknowledgement(t *testing.T) {
 		switch r := in.(type) {
 		case *tg.MessagesSendMessageRequest:
 			sent = true
-			if r.RandomID != 123 || r.Message != "hi 🙂" || len(r.Entities) != 1 {
+			if !r.Silent || r.RandomID != 123 || r.Message != "hi 🙂" || len(r.Entities) != 1 {
 				t.Fatalf("wrong request %+v", r)
 			}
 			e := r.Entities[0].(*tg.MessageEntityCustomEmoji)
@@ -56,7 +56,7 @@ func TestSendTextEntitiesAndAcknowledgement(t *testing.T) {
 			return nil, fmt.Errorf("unexpected %T", in)
 		}
 	})
-	if err := s.Send(context.Background(), 5, model.OutgoingMessage{RandomID: 123, Text: "hi 🙂", Entities: []model.Entity{{Kind: "emoji", Offset: 3, Length: 2, DocumentID: 77}}}); err != nil {
+	if err := s.Send(context.Background(), 5, model.OutgoingMessage{Silent: true, RandomID: 123, Text: "hi 🙂", Entities: []model.Entity{{Kind: "emoji", Offset: 3, Length: 2, DocumentID: 77}}}); err != nil {
 		t.Fatal("accepted send must not invite retry:", err)
 	}
 	if !sent {

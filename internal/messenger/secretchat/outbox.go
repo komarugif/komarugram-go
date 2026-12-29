@@ -40,6 +40,7 @@ type mutation struct {
 	*exchange
 	now       int64
 	deadlines bool
+	notices   []incomingNotice
 }
 
 func (m *mutation) exec(q string, args ...any) error {
@@ -133,11 +134,11 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		}
 		var seq int
 		var id int64
-		var service bool
+		var service, silent bool
 		var data, location []byte
-		err := h.inbox.db.QueryRowContext(ctx, `SELECT o.seq,o.random,o.service,o.data,a.location FROM secret_outbox o
+		err := h.inbox.db.QueryRowContext(ctx, `SELECT o.seq,o.random,o.service,o.data,a.location,EXISTS(SELECT 1 FROM secret_silent WHERE chat=o.chat AND random=o.random) FROM secret_outbox o
  LEFT JOIN secret_media a ON a.chat=o.chat AND a.random=o.random
- WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, x.ID).Scan(&seq, &id, &service, &data, &location)
+ WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, x.ID).Scan(&seq, &id, &service, &data, &location, &silent)
 		if errors.Is(err, sql.ErrNoRows) {
 			break
 		}
@@ -154,10 +155,10 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		if service {
 			sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
 		} else if len(location) > 0 {
-			sent, err = h.sendFile(ctx, peer, id, data, location)
+			sent, err = h.sendFile(ctx, peer, id, data, location, silent)
 			clear(location)
 		} else {
-			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Peer: peer, RandomID: id, Data: data})
+			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Silent: silent, Peer: peer, RandomID: id, Data: data})
 		}
 		if err != nil {
 			return err
@@ -169,15 +170,12 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 			if err := m.exec("UPDATE secret_outbox SET pending=0 WHERE chat=? AND seq=?", x.ID, seq); err != nil {
 				return err
 			}
-			if service {
-				return nil
-			}
 			if err := m.exec("UPDATE secret_messages SET date=? WHERE chat=? AND random=? AND date=0", sent.GetDate(), x.ID, id); err != nil {
 				return err
 			}
 			// A receipt may race a lost RPC reply. A message first sent
 			// later in the same second is outside that receipt's boundary.
-			if seq < x.Stream.PeerReadBefore && x.Stream.PeerRead >= sent.GetDate() {
+			if !service && seq < x.Stream.PeerReadBefore && x.Stream.PeerRead >= sent.GetDate() {
 				return m.markRead(true, x.Stream.PeerRead, x.Stream.PeerReadAt)
 			}
 			return nil

@@ -41,14 +41,14 @@ type filesBox struct {
 	files []*boxFile
 	way   sendfiles.Way
 	// caption is the text of the message the files go with.
-	caption           widget.Editor
-	captionText       string
-	captionEntities   []model.Entity
-	paste             *byte
-	list              scroll.List
-	add, cancel, send surface
-	mode              tabRow
-	group, quality    *checkbox.Checkboxes[string]
+	caption                widget.Editor
+	captionText            string
+	captionEntities        []model.Entity
+	paste                  *byte
+	list                   scroll.List
+	add, cancel, send      surface
+	mode                   tabRow
+	group, quality, silent *checkbox.Checkboxes[string]
 	// viewing is set while the viewer shows the files.
 	viewing bool
 	// viewer is that one; area is where the files are in the window, of
@@ -144,6 +144,7 @@ func newFilesBox() filesBox {
 	b.caption.Submit = true
 	b.caption.QuietFocus = quietFocus
 	b.group = checkbox.NewCheckboxes([]string{"group"}, nil, nil)
+	b.silent = checkbox.NewCheckboxes([]string{"silent"}, nil, nil)
 	b.quality = checkbox.NewCheckboxes([]string{"quality"}, nil, nil)
 	return b
 }
@@ -169,6 +170,10 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		b.group.SetValues([]string{"group"})
 		b.quality.SetValues(nil)
 		draft := c.draft(c.chat)
+		b.silent.SetValues(nil)
+		if draft.silent {
+			b.silent.SetValues([]string{"silent"})
+		}
 		b.caption.SetText(draft.editor.Text())
 		b.captionText, b.captionEntities = "", nil
 		if model.IsSecretDialog(c.chat) && len(draft.entities) != 0 {
@@ -437,6 +442,7 @@ func (c *messageComposer) submitFiles() {
 			files.TTLs[i] = f.ttl
 		}
 	}
+	c.draft(c.chat).silent = len(b.silent.GetValues()) > 0
 	c.submit(c.chat, model.OutgoingMessage{Text: caption, Entities: b.trimmedEntities(caption), Files: files})
 	for _, path := range files.Paths {
 		if _, temporary := c.pasted[path]; temporary {
@@ -550,6 +556,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	// The checkboxes follow the way; a click on one changes it.
 	b.group.Update(gtx)
 	b.quality.Update(gtx)
+	b.silent.Update(gtx)
 	b.way.Group = len(b.group.GetValues()) == 1
 	b.way.HighQuality = len(b.quality.GetValues()) == 1
 	if !b.modal.closing {
@@ -750,6 +757,7 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 	if sendfiles.HasHighQualityOption(all, b.way) {
 		option(b.quality, "quality", l.T("files.quality"))
 	}
+	option(b.silent, "silent", l.T("composer.send_silent"))
 	preview := min(gtx.Dp(filesBoxPreview), gtx.Constraints.Max.Y/2)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

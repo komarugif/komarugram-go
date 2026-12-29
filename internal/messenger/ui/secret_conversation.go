@@ -22,6 +22,7 @@ import (
 
 // The UI owns the snapshot. Background operations only read store and id.
 type secretConversation struct {
+	restored   bool
 	store      secretStore
 	id         int64
 	history    model.History
@@ -137,7 +138,7 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 	if id != s.id || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
 		return secretchat.ErrOperation
 	}
-	if enabled, online, _ := s.store.SecretStatus(); !enabled || !online {
+	if enabled, _, _ := s.store.SecretStatus(); !enabled || !s.store.SecretHasInbox() {
 		return secretchat.ErrOperation
 	}
 	var messages []secretchat.Message
@@ -154,7 +155,7 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 		}
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
+		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Silent: m.Silent, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
 	}
 	// After local commit the outbox owns the message. Retry its stored
 	// packet via the message menu, never submit the same text a second time.
@@ -217,14 +218,15 @@ func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						u, ok := privateCard(action, c.title.Text(), c.path.Text())
 						d := c.draft(c.chat)
-						ready := ok && p.online && p.results == nil && !d.sending && c.form == action+1
+						ready := ok && p.provisioned && p.results == nil && !d.sending && c.form == action+1
 						if c.confirm.Clicked(gtx) && ready {
-							op := secretchat.Operation{Kind: secretchat.SendFiles, Files: []secretchat.Upload{u}}
+							op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: d.silent, Files: []secretchat.Upload{u}}
 							if d.reply != nil {
 								op.ReplyTo = int(d.reply.Key.MessageID)
 								d.reply = nil
 							}
 							p.begin(secretchat.List, op)
+							d.silent = false
 							c.form = 0
 						}
 						if !ready {
@@ -257,6 +259,8 @@ func (p *secretPage) closeHistory() {
 	p.cancelOpening()
 	p.dropViewer()
 	if page := p.page; page != nil {
+		p.saveDraft(layout.Context{}, true)
+		p.draftLoaded, p.keptDraft, p.saveAt = false, nil, time.Time{}
 		p.page = nil
 		page.dropLeaving()
 		page.Close()
@@ -467,7 +471,11 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 				m.Kind, m.Text = model.MessageService, l.T("secret_chat.screenshot")
 			}
 		}
-		if v.Outgoing && v.Read {
+		if v.Timer != nil {
+			m.Kind = model.MessageService
+			m.Service = &model.ServiceAction{Kind: model.ServiceTTL, Count: int64(*v.Timer)}
+		}
+		if v.Outgoing && v.Read && v.Timer == nil {
 			s.readOutbox = max(s.readOutbox, id)
 		}
 		if v.Outgoing && v.Date == 0 {
@@ -500,6 +508,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		}
 	}
 	s.history.Messages = messages
+	p.restoreDraft(messages)
 	if search := &p.page.chatSearch; search.open && search.query != "" {
 		search.searchPrivate(messages)
 	}
@@ -562,6 +571,7 @@ func (p *secretPage) layoutConversation(a *App, gtx layout.Context, l localizati
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				dims := h.Layout(gtx, c, l, animate)
 				p.visible(gtx)
+				p.saveDraft(gtx, false)
 				return dims
 			}))
 	}, h)
@@ -571,7 +581,7 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 	sc := scheme(gtx)
 	text, col := "device", sc.SurfaceVariant.OnColor
 	if !p.online {
-		text, col = "offline", sc.Error.Color
+		text, col = "queued", sc.SurfaceVariant.OnColor
 	} else if p.problem != "" {
 		text, col = p.problem, sc.Error.Color
 	}

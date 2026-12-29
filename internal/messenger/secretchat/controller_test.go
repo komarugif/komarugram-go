@@ -19,6 +19,49 @@ type delayedReceiptAPI struct {
 	release chan struct{}
 }
 
+func TestControllerDrainsNewMessages(t *testing.T) {
+	a, b, id := conversationAt(t, int(time.Now().Unix()))
+	c := NewController()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	done, changes := make(chan error, 1), make(chan struct{}, 1)
+	go func() {
+		defer crash.Recover("test private queue", func(p *crash.Panic) { done <- p })
+		done <- c.Run(ctx, a, a.local, func() {
+			select {
+			case changes <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	defer func() { cancel(); <-done }()
+	// Wait for startup recovery before adding anything. Only a new
+	// enqueue can wake the idle sender now.
+	if _, err := c.Do(ctx, Request{Action: List}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"first", "second"} {
+		if err := a.local.Enqueue(ctx, id, Operation{Kind: SendText, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("sender did not drain the queue")
+		case <-changes:
+			rows, err := a.local.LocalHistory(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) == 2 && rows[0].Date != 0 && rows[1].Date != 0 {
+				b.sync(t, Established)
+				b.want(t, id, "first", "second")
+				return
+			}
+		}
+	}
+}
+
 func (s *delayedReceiptAPI) MessagesSendEncryptedService(ctx context.Context, r *tg.MessagesSendEncryptedServiceRequest) (tg.MessagesSentEncryptedMessageClass, error) {
 	select {
 	case <-s.release:
@@ -53,7 +96,7 @@ func TestControllerOpenReceipt(t *testing.T) {
 	}()
 	defer func() { cancel(); <-done }()
 	rows, err := controller.Messages(ctx, id, Operation{Kind: OpenContent, RandomID: row.RandomID})
-	if err != nil || len(rows) != 1 || !rows[0].Opened || rows[0].Expires == 0 {
+	if err != nil || len(rows) != 2 || rows[0].Timer == nil || !rows[1].Opened || rows[1].Expires == 0 {
 		t.Fatal("opening waited for the network or lacked a deadline", err)
 	}
 	close(api.release)

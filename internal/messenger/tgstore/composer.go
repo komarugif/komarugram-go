@@ -676,7 +676,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 			caption = ""
 			wireEntities = nil
 		}
-		req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
+		req := &tg.MessagesSendMediaRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
 		after := sendLaterAfter
 		if msg.Path != "" {
 			after = sendLaterFileAfter
@@ -686,7 +686,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		}
 		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
-		req := &tg.MessagesSendMessageRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
+		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
 		if date = s.laterDate(outgoing, sendLaterAfter); date != 0 {
 			req.SetScheduleDate(date)

@@ -36,12 +36,13 @@ import (
 )
 
 type messageDraft struct {
-	inlineBefore *draftBefore
-	editor       widget.Editor
-	entities     []model.Entity
-	text         string
-	pending      *model.OutgoingMessage
-	sending      bool
+	silent, restoring bool
+	inlineBefore      *draftBefore
+	editor            widget.Editor
+	entities          []model.Entity
+	text              string
+	pending           *model.OutgoingMessage
+	sending           bool
 	// err is why the last message was not sent: Send then retries it. It
 	// is told in the history's toast once, when it happens.
 	err  error
@@ -441,6 +442,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	if d.sending || c.source == nil {
 		return
 	}
+	msg.Silent = d.silent
 	if d.reply != nil && msg.ReplyTo == 0 {
 		msg.ReplyTo = d.reply.Key.MessageID
 	}
@@ -530,6 +532,11 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	}
 	d.pending = nil
 	d.err = nil
+	if s, ok := c.source.(*secretConversation); ok && strings.TrimSpace(next) != "" {
+		if store, ok := s.store.(interface{ SendSecretTyping(int64) }); ok {
+			store.SendSecretTyping(c.chat)
+		}
+	}
 	if g, ok := c.source.(model.GhostStore); ok && strings.TrimSpace(next) != "" {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
@@ -598,6 +605,17 @@ func (c *messageComposer) paidHidden(gtx layout.Context, chat int64) bool {
 }
 
 func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.Catalog, p *chatPage) {
+	if d := c.drafts[chat]; d != nil && d.restoring && d.reply != nil {
+		m, state, _ := p.referenced(chat, d.reply.Key.MessageID)
+		switch state {
+		case model.LookupFound:
+			d.reply = &m
+			d.restoring = false
+		case model.LookupGone:
+			d.reply = nil
+			d.restoring = false
+		}
+	}
 	c.walletInUserChat = p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
 	if hide := c.paidHidden(gtx, chat); hide != c.hidingPaid {
 		c.hidingPaid = hide
@@ -657,6 +675,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				c.forgetSent(r.chat)
 			}
 			if r.err == nil {
+				d.silent = false
 				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
 					if c.textOnly() || p.secret != nil {
 						// Forget the sent text, including the editor's undo stack.
@@ -1094,6 +1113,9 @@ func (c *messageComposer) farIcon(gtx layout.Context, chat int64, send bool) wdk
 	to, from, fromColor := mic, iconSend, sc.Primary.Color
 	if send {
 		to, from, fromColor = iconSend, mic, sc.SurfaceVariant.OnColor
+		if c.draft(chat).silent {
+			to = iconNotificationsOff
+		}
 	}
 	if c.farSwitched.IsZero() {
 		return to
@@ -1375,6 +1397,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			button(s.X-iconWidth, &c.micClick, c.farIcon(gtx, chat, false), l.T(name))
 		case farWrite:
 			label := l.T("composer.send")
+			if d.silent {
+				label = l.T("composer.send_silent")
+			}
 			if d.sending {
 				label = l.T("composer.sending")
 			}

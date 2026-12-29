@@ -33,18 +33,21 @@ type secretDialog struct {
 	model.Chat
 	state secretchat.Chat
 	row   surface
+	line  previewLine
 	slot  int // position among dialogs in All Chats, excluding stories and archive
 }
 type secretSnapshot struct {
-	chats      []secretchat.Chat
-	messages   []secretchat.Message
-	dialog     int64
-	revision   uint64
-	err        error
-	readFailed bool
-	action     secretchat.Action
-	op         secretchat.OperationKind
-	listed     bool
+	draft       *model.Draft
+	loadedDraft bool
+	chats       []secretchat.Chat
+	messages    []secretchat.Message
+	dialog      int64
+	revision    uint64
+	err         error
+	readFailed  bool
+	action      secretchat.Action
+	op          secretchat.OperationKind
+	listed      bool
 }
 
 type secretPage struct {
@@ -70,7 +73,11 @@ type secretPage struct {
 	setup       *securityView
 	options     layout.List
 	readThrough int
+	draftLoaded bool
+	keptDraft   *model.Draft
+	saveAt      time.Time
 
+	timerRows                   [len(secretTimers)]surface
 	back, confirm, cancelButton surface
 	menu, key, compare          surface
 	timer, again, read          surface
@@ -104,13 +111,15 @@ func (p *secretPage) open(chat model.Chat, state secretchat.Chat, screen string)
 }
 
 func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
-	if p.results != nil || !p.online && !(p.provisioned && action == secretchat.List && op.Kind == secretchat.History) {
+	local := action == secretchat.Pin || action == secretchat.Unpin || action == secretchat.List && (op.Kind == secretchat.History || op.Kind == secretchat.SendFiles)
+	if p.results != nil || !p.online && !(p.provisioned && local) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	results := make(chan secretSnapshot, 1)
 	p.results, p.cancel = results, cancel
 	p.dirty = false
+	loadDraft := !p.draftLoaded
 	store, invalidate, id, peer := p.store, p.invalidate, p.chat.ID, p.chat.SecretPeer
 	if action != secretchat.List || op.Kind != secretchat.History {
 		p.problem = ""
@@ -143,6 +152,10 @@ func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
 				if model.SecretDialogID(c.ID) == r.dialog && c.Ready {
 					var readErr error
 					r.messages, readErr = store.SecretMessages(ctx, r.dialog, secretchat.Operation{})
+					if drafts, ok := store.(privateDraftStore); ok && loadDraft && readErr == nil {
+						r.draft, readErr = drafts.SecretDraft(ctx, r.dialog)
+						r.loadedDraft = readErr == nil
+					}
 					r.readFailed = readErr != nil
 					if r.err == nil {
 						r.err = readErr
@@ -207,7 +220,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 		if d == nil {
 			d = new(secretDialog)
 		}
-		d.Chat = model.Chat{ID: id, Kind: model.KindSecret, SecretPeer: c.Peer, Title: p.store.SecretPeerName(c.Peer), Unread: c.Unread}
+		d.Chat = model.Chat{ID: id, Pinned: c.Pinned, Kind: model.KindSecret, SecretPeer: c.Peer, Title: p.store.SecretPeerName(c.Peer), Unread: c.Unread}
 		if c.LastDate > 0 {
 			d.LastTime = time.Unix(c.LastDate, 0)
 		}
@@ -237,9 +250,20 @@ func (p *secretPage) apply(r secretSnapshot) {
 				p.refresh = true
 			}
 			p.messages = r.messages
+			if r.loadedDraft && !p.draftLoaded {
+				p.draftLoaded = true
+				p.keptDraft = r.draft
+				p.refresh = true
+			}
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b *secretDialog) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
 		return b.SortTime().Compare(a.SortTime())
 	})
 	// A cancelled first exchange can leave an empty protected database.
@@ -444,16 +468,13 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 		return
 	}
 	if p.screen == "timer" {
-		for name, item := range p.items {
-			if !item.click.Clicked(gtx) {
-				continue
-			}
-			for _, timer := range secretTimers {
-				if name == timer.name {
-					p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.SetTTL, TTL: timer.seconds})
-					p.screen = "chat"
-					return
+		for i, seconds := range secretTimers {
+			if p.timerRows[i].Clicked(gtx) {
+				if seconds != p.state.TTL {
+					p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.SetTTL, TTL: seconds})
 				}
+				p.screen = "chat"
+				return
 			}
 		}
 	}
@@ -513,4 +534,12 @@ func (p *secretPage) expire(gtx layout.Context) {
 	if next > 0 {
 		gtx.Execute(op.InvalidateCmd{At: time.Unix(next, 0)})
 	}
+}
+
+func (p *secretPage) togglePin() {
+	action := secretchat.Pin
+	if p.chat.Pinned {
+		action = secretchat.Unpin
+	}
+	p.begin(action, secretchat.Operation{})
 }

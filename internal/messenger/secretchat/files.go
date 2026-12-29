@@ -192,7 +192,7 @@ func (i *Inbox) Media(ctx context.Context, chat, local int, mediaID string, fetc
 	return plain[:size:size], nil
 }
 
-func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id int64, packet, location []byte) (tg.MessagesSentEncryptedMessageClass, error) {
+func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id int64, packet, location []byte, silent bool) (tg.MessagesSentEncryptedMessageClass, error) {
 	var r fileRef
 	if json.Unmarshal(location, &r) != nil {
 		return nil, ErrExchange
@@ -233,7 +233,7 @@ func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id
 			return nil, ErrExchange
 		}
 	}
-	sent, err := api.MessagesSendEncryptedFile(ctx, &tg.MessagesSendEncryptedFileRequest{Peer: peer, RandomID: id, Data: packet, File: file})
+	sent, err := api.MessagesSendEncryptedFile(ctx, &tg.MessagesSendEncryptedFileRequest{Silent: silent, Peer: peer, RandomID: id, Data: packet, File: file})
 	if err != nil {
 		return nil, err
 	}

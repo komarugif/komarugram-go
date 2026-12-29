@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"runtime"
+	"time"
 
 	"github.com/gotd/td/tg"
 
@@ -54,6 +55,17 @@ func (s *Store) SecretAction(ctx context.Context, action secretchat.Action, dial
 	if !enabled {
 		return nil, errNotConnected
 	}
+	if action == secretchat.Pin || action == secretchat.Unpin {
+		i := s.secretInbox.Load()
+		if i == nil || model.SecretChatID(dialog) == 0 {
+			return nil, errUnknownPeer
+		}
+		err := i.SetPinned(ctx, model.SecretChatID(dialog), action == secretchat.Pin)
+		if err == nil {
+			s.secretChanged()
+		}
+		return nil, err
+	}
 	if action == secretchat.List {
 		if i := s.secretInbox.Load(); i != nil {
 			return i.Handshake(nil).Chats(ctx)
@@ -88,6 +100,17 @@ func (s *Store) SecretMessages(ctx context.Context, dialog int64, op secretchat.
 	if !enabled {
 		return nil, errNotConnected
 	}
+	if op.Kind == secretchat.SendText || op.Kind == secretchat.SendFiles {
+		i := s.secretInbox.Load()
+		if i == nil {
+			return nil, errNotConnected
+		}
+		err := i.Enqueue(ctx, id, op)
+		if err == nil {
+			s.secretChanged()
+		}
+		return nil, err
+	}
 	if op.Kind == secretchat.History {
 		if i := s.secretInbox.Load(); i != nil {
 			messages, err := i.LocalHistory(ctx, id)
@@ -102,4 +125,41 @@ func (s *Store) SecretMessages(ctx context.Context, dialog int64, op secretchat.
 		return nil, errNotConnected
 	}
 	return s.Secrets.Messages(ctx, id, op)
+}
+
+func (s *Store) SecretDraft(ctx context.Context, dialog int64) (*model.Draft, error) {
+	i := s.secretInbox.Load()
+	if ok, _, _ := s.SecretStatus(); !ok || i == nil || model.SecretChatID(dialog) == 0 {
+		return nil, errNotConnected
+	}
+	return i.Draft(ctx, model.SecretChatID(dialog))
+}
+
+func (s *Store) SaveSecretDraft(ctx context.Context, dialog int64, d *model.Draft) error {
+	i := s.secretInbox.Load()
+	if ok, _, _ := s.SecretStatus(); !ok || i == nil || model.SecretChatID(dialog) == 0 {
+		return errNotConnected
+	}
+	return i.SaveDraft(ctx, model.SecretChatID(dialog), d)
+}
+
+func (s *Store) SendSecretTyping(dialog int64) {
+	if model.SecretChatID(dialog) != 0 {
+		s.dispatchAction(dialog, model.ActionTyping, 0)
+	}
+}
+
+func (s *Store) secretTyping(id int) {
+	if dialog := model.SecretDialogID(id); dialog != 0 {
+		now := time.Now()
+		s.putActivity(dialog, model.Activity{Action: model.ActionTyping, Until: now.Add(activityShown)}, now)
+	}
+}
+
+func (s *Store) secretNotice(id, date int, silent bool) {
+	dialog := model.SecretDialogID(id)
+	s.endActivity(dialog, 0)
+	if f := s.notices.Load(); f != nil && dialog != 0 && time.Since(time.Unix(int64(date), 0)) <= noticeAge {
+		(*f)(model.MessageNotice{Chat: model.Chat{ID: dialog, Kind: model.KindSecret}, Silent: silent})
+	}
 }

@@ -49,6 +49,7 @@ type Message struct {
 	// The public ID lets the account recover missing set metadata in old
 	// snapshots. Access hashes and private file keys stay in the inbox.
 	StickerID int64
+	Timer     *int // service event, including zero when disabled
 	Entities  []model.Entity
 	// One-based stream slot, negative for incoming. Wire IDs stay int64
 	// even on a system where local message IDs are 32 bits.
@@ -77,6 +78,7 @@ const (
 )
 
 type Operation struct {
+	Silent       bool
 	Entities     []model.Entity
 	Files        []Upload
 	Kind         OperationKind
@@ -120,12 +122,26 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 		return nil, ErrNotReady
 	}
 	if err := h.edit(ctx, &x, 0, func(m *mutation) error {
+		if op.Kind == SendText || op.Kind == SendFiles {
+			if err := m.sentDraft(op); err != nil {
+				return err
+			}
+		}
 		if err := m.perform(op); err != nil {
 			return err
 		}
 		return m.maybeRenew()
 	}); err != nil {
 		return nil, err
+	}
+	if !flush && (op.Kind == SendText || op.Kind == SendFiles) {
+		// Commit is the handoff. A failed read or a disconnected UI must
+		// never cause a second send with a new random ID.
+		select {
+		case h.inbox.queued <- struct{}{}:
+		default:
+		}
+		return nil, nil
 	}
 	if !flush {
 		return h.history(ctx, &x)
@@ -160,7 +176,10 @@ func (m *mutation) perform(op Operation) error {
 		if !validText(op.Text) || op.Text == "" && len(op.Files) == 0 || len(op.Files) > 1 {
 			return ErrOperation
 		}
-		msg := &e2e.DecryptedMessage{RandomID: randomID(), Message: op.Text, TTL: m.TTL}
+		if op.Silent && m.PeerLayer < 73 {
+			return ErrUnsupported
+		}
+		msg := &e2e.DecryptedMessage{Silent: op.Silent, RandomID: randomID(), Message: op.Text, TTL: m.TTL}
 		if err := m.formatMessage(msg, op.Entities); err != nil {
 			return err
 		}
@@ -190,6 +209,11 @@ func (m *mutation) perform(op Operation) error {
 		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, len(op.Files) > 0, msg.ReplyToRandomID); err != nil {
 			return err
 		}
+		if op.Silent {
+			if err := m.exec("INSERT INTO secret_silent(chat,random) VALUES(?,?)", m.ID, msg.RandomID); err != nil {
+				return err
+			}
+		}
 		if len(op.Files) > 0 {
 			return m.attach(msg, op.Files[0])
 		}
@@ -198,8 +222,15 @@ func (m *mutation) perform(op Operation) error {
 		if op.TTL < 0 || op.TTL > maxTTL {
 			return ErrOperation
 		}
+		if m.TTL == op.TTL {
+			return nil
+		}
 		m.TTL = op.TTL
-		return m.service(&e2e.DecryptedMessageActionSetMessageTTL{TTLSeconds: m.TTL})
+		id := randomID()
+		if err := m.timerEvent(id, 0, true); err != nil {
+			return err
+		}
+		return m.queue(&e2e.DecryptedMessageService{RandomID: id, Action: &e2e.DecryptedMessageActionSetMessageTTL{TTLSeconds: m.TTL}})
 	case MarkRead:
 		var date int
 		if err := m.tx.QueryRowContext(m.ctx, "SELECT COALESCE(MAX(date),0) FROM secret_messages WHERE chat=? AND outgoing=0 AND seen=0 AND date<=?", m.ID, op.MaxDate).Scan(&date); err != nil {
@@ -250,6 +281,18 @@ func (m *mutation) perform(op Operation) error {
 	return ErrOperation
 }
 
+// The event occupies its service packet's slot, never starts its own
+// countdown and is not an unread message.
+func (m *mutation) timerEvent(id int64, date int, out bool) error {
+	if err := m.insert(id, date, 0, "", out, false, 0); err != nil {
+		return err
+	}
+	if err := m.exec("UPDATE secret_messages SET seen=1 WHERE chat=? AND random=?", m.ID, id); err != nil {
+		return err
+	}
+	return m.exec("INSERT INTO secret_timers(chat,random,seconds) VALUES(?,?,?)", m.ID, id, m.TTL)
+}
+
 func validText(text string) bool {
 	return len(text) <= 4*4096 && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 4096
 }
@@ -280,8 +323,8 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 	now := max(x.Stream.Clock, h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
  COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities,
- CASE WHEN length(a.location)>0 THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END
- FROM secret_messages m LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
+ CASE WHEN length(a.location)>0 THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END, e.seconds
+ FROM secret_messages m LEFT JOIN secret_timers e ON e.chat=m.chat AND e.random=m.random LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
  LEFT JOIN secret_media a ON a.chat=m.chat AND a.random=m.random
  LEFT JOIN secret_format f ON f.chat=m.chat AND f.random=m.random
  LEFT JOIN secret_messages t ON t.chat=m.chat AND t.random=r.target AND (t.expires=0 OR t.expires>?)
@@ -300,7 +343,7 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 		var v Message
 		var payload, metadata, entities []byte
 		var seq int
-		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities, &v.StickerID); err != nil {
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities, &v.StickerID, &v.Timer); err != nil {
 			return nil, err
 		}
 		if len(entities) > 0 {

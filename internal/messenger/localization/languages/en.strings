@@ -2432,6 +2432,15 @@
 "secret_chat.negotiating" = "Waiting for a compatible chat layer";
 "secret_chat.unsupported" = "This chat is paused. Update the app to handle an unsupported action.";
 "secret_chat.disabled" = "Secret chat requests are disabled for this session. Check Devices in Telegram on another device.";
+"secret_chat.queued" = "Offline. Messages will be sent when you reconnect.";
+"secret_chat.draft_failed" = "Could not save your draft on this device.";
+"composer.send_silent" = "Send without sound";
+"composer.silent_next" = "Send next silently";
+"composer.with_sound" = "Send with sound";
+"chat_menu.auto_delete" = "Auto-delete messages";
+"chat_menu.auto_delete_hint" = "New messages will be deleted for everyone after the selected time.";
+"chat_menu.auto_delete_failed" = "Could not change the auto-delete timer.";
+"chat_menu.auto_delete_done" = "Auto-delete timer updated.";
 "secret_chat.offline" = "Offline. Reconnect to continue.";
 "secret_chat.failed" = "Could not complete the action. Check the connection and retry.";
 "secret_chat.options" = "Secret chat settings";

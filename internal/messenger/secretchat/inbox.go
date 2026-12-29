@@ -25,6 +25,7 @@ type Inbox struct {
 	user      int64
 	exchanges sync.Mutex
 	wake      chan struct{}
+	queued    chan struct{}
 }
 
 func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
@@ -59,12 +60,23 @@ func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
 			PRIMARY KEY(chat,random));
 		CREATE TRIGGER IF NOT EXISTS secret_forget_format AFTER DELETE ON secret_messages
 		BEGIN DELETE FROM secret_format WHERE chat=OLD.chat AND random=OLD.random; END;
+		CREATE TABLE IF NOT EXISTS secret_local (
+			chat INTEGER PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0, draft BLOB);
+		CREATE TABLE IF NOT EXISTS secret_timers (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(chat,random));
+		CREATE TABLE IF NOT EXISTS secret_silent (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, PRIMARY KEY(chat,random));
+		CREATE TRIGGER IF NOT EXISTS secret_forget_options AFTER DELETE ON secret_messages
+		BEGIN
+			DELETE FROM secret_timers WHERE chat=OLD.chat AND random=OLD.random;
+			DELETE FROM secret_silent WHERE chat=OLD.chat AND random=OLD.random;
+		END;
 		CREATE INDEX IF NOT EXISTS secret_last_date ON secret_messages(chat,date DESC,expires);
 		CREATE INDEX IF NOT EXISTS secret_unread ON secret_messages(chat) WHERE outgoing=0 AND seen=0;
 		CREATE INDEX IF NOT EXISTS secret_expiry ON secret_messages(expires) WHERE expires>0;`); err != nil {
 		return nil, err
 	}
-	return &Inbox{db: db, user: user, wake: make(chan struct{}, 1)}, nil
+	return &Inbox{db: db, user: user, wake: make(chan struct{}, 1), queued: make(chan struct{}, 1)}, nil
 }
 
 // Resume checks the original state before adding any newer tables.

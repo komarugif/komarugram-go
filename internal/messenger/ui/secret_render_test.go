@@ -231,7 +231,7 @@ func TestSecretPageInput(t *testing.T) {
 			} else if overlay {
 				p.layout(gtx, l)
 			} else if len(p.dialogs) != 0 {
-				p.layoutRow(gtx, l, false, &chatList{}, 0)
+				p.layoutRow(gtx, l, false, &chatList{}, p.dialogs[0])
 			}
 			router.Frame(gtx.Ops)
 		}
@@ -451,6 +451,7 @@ func TestRenderSecretChats(t *testing.T) {
 			{"transparent", "chat", secretchat.Established, ""},
 			{"key", "key", secretchat.Established, "page.back"},
 			{"options", "chat", secretchat.Established, "secret_chat.timer"},
+			{"events", "chat", secretchat.Established, ""},
 			{"timer", "timer", secretchat.Established, "secret_chat.t10"},
 			{"delete", "chat", secretchat.Established, "history.cancel"},
 			{"delete-phone", "chat", secretchat.Established, "delete.confirm"},
@@ -473,6 +474,15 @@ func TestRenderSecretChats(t *testing.T) {
 			size := image.Pt(920, 740)
 			if tc.name == "phone" || tc.name == "choose-phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
+			}
+			if tc.name == "events" {
+				on, off := 13, 0
+				p.messages[2].Timer, p.messages[3].Timer = &on, &off
+				for i := 2; i < 4; i++ {
+					p.messages[i].Text = ""
+					p.messages[i].TTL = 0
+					p.messages[i].Read = true
+				}
 			}
 			if tc.name == "format" {
 				p.messages[0].Entities = []model.Entity{{Kind: model.EntityBold, Length: 7}}
@@ -528,7 +538,7 @@ func TestRenderSecretChats(t *testing.T) {
 				if tc.name == "row" || tc.name == "narrow" {
 					p.screen = ""
 					fillWindowSurface(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
-					p.layoutRow(gtx, l, tc.name == "narrow", &chatList{}, 0)
+					p.layoutRow(gtx, l, tc.name == "narrow", &chatList{}, p.dialogs[0])
 				} else if p.inChat() {
 					if step == 0 {
 						p.prepare(a, gtx, l)
@@ -674,6 +684,11 @@ func TestSecretDialogOrder(t *testing.T) {
 	check("Pinned", private, "Draft", "Older")
 	d.LastTime = at(10)
 	check("Pinned", "Draft", "Older", private)
+	d.Pinned = true
+	check("Pinned", private, "Draft", "Older")
+	if matches := p.matching(" смИРн "); len(matches) != 1 || matches[0] != d || len(p.matching("ключи")) != 0 {
+		t.Fatal("secret name search")
+	}
 }
 
 func TestSecretDeleteSelection(t *testing.T) {
@@ -1300,9 +1315,9 @@ func TestSecretWindow(t *testing.T) {
 		draft.editor.SetText("private draft")
 		h.frame()
 		h.tap(a.catalog().T("composer.send"))
-		waitFor(t, "offline send refusal", h.frame, func() bool { return draft.err != nil && !draft.sending })
-		if draft.editor.Text() != "private draft" || len(d.operations) != 0 {
-			t.Fatal("lost or sent a message while offline")
+		waitFor(t, "offline enqueue", h.frame, func() bool { return !draft.sending })
+		if draft.err != nil || p.page.composer.draft(p.chat.ID).editor.Text() != "" || len(d.operations) != 1 || d.operations[0].Text != "private draft" {
+			t.Fatal("offline message did not enter the private queue")
 		}
 		var photo bytes.Buffer
 		if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 120, 90))); err != nil {
@@ -1331,7 +1346,7 @@ func TestSecretWindow(t *testing.T) {
 		}
 		a.open(chatPick{ID: 3})
 		h.frame()
-		if a.history.chat != 3 || a.history.composer.draft(3).editor.Text() != "" || len(d.operations) != 0 {
+		if a.history.chat != 3 || a.history.composer.draft(3).editor.Text() != "" || len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText {
 			t.Fatal("private input crossed into ordinary history")
 		}
 	})

@@ -26,7 +26,11 @@ func (p *chatPage) serviceText(m model.Message, l localization.Catalog) string {
 			ctx.PinnedGone = true
 		}
 	}
-	return l.Service(m, ctx)
+	text := l.Service(m, ctx)
+	if m.Service != nil && m.Service.Kind == model.ServiceTTL && !m.Date.IsZero() {
+		text += " · " + m.Date.Local().Format("02.01.2006 15:04")
+	}
+	return text
 }
 
 // servicePill draws a service message as Telegram does: its words on a

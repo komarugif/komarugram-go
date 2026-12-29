@@ -54,10 +54,13 @@ const (
 	// Delete chat, or a basic group's Delete and leave.
 	chatMenuClear
 	chatMenuDelete
+	chatMenuSilent
+	chatMenuAutoDelete
 	chatMenuActions
 	// Private actions stay out of the cloud menu customization catalog.
 	chatMenuKey
 	chatMenuTimer
+	chatMenuPin
 	chatMenuCount
 )
 
@@ -80,7 +83,7 @@ type chatMenu struct {
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.secret != nil {
-		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuClear, chatMenuDelete}
+		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuSilent, chatMenuPin, chatMenuClear, chatMenuDelete}
 	}
 	if p.thread {
 		return p.threadMenuActions()
@@ -90,6 +93,12 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
+	if p.composer != nil && p.composer.source != nil && p.kind != model.KindSaved {
+		out = append(out, chatMenuSilent)
+	}
+	if source, ok := p.source.(historyTimerStore); ok && p.threadRoot == 0 && source.CanSetHistoryTimer(p.chat) {
+		out = append(out, chatMenuAutoDelete)
+	}
 	if p.threadRoot == 0 && canManage(p.source, p.chat, p.kind) {
 		out = append(out, chatMenuManage)
 	}
@@ -158,6 +167,11 @@ func (p *chatPage) threadMenuActions() []chatMenuAction {
 func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) string {
 	if p.secret != nil {
 		switch a {
+		case chatMenuPin:
+			if p.secret.chat.Pinned {
+				return l.T("chat_row.unpin")
+			}
+			return l.T("chat_row.pin")
 		case chatMenuKey:
 			return l.T("secret_chat.key_title")
 		case chatMenuTimer:
@@ -169,6 +183,13 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		}
 	}
 	switch a {
+	case chatMenuAutoDelete:
+		return l.T("chat_menu.auto_delete")
+	case chatMenuSilent:
+		if p.composer != nil && p.composer.drafts[p.chat] != nil && p.composer.drafts[p.chat].silent {
+			return l.T("composer.with_sound")
+		}
+		return l.T("composer.silent_next")
 	case chatMenuRemoveNews:
 		return l.T("news.remove_channel")
 	case chatMenuRemoveChats:
@@ -216,6 +237,12 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 
 func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
+	case chatMenuPin:
+		return iconPinMenu
+	case chatMenuSilent:
+		return iconNotificationsOff
+	case chatMenuAutoDelete:
+		return iconHistory
 	case chatMenuKey:
 		return iconSecretKey
 	case chatMenuTimer:
@@ -353,8 +380,21 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			continue
 		}
 		m.open = false
+		if a == chatMenuSilent {
+			d := p.composer.draft(p.chat)
+			d.silent = !d.silent
+			gtx.Execute(op.InvalidateCmd{})
+			return
+		}
+		if a == chatMenuAutoDelete {
+			p.historyTimer.open(p.chat)
+			gtx.Execute(op.InvalidateCmd{})
+			return
+		}
 		if s := p.secret; s != nil {
 			switch a {
+			case chatMenuPin:
+				s.togglePin()
 			case chatMenuSearch:
 				p.openChatSearch(gtx)
 			case chatMenuKey:

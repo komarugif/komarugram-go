@@ -5,8 +5,11 @@ package tgstore
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/gotd/td/bin"
 	"github.com/gotd/td/constant"
+	"github.com/gotd/td/tg"
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
@@ -105,5 +108,77 @@ func TestSecretCloudBoundary(t *testing.T) {
 	s.SetReadOnly()
 	if enabled, _, _ := s.SecretStatus(); enabled {
 		t.Fatal("enabled in read-only session")
+	}
+}
+
+func TestSecretActivityAndNotice(t *testing.T) {
+	s := New(nil)
+	s.history.ctx = t.Context()
+	i, db := testInbox(t, filepath.Join(t.TempDir(), "private.db"))
+	if err := s.UseSecretInbox(i); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO secret_exchanges(chat,payload) VALUES(7,?)", []byte(`{"ID":7,"Peer":9,"AccessHash":123,"State":"established","ReceivedNotify":true,"PeerLayer":151}`)); err != nil {
+		t.Fatal(err)
+	}
+	dialog := model.SecretDialogID(7)
+	s.secretConnected.Store(true)
+	requests := make(chan bin.Encoder, 3)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) { requests <- in; return &tg.BoolTrue{}, nil })
+	s.SetGhost(model.Ghost{})
+	s.SendSecretTyping(dialog)
+	s.history.wg.Wait()
+	if len(requests) != 0 {
+		t.Fatal("ghost mode leaked typing")
+	}
+	s.SetGhost(model.Ghost{SendTyping: true})
+	s.SendSecretTyping(dialog)
+	s.SendSecretTyping(dialog)
+	s.history.wg.Wait()
+	if len(requests) != 1 {
+		t.Fatal("typing not rate limited", len(requests))
+	}
+	if r, ok := (<-requests).(*tg.MessagesSetEncryptedTypingRequest); !ok || !r.Typing || r.Peer.ChatID != 7 || r.Peer.AccessHash != 123 {
+		t.Fatal("wrong typing RPC")
+	}
+	s.secretTyping(7)
+	if a := s.Activities(dialog); len(a) != 1 || a[0].Action != model.ActionTyping || len(s.Activities(9)) != 0 {
+		t.Fatal("typing escaped conversation")
+	}
+	var notes []model.MessageNotice
+	s.SetNotices(func(n model.MessageNotice) { notes = append(notes, n) })
+	s.secretNotice(7, int(time.Now().Unix()), true)
+	if len(s.Activities(dialog)) != 0 || len(notes) != 1 || notes[0].Chat.ID != dialog || notes[0].Chat.Kind != model.KindSecret || !notes[0].Silent || notes[0].Message.Text != "" || notes[0].Chat.Title != "" {
+		t.Fatal("private notification")
+	}
+}
+
+func TestCloudHistoryTimer(t *testing.T) {
+	s := testStore(t)
+	s.history.peers[5] = peerRecord{Kind: "user", ID: 5, Hash: 55}
+	s.history.peers[-7] = peerRecord{Kind: "chat", ID: 7}
+	if s.CanSetHistoryTimer(model.SecretDialogID(5)) || s.CanSetHistoryTimer(-7) {
+		t.Fatal("unavailable timer offered")
+	}
+	var periods []int
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.MessagesSetHistoryTTLRequest)
+		if !ok || r.Peer.(*tg.InputPeerUser).UserID != 5 {
+			t.Fatal("wrong timer target")
+		}
+		periods = append(periods, r.Period)
+		return &tg.Updates{}, nil
+	})
+	for _, p := range []int{86400, 0} {
+		if err := s.SetHistoryTimer(t.Context(), 5, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(periods) != 2 || periods[0] != 86400 || periods[1] != 0 {
+		t.Fatal(periods)
+	}
+	s.SetReadOnly()
+	if s.CanSetHistoryTimer(5) {
+		t.Fatal("timer offered in read-only mode")
 	}
 }
