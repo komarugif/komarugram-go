@@ -38,32 +38,22 @@ func bannedKinds(b tg.ChatBannedRights) model.SendKind {
 func groupRights(ch *tg.Chat) peerRights {
 	_, admin := ch.GetAdminRights()
 	r := peerRights{Known: true, Creator: ch.Creator, Left: ch.Left || ch.Deactivated, NoForwards: ch.Noforwards, Delete: ch.Creator || ch.AdminRights.DeleteMessages, Muted: ch.Left || ch.Deactivated, Admin: ch.Creator || admin}
+	r.Management = adminRights(ch.AdminRights)
 	if !r.Admin {
 		r.Default = bannedKinds(ch.DefaultBannedRights)
 	}
 	// Telegram Desktop's ChatData::canEditInformation.
-	r.ChangeInfo = !r.Left && (ch.Creator || ch.AdminRights.ChangeInfo || !ch.DefaultBannedRights.ChangeInfo)
+	r.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
 	return r
 }
 
-// channelChangesInfo tells whether the account may change a channel's or a
-// supergroup's photo, title and about, as Telegram Desktop's
-// ChannelData::canEditInformation: a channel's admin with the right; in a
-// supergroup also a member everyone's rights and the account's own let, a public
-// one's members never. Boosts that lift everyone's rights are not counted.
-func channelChangesInfo(ch *tg.Channel) bool {
-	if ch.Creator || ch.AdminRights.ChangeInfo {
-		return true
-	}
-	if ch.Broadcast || ch.Left {
-		return false
-	}
-	public := ch.Username != "" || len(ch.Usernames) > 0
-	if ch.DefaultBannedRights.ChangeInfo || public {
-		return false
-	}
-	return !ch.BannedRights.ChangeInfo
+// setChangeInfo also runs for a change to the group's default permissions
+// without a new chat object. Admin rights override both kinds of restriction.
+func (r *peerRights) setChangeInfo(restricted bool) {
+	r.ChangeInfo = r.Known && !r.Left && !r.Monoforum && (r.Creator || r.Management&model.AdminInfo != 0 ||
+		!r.Broadcast && !restricted && !r.InfoBlocked)
 }
+
 func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	if model.IsSecretDialog(chat) {
 		return model.SendPermissions{Unavailable: true}
@@ -181,6 +171,14 @@ func (s *Store) Discussion(ctx context.Context, chat int64) (model.Chat, error) 
 	return group.withMetadata(model.Chat{ID: id}), nil
 }
 
+func (r *peerRights) setDiscussion(linked int64) {
+	r.HasDiscussion = linked != 0
+	r.DiscussionID = 0
+	if r.HasDiscussion {
+		r.DiscussionID = peerID(&tg.PeerChannel{ChannelID: linked})
+	}
+}
+
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	chat = s.realChat(chat)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
@@ -207,11 +205,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		p := s.history.peers[chat]
 		p.Metadata.rememberCount(c.GetParticipantsCount())
 		p.Rights.CanViewStats, p.Rights.StatsDC = c.CanViewStats, c.StatsDC
-		p.Rights.DiscussionID = 0
-		if c.LinkedChatID != 0 {
-			p.Rights.DiscussionID = peerID(&tg.PeerChannel{ChannelID: c.LinkedChatID})
-		}
-		p.Rights.HasDiscussion = c.LinkedChatID != 0
+		p.Rights.setDiscussion(c.LinkedChatID)
 		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
 		p.Rights.BoostsToLift = max(0, c.BoostsUnrestrict-c.BoostsApplied)
 		s.history.setPeer(chat, p)

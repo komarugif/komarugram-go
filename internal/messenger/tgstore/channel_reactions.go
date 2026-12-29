@@ -53,7 +53,14 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 	if !ok {
 		return a, model.ErrChatInaccessible
 	}
+	if !s.canEditChannel(id, model.AdminInfo) {
+		return a, model.ErrChatInaccessible
+	}
 	a = managedReactions(f, s.manageLimits().ReactionMax)
+	if !p.Rights.Broadcast {
+		s.history.rememberGroupLink(id, f.LinkedChatID)
+		a.Paid = false
+	}
 	res, err := api.MessagesGetAvailableReactions(ctx, 0)
 	if err != nil {
 		return a, err
@@ -65,20 +72,24 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 			}
 		}
 	}
-	if a.All {
+	if a.All && p.Rights.Broadcast {
 		a.Selected = slices.Clone(a.Standard)
 	}
 	return a, nil
 }
 
-func allowedRequest(peer tg.InputPeerClass, a model.AllowedReactions) *tg.MessagesSetChatAvailableReactionsRequest {
+func allowedRequest(peer tg.InputPeerClass, a model.AllowedReactions, group bool) *tg.MessagesSetChatAvailableReactionsRequest {
 	r := &tg.MessagesSetChatAvailableReactionsRequest{Peer: peer}
-	r.SetReactionsLimit(a.Limit)
-	r.SetPaidEnabled(a.Enabled && a.Paid)
+	if !group {
+		r.SetReactionsLimit(a.Limit)
+		r.SetPaidEnabled(a.Enabled && a.Paid)
+	}
 	switch {
 	case !a.Enabled:
 		r.AvailableReactions = &tg.ChatReactionsNone{}
-	case a.OnlyStandard() && !a.Paid:
+	case group && a.All:
+		r.AvailableReactions = &tg.ChatReactionsAll{AllowCustom: true}
+	case !group && a.OnlyStandard() && !a.Paid:
 		r.AvailableReactions = &tg.ChatReactionsAll{}
 	default:
 		some := &tg.ChatReactionsSome{}
@@ -102,12 +113,16 @@ func (s *Store) SetAllowedReactions(ctx context.Context, id int64, a model.Allow
 		return err
 	}
 	defer done()
-	if n := a.CustomCount(); n > 0 && a.Enabled {
+	group := !p.Rights.Broadcast
+	if group && (a.Paid || slices.ContainsFunc(a.Selected, func(r model.Reaction) bool { return r.Paid })) {
+		return model.ErrChatInaccessible
+	}
+	if n := a.CustomCount(); !group && n > 0 && a.Enabled {
 		if err = requireChannelLevel(ctx, api, p, n); err != nil {
 			return err
 		}
 	}
-	updates, err := api.MessagesSetChatAvailableReactions(ctx, allowedRequest(p.input(), a))
+	updates, err := api.MessagesSetChatAvailableReactions(ctx, allowedRequest(p.input(), a, group))
 	if tgerr.Is(err, "REACTION_INVALID") {
 		return model.ErrReactionInvalid
 	}

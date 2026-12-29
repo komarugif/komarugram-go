@@ -84,6 +84,7 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
 	Management                            model.AdminRights `json:",omitempty"`
 	CanViewStats                          bool              `json:",omitempty"`
 	StatsDC                               int               `json:",omitempty"`
@@ -730,6 +731,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			}
 			if ch.Min && p.Rights.Known {
 				p.Rights.Default = bannedKinds(ch.DefaultBannedRights)
+				if _, ok := ch.GetDefaultBannedRights(); ok {
+					p.Rights.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
+				}
 				p.Rights.JoinToSend = ch.JoinToSend
 				p.Rights.JoinRequest = ch.JoinRequest
 				p.Rights.Gigagroup = ch.Gigagroup
@@ -2095,12 +2099,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
-			s.history.mu.Lock()
-			if s.history.manageRev == nil {
-				s.history.manageRev = map[int64]uint64{}
-			}
-			s.history.manageRev[id]++
-			s.history.mu.Unlock()
+			s.bumpManagement(id)
 			// The channel changed, and the profile kept of it is
 			// outdated: its links among what may have, which the
 			// offline answer would tell wrong.
@@ -2111,8 +2110,13 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
 			}()
+		case *tg.UpdateChatParticipants:
+			if u.Participants != nil {
+				s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.Participants.GetChatID()}))
+			}
 		case *tg.UpdateChat:
 			id := peerID(&tg.PeerChat{ChatID: u.ChatID})
+			s.bumpManagement(id)
 			go func() {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
@@ -2123,8 +2127,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			id := peerID(u.Peer)
 			p := c.peers[id]
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
+			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
 			c.setPeer(id, p)
 			c.mu.Unlock()
+			s.bumpManagement(id)
 		case *tg.UpdateNotifySettings:
 			if p, ok := u.Peer.(*tg.NotifyPeer); ok {
 				s.setMuted(peerID(p.Peer), u.NotifySettings)

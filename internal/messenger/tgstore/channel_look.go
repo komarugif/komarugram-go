@@ -51,7 +51,7 @@ func palette(raw tg.HelpPeerColorsClass, current int, profile bool) []model.Colo
 }
 
 func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.ChannelPalette, err error) {
-	if !s.canEditChannel(id, model.AdminInfo) {
+	if !s.canEditBroadcast(id) {
 		return out, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -118,7 +118,7 @@ func colorRequest(ch tg.InputChannelClass, c model.ChannelColor, profile bool) *
 }
 
 func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart, b model.ChannelStyle, required int) error {
-	if !s.canEditChannel(id, model.AdminInfo) {
+	if !s.canEditBroadcast(id) {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -161,7 +161,7 @@ func paperSettings(w *model.ChatWallpaper) tg.WallPaperSettings {
 }
 
 func (s *Store) SetChannelWallpaper(ctx context.Context, id int64, b model.WallpaperChoice) error {
-	if !s.canEditChannel(id, model.AdminInfo) {
+	if !s.canEditBroadcast(id) {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)

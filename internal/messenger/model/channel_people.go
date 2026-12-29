@@ -18,6 +18,9 @@ const (
 )
 
 type ChannelPerson struct {
+	Rank                                        string
+	Restrictions                                GroupRestrictions
+	Restricted                                  bool
 	Chat                                        Chat
 	By                                          string
 	Rights                                      AdminRights
@@ -45,9 +48,46 @@ func (c ChannelManage) Editable(p ChannelPerson) bool {
 	return !p.Owner && !p.Self && (c.Creator || !p.Admin || p.CanEdit)
 }
 
+// AdminSections orders the editor's cards. Rights absent here are preserved.
+func (c ChannelManage) AdminSections() [][]AdminRights {
+	if !c.Group() {
+		return [][]AdminRights{
+			{AdminInfo, AdminWelcome},
+			{AdminPost, AdminEditPosts, AdminDeletePosts},
+			{AdminPostStories, AdminEditStories, AdminDeleteStories},
+			{AdminAdd, AdminCalls, AdminDirect, AdminGrant, AdminBlock},
+		}
+	}
+	members := []AdminRights{AdminDeletePosts, AdminBlock, AdminAdd}
+	if c.Forum {
+		members = append(members, AdminTopics)
+	}
+	return [][]AdminRights{
+		{AdminInfo, AdminWelcome},
+		append(members, AdminPinPosts),
+		{AdminPostStories, AdminEditStories, AdminDeleteStories},
+		{AdminCalls, AdminRanks, AdminAnonymous, AdminGrant},
+	}
+}
+
+func (c ChannelManage) AdminMask() AdminRights {
+	var mask AdminRights
+	for _, section := range c.AdminSections() {
+		for _, right := range section {
+			mask |= right
+		}
+	}
+	return mask
+}
+
 func (c ChannelManage) AdminGrantFor(p ChannelPerson, selected AdminRights) AdminRights {
-	rights := selected&AdminVisible | p.Rights&^AdminVisible
-	if !c.Creator {
+	mask := c.AdminMask()
+	if !c.Creator && c.Group() {
+		// A disabled switch is not an edit either.
+		mask &= c.Rights
+	}
+	rights := selected&mask | p.Rights&^mask
+	if !c.Creator && !c.Group() {
 		rights &= c.Rights
 	}
 	return rights | AdminOther

@@ -35,8 +35,22 @@ const (
 	AdminVisible = AdminAnonymous - 1
 )
 
+// ManagedKind distinguishes the two kinds of group, which use different RPCs.
+// The zero value keeps a channel snapshot a broadcast.
+type ManagedKind uint8
+
+const (
+	Broadcast ManagedKind = iota
+	Supergroup
+	BasicGroup
+)
+
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Kind                                                                    ManagedKind
+	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
+	Restrictions                                                            GroupRestrictions
+	Restricted                                                              int
 	Style                                                                   ChannelStyle
 	Reactions                                                               AllowedReactions
 	Owners                                                                  []InviteOwner
@@ -55,6 +69,35 @@ type ChannelManage struct {
 }
 
 func (c ChannelManage) Can(r AdminRights) bool { return c.Creator || c.Rights&r == r }
+
+func (c ChannelManage) Group() bool { return c.Kind != Broadcast }
+
+func (c ChannelManage) CanEditInfo() bool {
+	return c.Can(AdminInfo) || c.Group() && c.ChangeInfo
+}
+
+// CanEdit is also checked against the store's current rights for every step.
+// Changing the group's information as a member grants no administrative rights.
+func (c ChannelManage) CanEdit(k ChannelEdit) bool {
+	switch k {
+	case ChannelDeactivate, ChannelToggleName, ChannelOrder, ChannelUsername, ChannelProtect:
+		return c.Creator
+	case ChannelJoin:
+		return c.Creator && (!c.Group() || c.CanApprove(c.PublicName() != ""))
+	case ChannelTitle, ChannelAbout:
+		return c.CanEditInfo()
+	case ChannelLink, ChannelDirect, ChannelTranslation, ChannelSignatures:
+		return !c.Group() && c.Can(AdminInfo)
+	}
+	return false
+}
+
+func (c ChannelManage) CanApprove(public bool) bool {
+	if c.Group() {
+		return !c.Linked || c.JoinToSend
+	}
+	return !public
+}
 
 type ChannelManager interface {
 	CanManage(int64) bool

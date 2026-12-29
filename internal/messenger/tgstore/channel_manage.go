@@ -23,12 +23,44 @@ func adminRights(a tg.ChatAdminRights) model.AdminRights {
 	return r
 }
 
+// management is built from the current peer, never from a caller's draft.
+func (p peerRecord) management() (model.ChannelManage, bool) {
+	r := p.Rights
+	m := model.ChannelManage{
+		Creator: r.Creator, Admin: r.Admin, Rights: r.Management, ChangeInfo: r.ChangeInfo,
+		Forum: r.Forum, Gigagroup: r.Gigagroup, JoinToSend: r.JoinToSend, Linked: r.HasDiscussion,
+	}
+	if p.Kind != "channel" || r.Left || r.Monoforum {
+		return m, false
+	}
+	if r.Broadcast {
+		return m, r.Admin || r.Creator
+	}
+	m.Kind = model.Supergroup
+	return m, r.Megagroup && r.Known && (m.Admin || m.CanEditInfo())
+}
+
+func (s *Store) ManageKind(chat int64) (model.ChatKind, bool) {
+	m, ok := s.managePeer(chat).management()
+	if m.Group() {
+		return model.KindGroup, ok
+	}
+	return model.KindChannel, ok
+}
+
 func (s *Store) CanManage(chat int64) bool {
+	_, ok := s.ManageKind(chat)
+	return ok
+}
+
+func (s *Store) bumpManagement(chat int64) {
 	c := s.history
 	c.mu.Lock()
-	p := c.peers[chat]
-	c.mu.Unlock()
-	return p.Kind == "channel" && p.Rights.Broadcast && !p.Rights.Left && !p.Rights.Monoforum && (p.Rights.Admin || p.Rights.Creator)
+	defer c.mu.Unlock()
+	if c.manageRev == nil {
+		c.manageRev = map[int64]uint64{}
+	}
+	c.manageRev[chat]++
 }
 
 func (s *Store) ManageRevision(chat int64) uint64 {
@@ -53,7 +85,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 	}
 	s.rememberPeers(res.Users, res.Chats)
 	f, ok := res.FullChat.(*tg.ChannelFull)
-	if !ok || !s.CanManage(chat) {
+	if !ok {
 		return m, model.ErrChatInaccessible
 	}
 	for _, raw := range res.Chats {
@@ -61,31 +93,42 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if !ok || ch.ID != p.ID {
 			continue
 		}
-		r := channelRights(ch)
-		if ch.Min {
-			r = p.Rights
+		m, ok = s.managePeer(chat).management()
+		if !ok {
+			return m, model.ErrChatInaccessible
 		}
-		m = model.ChannelManage{
-			Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management,
-			Title: ch.Title, About: f.About, Username: ch.Username,
-			Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level,
-			Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles,
-			AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest,
-			NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants,
-			Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount,
-			Requests: f.RequestsPending,
+		m.Limits = s.manageLimits()
+		m.Title, m.About, m.Username = ch.Title, f.About, ch.Username
+		m.Names, m.Level = profileUsernames(ch.Username, ch.Usernames), ch.Level
+		m.JoinRequest, m.NoForwards = ch.JoinRequest, ch.Noforwards
+		m.CanViewMembers = f.CanViewParticipants
+		m.Members, m.Admins, m.Kicked, m.Requests = f.ParticipantsCount, f.AdminsCount, f.KickedCount, f.RequestsPending
+		if m.Group() {
+			m.Restrictions = groupRestrictions(ch.DefaultBannedRights)
+			m.Restricted = f.BannedCount
+			m.CanViewMembers = m.CanViewMembers && (!f.ParticipantsHidden || m.Admin)
+			id := s.history.rememberGroupLink(chat, f.LinkedChatID)
+			m.Linked = id != 0
+			if m.Linked {
+				m.Discussion.Chat = model.Chat{ID: id, Kind: model.KindChannel, Title: s.managePeer(id).Name}
+			}
+		} else {
+			m.Signatures, m.SignatureProfiles, m.AutoTranslation = ch.Signatures, ch.SignatureProfiles, ch.Autotranslation
 		}
-		s.history.mu.Lock()
-		if s.history.manageView == nil {
-			s.history.manageView = map[int64]bool{}
+		s.history.rememberMemberAccess(chat, m.CanViewMembers)
+		if !m.Group() {
+			if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
+				return m, err
+			}
+			m.Style = channelStyle(ch)
 		}
-		s.history.manageView[chat] = m.CanViewMembers
-		s.history.mu.Unlock()
-		if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
-			return m, err
-		}
-		m.Style = channelStyle(ch)
 		m.Reactions = managedReactions(f, m.Limits.ReactionMax)
+		if m.Group() {
+			m.Reactions.Paid = false
+		}
+		if m.Group() && !m.Can(model.AdminAdd) {
+			return m, nil
+		}
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link
 		}
@@ -110,6 +153,26 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		return m, nil
 	}
 	return m, model.ErrChatInaccessible
+}
+
+func (c *conversation) rememberMemberAccess(chat int64, allowed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.manageView == nil {
+		c.manageView = map[int64]bool{}
+	}
+	c.manageView[chat] = allowed
+}
+
+// A full response can supply the linked channel even when the accompanying
+// peer has no link flag. Use it on every read in the group editor.
+func (c *conversation) rememberGroupLink(chat, linked int64) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	peer := c.peers[chat]
+	peer.Rights.setDiscussion(linked)
+	c.setPeer(chat, peer)
+	return peer.Rights.DiscussionID
 }
 
 func channelLimits(config map[string]any) model.ChannelLimits {
@@ -146,14 +209,13 @@ func (s *Store) manageLimits() model.ChannelLimits {
 }
 
 func (s *Store) canEditChannel(id int64, right model.AdminRights) bool {
-	if !s.CanManage(id) {
-		return false
-	}
-	c := s.history
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	r := c.peers[id].Rights
-	return r.Creator || right != 0 && r.Management&right == right
+	m, ok := s.managePeer(id).management()
+	return ok && (m.Creator || right != 0 && m.Can(right))
+}
+
+func (s *Store) canEditBroadcast(id int64) bool {
+	m, ok := s.managePeer(id).management()
+	return ok && !m.Group() && m.Can(model.AdminInfo)
 }
 
 func (s *Store) channelChanged(ctx context.Context, id int64, updates tg.UpdatesClass, err error) error {
@@ -184,11 +246,8 @@ func requireChannelLevel(ctx context.Context, api *tg.Client, p peerRecord, leve
 }
 
 func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, b model.ChannelManage) error {
-	right := model.AdminInfo
-	if k >= model.ChannelDeactivate && k <= model.ChannelProtect {
-		right = 0
-	}
-	if !s.canEditChannel(id, right) {
+	m, ok := s.managePeer(id).management()
+	if !ok || !m.CanEdit(k) {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -291,7 +350,7 @@ func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicCha
 	if !s.canEditChannel(id, 0) {
 		return nil, model.ErrChatInaccessible
 	}
-	ctx, api, _, _, done, err := s.peerOperation(ctx, id)
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -303,9 +362,18 @@ func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicCha
 	s.rememberPeers(nil, list.GetChats())
 	var out []model.PublicChannel
 	for _, raw := range list.GetChats() {
-		if ch, ok := raw.(*tg.Channel); ok && ch.Broadcast && ch.Creator && ch.Username != "" {
-			out = append(out, model.PublicChannel{Chat: model.Chat{ID: peerID(&tg.PeerChannel{ChannelID: ch.ID}), Title: ch.Title, Kind: model.KindChannel}, Username: ch.Username})
+		ch, ok := raw.(*tg.Channel)
+		if !ok || !ch.Creator || ch.Username == "" || ch.Monoforum {
+			continue
 		}
+		kind := model.KindChannel
+		if !ch.Broadcast {
+			if peer.Rights.Broadcast || !ch.Megagroup {
+				continue
+			}
+			kind = model.KindGroup
+		}
+		out = append(out, model.PublicChannel{Chat: model.Chat{ID: peerID(&tg.PeerChannel{ChannelID: ch.ID}), Title: ch.Title, Kind: kind}, Username: ch.Username})
 	}
 	return out, nil
 }

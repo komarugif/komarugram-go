@@ -51,7 +51,7 @@ func TestChannelManage(t *testing.T) {
 	if err != nil || m.Members != 30 || m.Links != 4 || !m.Can(model.AdminAdd) || m.Can(model.AdminInfo) {
 		t.Fatal(m, err)
 	}
-	for _, v := range []*tg.Channel{{ID: 20, Broadcast: true}, {ID: 20, Creator: true, Megagroup: true}, {ID: 20, Broadcast: true, Creator: true, Monoforum: true}} {
+	for _, v := range []*tg.Channel{{ID: 20, Broadcast: true}, {ID: 20, Broadcast: true, Creator: true, Monoforum: true}} {
 		s.rememberPeers(nil, []tg.ChatClass{v})
 		if s.CanManage(id) {
 			t.Fatal("unexpected access")

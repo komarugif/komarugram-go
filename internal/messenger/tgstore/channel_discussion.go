@@ -71,7 +71,7 @@ func (s *Store) channelLinks(ctx context.Context, api *tg.Client, ch *tg.Channel
 }
 
 func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.DiscussionGroup, error) {
-	if !s.canEditChannel(id, model.AdminInfo) {
+	if !s.canEditBroadcast(id) {
 		return nil, model.ErrChatInaccessible
 	}
 	ctx, api, _, _, done, err := s.peerOperation(ctx, id)
@@ -94,7 +94,7 @@ func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.Discuss
 }
 
 func (s *Store) DiscussionDetails(ctx context.Context, id int64, g model.DiscussionGroup) (model.DiscussionGroup, error) {
-	if !s.canEditChannel(id, model.AdminInfo) {
+	if !s.canEditBroadcast(id) {
 		return g, model.ErrChatInaccessible
 	}
 	if g.Basic || g.Forum {
@@ -126,7 +126,7 @@ func (s *Store) DiscussionDetails(ctx context.Context, id int64, g model.Discuss
 // PrepareDiscussion performs one confirmed change. The caller retains the
 // upgraded peer even if the subsequent link request fails.
 func (s *Store) PrepareDiscussion(ctx context.Context, id int64, g model.DiscussionGroup) (model.DiscussionGroup, error) {
-	if !s.canEditChannel(id, model.AdminInfo) || g.Forum {
+	if !s.canEditBroadcast(id) || g.Forum {
 		return g, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, g.Chat.ID)

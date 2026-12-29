@@ -47,29 +47,36 @@ func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson 
 	switch x := raw.(type) {
 	case *tg.ChannelParticipantCreator:
 		id = x.UserID
+		p.Rank = x.Rank
 		p.Owner = true
 		p.Admin = true
 		p.Rights = adminRights(x.AdminRights)
 	case *tg.ChannelParticipantAdmin:
 		id = x.UserID
 		p.Admin = true
+		p.Rank = x.Rank
 		p.Self = x.Self
 		p.CanEdit = x.CanEdit
 		p.Rights = adminRights(x.AdminRights)
 		by = x.PromotedBy
 	case *tg.ChannelParticipant:
 		id = x.UserID
+		p.Rank = x.Rank
 		p.Date = x.Date
 	case *tg.ChannelParticipantSelf:
 		id = x.UserID
+		p.Rank = x.Rank
 		p.Self = true
 	case *tg.ChannelParticipantLeft:
 		id = peerID(x.Peer)
 		p.Member = false
 	case *tg.ChannelParticipantBanned:
 		id = peerID(x.Peer)
-		p.Banned = x.BannedRights.ViewMessages || x.Left
-		p.Member = !p.Banned
+		p.Rank, p.Date = x.Rank, x.Date
+		p.Restrictions = groupRestrictions(x.BannedRights)
+		p.Banned = x.BannedRights.ViewMessages
+		p.Restricted = !p.Banned && p.Restrictions.Flags != 0
+		p.Member = !p.Banned && !x.Left
 		by = x.KickedBy
 	}
 	p.Self = p.Self || id == s.Me().ID
@@ -89,7 +96,10 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 			return page, model.ErrChatInaccessible
 		}
 	}
-	if !s.CanManage(id) || kind == model.Promote && !s.canEditChannel(id, model.AdminGrant) || kind == model.Invite && !s.canEditChannel(id, model.AdminAdd) {
+	m, ok := s.managePeer(id).management()
+	if !ok || m.Group() && kind == model.Blacklist && !m.Can(model.AdminBlock) ||
+		kind == model.Promote && !m.Can(model.AdminGrant) ||
+		kind == model.Invite && !m.Can(model.AdminAdd) {
 		return page, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -187,10 +197,9 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (pers
 }
 
 func (s *Store) ChangePerson(ctx context.Context, id int64, person model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
-	rights := s.managePeer(id).Rights
-	c := model.ChannelManage{Creator: rights.Creator, Rights: rights.Management}
+	c, ok := s.managePeer(id).management()
 	peer := s.managePeer(person.Chat.ID)
-	if !s.CanManage(id) || !c.Allows(person, a) || peer.ID == 0 || peer.Rights.Self || person.Chat.ID == s.Me().ID {
+	if !ok || !c.Allows(person, a) || peer.ID == 0 || peer.Rights.Self || person.Chat.ID == s.Me().ID {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -206,9 +215,20 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, person model.Channel
 		if a == model.GrantAdmin {
 			flags = telegramAdmin(c.AdminGrantFor(person, r))
 		}
-		updates, err = api.ChannelsEditAdmin(ctx, &tg.ChannelsEditAdminRequest{Channel: ch, UserID: peer.inputUser(), AdminRights: flags})
+		req := &tg.ChannelsEditAdminRequest{Channel: ch, UserID: peer.inputUser(), AdminRights: flags}
+		if c.Group() && a == model.RemoveAdmin {
+			req.SetRank("")
+		}
+		updates, err = api.ChannelsEditAdmin(ctx, req)
 	case model.BanSubscriber, model.UnbanSubscriber:
-		updates, err = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: ch, Participant: peer.input(), BannedRights: tg.ChatBannedRights{ViewMessages: a == model.BanSubscriber}})
+		ban := tg.ChatBannedRights{ViewMessages: a == model.BanSubscriber}
+		if c.Group() && a == model.BanSubscriber {
+			restrictions := person.Restrictions
+			restrictions.Flags |= model.RestrictView
+			restrictions.Until = 0 // Removal is permanent, even after a timed restriction.
+			ban = telegramRestrictions(restrictions)
+		}
+		updates, err = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: ch, Participant: peer.input(), BannedRights: ban})
 	case model.InviteSubscriber:
 		res, e := api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{Channel: ch, Users: []tg.InputUserClass{peer.inputUser()}})
 		if e != nil {

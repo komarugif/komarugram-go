@@ -84,7 +84,7 @@ func editInviteRequest(peer tg.InputPeerClass, b model.ChannelInvite) *tg.Messag
 
 func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b model.ChannelInvite) (out model.ChannelInvite, err error) {
 	owner := s.inviteOwner(id, b.Admin)
-	if owner == nil {
+	if owner == nil || b.Price != 0 && !s.managePeer(id).Rights.Broadcast {
 		return out, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
