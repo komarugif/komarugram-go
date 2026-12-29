@@ -1958,6 +1958,17 @@ the original time and repeat period. Render these states with
 `queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
 
+## Emoji in the caption of files
+
+The box of files has the composer's picker for its caption
+(`composer_send_emoji.go`): a composer of its own with `pick` and `emojiOnly`
+set, as stickers and GIFs are messages of their own. It stands beside the box,
+which moves aside for it (`modal.shift`), and over the files, above the caption,
+where both do not fit. Escape and a click beside the box close it first. The
+caption keeps its formatting and custom emoji (`filesBox.captionEntities`), those
+of the composer's text it starts with too. Render it with
+`COMPOSER_VIEW=files-emoji` and `files-emoji-narrow`.
+
 ## Changing the files of a message
 
 `composer_attach.go` has the box of files change those of a message there is

@@ -294,7 +294,7 @@ func (m *sendMenu) button(gtx layout.Context, button *surface, text string) layo
 // over draws the menu above the Send button at the end of a centered card.
 func (m *sendMenu) over(gtx layout.Context, l localization.Catalog, card *modal) {
 	size := gtx.Constraints.Max
-	anchor := size.Add(image.Pt(card.height.width, card.height.value)).Div(2).Sub(image.Pt(gtx.Dp(12), gtx.Dp(60)))
+	anchor := size.Add(image.Pt(card.height.width, card.height.value)).Div(2).Sub(image.Pt(gtx.Dp(12)-card.shift, gtx.Dp(60)))
 	m.layout(gtx, nil, anchor, l)
 	if m.dialog.modal.Shown() {
 		m.dialog.layout(gtx, l)

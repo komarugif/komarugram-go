@@ -161,22 +161,11 @@ func (b *filesBox) begin(e *boxEdit) {
 	b.edit = e
 	if e.add != nil {
 		// Its caption stays as it is.
-		b.caption.SetText("")
+		b.setCaption("", nil)
 		b.modal.field = nil
 		return
 	}
-	b.caption.SetText(e.text)
-	end := b.caption.Len()
-	b.caption.SetCaret(end, end)
-}
-
-// captionChanged keeps the formatting of the text under what is typed.
-func (e *boxEdit) captionChanged(b *filesBox) {
-	if text := b.caption.Text(); text != e.text {
-		caret, _ := b.caption.Selection()
-		e.entities = shiftEntities(e.text, text, e.entities, caret)
-		e.text = text
-	}
+	b.setCaption(e.text, e.entities)
 }
 
 // startEditFiles sends what the box holds to the message it is for, and closes
@@ -196,6 +185,10 @@ func (c *messageComposer) startEditFiles(l localization.Catalog) {
 	}
 	files := model.OutgoingFiles{Documents: b.way.Documents, HighQuality: b.way.HighQuality, Group: true, Animated: boxAnimated(b.files),
 		Spoilers: boxSpoilers(b.files, b.way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}
+	if e.add == nil {
+		b.syncCaption()
+		e.text, e.entities = b.captionText, b.captionEntities
+	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	c.fileEditSeq++
 	job := &fileEdit{edit: e, chat: c.chat, documents: b.way.Documents, stop: cancel, done: make(chan error, 1)}

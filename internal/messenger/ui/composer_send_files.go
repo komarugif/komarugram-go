@@ -69,6 +69,13 @@ type filesBox struct {
 	// edit is the message there is the files are for, nil for one of their
 	// own, and opening the one the box opens for: see composer_attach.go.
 	edit, opening *boxEdit
+	// captionText and captionEntities are the caption with its formatting
+	// and custom emoji, and captionTop where its field is in the box: emoji
+	// has the picker beside it.
+	captionText     string
+	captionEntities []model.Entity
+	captionTop      int
+	emoji           boxEmoji
 }
 
 // boxDrag is a picture of the box's grid being dragged.
@@ -183,10 +190,9 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 		b.group.SetValues([]string{"group"})
 		b.quality.SetValues(nil)
-		b.caption.SetText(c.draft(c.chat).editor.Text())
 		// What is typed goes on after it.
-		end := b.caption.Len()
-		b.caption.SetCaret(end, end)
+		b.setCaption(c.draft(c.chat).editor.Text(), slices.Clone(c.draft(c.chat).entities))
+		b.emoji.shown = false
 		// The caption takes the keyboard from the message field.
 		b.modal.field = &b.caption
 		b.modal.Open()
@@ -326,7 +332,7 @@ func (b *filesBox) close() {
 		b.convert.job.stop()
 	}
 	b.convert.modal = modal{}
-	b.edit = nil
+	b.edit, b.emoji.shown = nil, false
 }
 
 // take reads what looking at files found.
@@ -425,13 +431,14 @@ func (c *messageComposer) submitFiles(l localization.Catalog, choice delivery) {
 		c.startEditFiles(l)
 		return
 	}
-	caption := strings.TrimSpace(b.caption.Text())
+	b.syncCaption()
+	caption := (model.RichText{Text: b.captionText, Entities: b.captionEntities}).Trimmed()
 	paths := make([]string, len(b.files))
 	for i, f := range b.files {
 		paths[i] = f.Path
 	}
 	way := b.way
-	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: caption, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
+	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: caption.Text, Entities: caption.Entities, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
 	for _, path := range paths {
 		if _, temporary := c.pasted[path]; temporary {
 			c.uploading[path] = true
@@ -515,6 +522,8 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			b.modal.Toast(composerErrorText(err, l))
 		}
 	}
+	b.syncCaption()
+	c.updateBoxEmoji(gtx, l)
 	files := b.fileInfo()
 	tabs := b.edit == nil || b.edit.album() == model.AlbumNone
 	tabbed := tabs && sendfiles.HasDocumentsOption(files)
@@ -560,9 +569,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			if !ok {
 				break
 			}
-			if b.edit != nil {
-				b.edit.captionChanged(b)
-			}
+			b.syncCaption()
 			if _, ok := ev.(widget.SubmitEvent); ok {
 				c.sendFiles(l)
 			}
@@ -614,7 +621,9 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			}
 		}
 	}
-	shown := b.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
+	b.modal.shift = b.boxAside(gtx, top.Constraints.Max)
+	// The picker takes the Escape and the click beside the box.
+	shown := b.modal.Layout(gtx, b.emoji.shown, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X-2*gtx.Dp(16), gtx.Dp(filesBoxWidth))
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
 		content := func(gtx layout.Context) layout.Dimensions {
@@ -638,6 +647,9 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	if !shown {
 		b.close()
 		return
+	}
+	if !b.modal.closing || b.emoji.drawn {
+		c.layoutBoxEmoji(top, p, l)
 	}
 	if !b.viewing {
 		b.sendMenu.over(top, l, &b.modal)
@@ -742,8 +754,20 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 		option(b.quality, "quality", l.T("files.quality"))
 	}
 	preview := min(gtx.Dp(filesBoxPreview), gtx.Constraints.Max.Y/2)
+	// What is over the caption: the title or the tabs, and the files.
+	above := gtx.Dp(44)
+	if titled {
+		above = gtx.Dp(defaultCardPadding)
+	}
+	measured := func(w layout.Widget) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
+			dims := w(gtx)
+			above += dims.Size.Y + gtx.Dp(12)
+			return dims
+		}
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		layout.Rigid(measured(func(gtx layout.Context) layout.Dimensions {
 			if !titled {
 				return layout.Dimensions{}
 			}
@@ -752,13 +776,13 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 				title = b.edit.title(l)
 			}
 			return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
-		}),
+		})),
 		vspace(12),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		layout.Rigid(measured(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.Y = preview
 			gtx.Constraints.Min = image.Point{X: gtx.Constraints.Max.X}
 			return c.layoutFilesPreview(gtx, p, l)
-		}),
+		})),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if b.edit != nil && b.edit.add != nil {
@@ -770,11 +794,9 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				}),
 				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+					b.captionTop = above
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Inset{Top: 10, Bottom: 10, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Max.Y = gtx.Dp(112)
-						return flatEditor(gtx, &b.caption, l.T("files.caption"))
-					})
+					return c.layoutCaption(gtx, p, l)
 				}),
 			)
 		}),

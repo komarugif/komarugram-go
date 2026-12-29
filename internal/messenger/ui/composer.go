@@ -84,7 +84,10 @@ type messageComposer struct {
 	fileEditSeq int
 	// queue is set while the composer is on the page of scheduled messages:
 	// what it sends asks for a date, and tells the chat nothing.
-	queue       *scheduledView
+	queue *scheduledView
+	// emojiOnly leaves the picker its emoji alone, without tabs: see
+	// composer_send_emoji.go.
+	emojiOnly   bool
 	audioReturn *inlineAudioReturn
 	inline      inlinePanel
 	// inlineDismissed is the track link whose implicit inline panel the

@@ -59,6 +59,9 @@ type modal struct {
 	// toast tells the outcome of what was done in the dialog, at its
 	// bottom.
 	toast toast
+	// shift moves the dialog from the middle of the area to a side, for what
+	// is beside it.
+	shift int
 	// visible is how much the dialog showed in the frame drawn last.
 	visible float32
 }
@@ -167,7 +170,7 @@ func (m *modal) Layout(gtx layout.Context, locked bool, content layout.Widget) b
 	inner.Constraints = layout.Constraints{Max: size}
 	dims := content(inner)
 	call := macro.Stop()
-	defer op.Offset(size.Sub(dims.Size).Div(2)).Push(gtx.Ops).Pop()
+	defer op.Offset(size.Sub(dims.Size).Div(2).Add(image.Pt(m.shift, 0))).Push(gtx.Ops).Pop()
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.panel)
 	area.Pop()

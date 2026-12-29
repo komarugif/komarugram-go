@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
@@ -347,20 +346,7 @@ func (c *messageComposer) chooseWith(gtx layout.Context, tab model.PickerTab, it
 		return false
 	}
 	if tab == model.PickerEmoji {
-		text := item.Emoji
-		if text == "" {
-			return false
-		}
-		old := d.editor.Text()
-		a, b := d.editor.Selection()
-		pos := min(a, b)
-		d.editor.Insert(text)
-		next := d.editor.Text()
-		d.entities = shiftEntities(old, next, d.entities, -1)
-		if item.Custom {
-			d.entities = append(d.entities, model.Entity{Kind: "emoji", Offset: len(utf16.Encode([]rune(old)[:pos])), Length: len(utf16.Encode([]rune(text))), DocumentID: item.DocumentID})
-		}
-		d.text = next
+		d.text, d.entities = insertEmoji(&d.editor, d.entities, item)
 		d.pending = nil
 		d.err = nil
 		if !c.fingerKeepsFocus() {
@@ -375,6 +361,13 @@ func (c *messageComposer) chooseWith(gtx layout.Context, tab model.PickerTab, it
 		c.submit(c.chat, model.OutgoingMessage{Item: &item, Schedule: choice.when, Silent: choice.silent})
 		c.pickerOpen = false
 	}
+	c.rememberPicked(tab, item)
+	gtx.Execute(op.InvalidateCmd{})
+	return true
+}
+
+// rememberPicked puts item first among the recent ones of tab.
+func (c *messageComposer) rememberPicked(tab model.PickerTab, item model.PickerItem) {
 	if source, ok := c.source.(model.PickerRecentStore); ok && tab != model.PickerGIF {
 		go func() {
 			defer crash.Recover("remember picker", nil)
@@ -387,8 +380,6 @@ func (c *messageComposer) chooseWith(gtx layout.Context, tab model.PickerTab, it
 	if len(c.recent[tab]) > 40 {
 		c.recent[tab] = c.recent[tab][:40]
 	}
-	gtx.Execute(op.InvalidateCmd{})
-	return true
 }
 
 func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalog, p *chatPage, animate bool, origin image.Point) layout.Dimensions {
@@ -403,10 +394,17 @@ func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalo
 	c.hover.Op(gtx)
 	c.preview.Update(gtx)
 	tabHeight := min(gtx.Dp(44), size.Y)
+	if c.emojiOnly {
+		// With the search's own 4 dp, as far from the top as from the sides.
+		tabHeight = min(gtx.Dp(6), size.Y)
+	}
 	searchHeight := min(gtx.Dp(48), max(0, size.Y-tabHeight))
 	footer := min(gtx.Dp(48), max(0, size.Y-tabHeight-searchHeight))
 	pad := gtx.Dp(10)
 	inRect(gtx, image.Rect(0, 0, size.X, tabHeight), func(gtx layout.Context) layout.Dimensions {
+		if c.emojiOnly {
+			return layout.Dimensions{}
+		}
 		c.tabs.disabled = func(i int) bool { return !c.pickerAllowed(model.PickerTab(i)) }
 		return c.tabs.Layout(gtx, []string{l.T("composer.emoji"), l.T("composer.stickers"), l.T("composer.gif")}, int(c.tab))
 	})

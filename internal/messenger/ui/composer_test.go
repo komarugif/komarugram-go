@@ -532,6 +532,11 @@ func composerRender(t *testing.T) {
 			}
 		}
 		h.p.composer.files.convert.askConvert()
+	case "files-emoji", "files-emoji-narrow":
+		if os.Getenv("COMPOSER_VIEW") == "files-emoji" {
+			h.size.X = renderSize(image.Pt(1000, 720), 1).X
+		}
+		h.emojiBox(t)
 	case "attach-replace", "attach-progress", "attach-add", "attach-add-progress", "attach-menu":
 		attachRender(t, h, os.Getenv("COMPOSER_VIEW"))
 	case "forward-schedule":
