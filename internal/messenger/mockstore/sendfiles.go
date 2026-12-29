@@ -92,6 +92,13 @@ func (s *Store) fillFile(m *model.Message, id string, f sendfiles.File, way send
 		}
 	default:
 		m.Kind = model.MessageFile
+		// What the client reads whole is kept, for the file to open.
+		if f.Size <= model.MaxMediaBytes {
+			var err error
+			if data, err = os.ReadFile(f.Path); err != nil {
+				return err
+			}
+		}
 	}
 	m.Media = media
 	if data != nil {
