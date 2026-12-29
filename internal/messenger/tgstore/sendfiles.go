@@ -442,7 +442,11 @@ func (p uploadProgress) Chunk(_ context.Context, state uploader.ProgressState) e
 func (s *Store) fileUploader(api *tg.Client, chat int64, action model.ChatAction, outgoing *outgoingEntry, place int) *uploader.Uploader {
 	s.sendAction(chat, action, 0)
 	key := outgoing.pending[place].msg.Key
-	return uploader.NewUploader(api).WithProgress(uploadProgress{s, chat, action, func(done, total int64) {
+	resume := s.resumeUpload(api, outgoing, place)
+	return resume.uploader().WithProgress(uploadProgress{s, chat, action, func(done, total int64) {
+		if total > 0 && done >= total {
+			resume.complete()
+		}
 		s.outbox.uploads.advance(key, done, total)
 		outgoing.alive()
 	}})

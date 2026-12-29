@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/gotd/ige"
@@ -21,6 +22,7 @@ import (
 // Attachment is the presentation part only. Keys, locations and file bytes
 // never enter the conversation snapshot.
 type Attachment struct {
+	WebPage    *model.WebPreview `json:",omitempty"`
 	Screenshot bool
 	Kind       model.MessageKind
 	Media      *model.MessageMedia
@@ -34,6 +36,8 @@ type Upload struct {
 	TTL            int // override in seconds for this file, zero inherits the chat timer
 	ThumbW, ThumbH int
 	Data           []byte
+	Open           func() (io.ReadCloser, error)
+	Prepare        func() (Upload, error)
 	Sticker        *StickerDocument
 }
 
@@ -87,7 +91,7 @@ func (r fileRef) valid(size int64) bool {
 	if s := r.Sticker; s != nil {
 		return size > 0 && size <= model.MaxMediaBytes && s.ID != 0 && s.DC > 0 && s.DC <= 1000 && r.Remote == nil && len(r.Key)+len(r.IV) == 0
 	}
-	if len(r.Key) != 32 || len(r.IV) != 32 || size <= 0 || size > model.MaxMediaBytes {
+	if len(r.Key) != 32 || len(r.IV) != 32 || size <= 0 || size > MaxFileSize {
 		return false
 	}
 	if f := r.Remote; f != nil {
@@ -145,12 +149,23 @@ func (i *Inbox) Media(ctx context.Context, chat, local int, mediaID string, fetc
 	defer clear(r.Key)
 	defer clear(r.IV)
 	size := a.Media.Size
+	if size > model.MaxMediaBytes {
+		return nil, model.ErrMediaTooLarge
+	}
 	padded := (size + 15) &^ 15
 	if r.Sticker != nil {
 		if a.Kind != model.MessageSticker {
 			return nil, ErrOperation
 		}
 		padded = size
+	}
+	if len(body) == 0 && local > 0 && r.Sticker == nil {
+		reader, n, closeStream, err := i.Stream(ctx, chat, local, mediaID, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer closeStream()
+		return io.ReadAll(io.NewSectionReader(reader, 0, n))
 	}
 	if len(body) == 0 {
 		if fetch == nil {
@@ -192,13 +207,13 @@ func (i *Inbox) Media(ctx context.Context, chat, local int, mediaID string, fetc
 	return plain[:size:size], nil
 }
 
-func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id int64, packet, location []byte, silent bool) (tg.MessagesSentEncryptedMessageClass, error) {
+func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, seq int, id int64, packet, location []byte, silent bool) (tg.MessagesSentEncryptedMessageClass, error) {
 	var r fileRef
 	if json.Unmarshal(location, &r) != nil {
 		return nil, ErrExchange
 	}
 	if r.Sticker != nil {
-		return h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Peer: peer, RandomID: id, Data: packet})
+		return h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Silent: silent, Peer: peer, RandomID: id, Data: packet})
 	}
 	api, ok := h.api.(fileAPI)
 	if !ok {
@@ -213,28 +228,16 @@ func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id
 	if f := r.Remote; f != nil {
 		file = &tg.InputEncryptedFile{ID: f.ID, AccessHash: f.AccessHash}
 	} else {
-		var body []byte
-		if err := h.inbox.db.QueryRowContext(ctx, "SELECT body FROM secret_media WHERE chat=? AND random=?", peer.ChatID, id).Scan(&body); err != nil {
-			return nil, err
-		}
-		if len(body) == 0 || len(body) > model.MaxMediaBytes || len(body)%16 != 0 {
-			return nil, ErrExchange
-		}
-		up, err := uploader.NewUploader(api).FromBytes(ctx, "file", body)
+		var err error
+		file, err = h.upload(ctx, api, peer.ChatID, seq, id, r)
 		if err != nil {
+			h.forgetUpload(ctx, peer.ChatID, id, err)
 			return nil, err
-		}
-		switch v := up.(type) {
-		case *tg.InputFile:
-			file = &tg.InputEncryptedFileUploaded{ID: v.ID, Parts: v.Parts, MD5Checksum: v.MD5Checksum, KeyFingerprint: r.fingerprint()}
-		case *tg.InputFileBig:
-			file = &tg.InputEncryptedFileBigUploaded{ID: v.ID, Parts: v.Parts, KeyFingerprint: r.fingerprint()}
-		default:
-			return nil, ErrExchange
 		}
 	}
 	sent, err := api.MessagesSendEncryptedFile(ctx, &tg.MessagesSendEncryptedFileRequest{Silent: silent, Peer: peer, RandomID: id, Data: packet, File: file})
 	if err != nil {
+		h.forgetUpload(ctx, peer.ChatID, id, err)
 		return nil, err
 	}
 	result, ok := sent.(*tg.MessagesSentEncryptedFile)
@@ -252,5 +255,8 @@ func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, id
 	}
 	defer clear(updated)
 	_, err = h.inbox.db.ExecContext(ctx, "UPDATE secret_media SET location=? WHERE chat=? AND random=?", updated, peer.ChatID, id)
+	if err == nil {
+		h.forgetUpload(ctx, peer.ChatID, id, nil)
+	}
 	return sent, err
 }

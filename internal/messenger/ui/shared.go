@@ -61,6 +61,7 @@ type chatInfo struct {
 	secretButton   settingsItem
 	secretTimer    settingsItem
 	secretView     *secretPage
+	private        privateIndex
 	loader         loadingIndicator
 	giftGeneration uint64
 	drawAvatar     avatarLayout
@@ -327,6 +328,11 @@ func (p *chatInfo) Open(c model.Chat) {
 		mine.cover()
 		p.kinds = p.ownKinds()
 	}
+	p.private = privateIndex{}
+	if p.privatePeer() {
+		p.private.id = p.secretView.chat.ID
+		p.kinds = privateSections
+	}
 	p.section = ""
 	p.themePage = false
 	p.qr.reset()
@@ -403,6 +409,7 @@ func (p *chatInfo) privatePeer() bool {
 }
 
 func (p *chatInfo) Close() {
+	p.private = privateIndex{}
 	p.stopManagement()
 	p.photo.stop()
 	p.renderer.folderInvite.stop()
@@ -452,6 +459,10 @@ func (p *chatInfo) Release() {
 }
 func (p *chatInfo) Destroy() { p.Close(); p.renderer.chat = 0; p.renderer.Close() }
 func (p *chatInfo) load(counts bool) {
+	if p.private.id != 0 {
+		p.indexPrivate()
+		return
+	}
 	if p.source == nil || p.loading {
 		return
 	}
@@ -663,6 +674,13 @@ func (p *chatInfo) inColumn(gtx layout.Context, w layout.Widget) layout.Dimensio
 // update takes what was clicked in the info and what came for it; it
 // reports whether a dialog of its own is over it, which takes the input.
 func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
+	if p.private.id != 0 {
+		if !p.privatePeer() || p.secretView.chat.ID != p.private.id {
+			p.Close()
+			return true
+		}
+		p.indexPrivate()
+	}
 	p.drain()
 	p.drainProfile()
 	p.drainEmojiSet()
@@ -779,7 +797,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 			p.modal.Toast(l.T("info.copied"))
 		}
 	}
-	if p.profile.Music != nil && p.collection != nil && p.music.click.Clicked(gtx) {
+	if p.private.id == 0 && p.profile.Music != nil && p.collection != nil && p.music.click.Clicked(gtx) {
 		// The song opens the playlist it is the first of.
 		p.selectSection(model.SharedSavedMusic)
 	}
@@ -1101,6 +1119,12 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 					}, 6)
 				})
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.private.id == 0 || len(p.visibleKinds()) == 0 {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.sectionCard(gtx, l) })
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutSummary(gtx, l, animate) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				name, phone := p.chatUsername(), p.phoneText()
@@ -1206,24 +1230,10 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				kinds := p.visibleKinds()
-				if len(kinds) == 0 {
+				if p.private.id != 0 {
 					return layout.Dimensions{}
 				}
-				return p.cardHeights[3].Card(gtx, func(gtx layout.Context) layout.Dimensions {
-					rows := make([]layout.FlexChild, 0, len(kinds))
-					for _, kind := range kinds {
-						rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							// While counting, the ring of the status above tells so.
-							subtitle := ""
-							if n, ok := p.counts[kind]; ok {
-								subtitle = l.SharedCount(kind, n)
-							}
-							return p.sections[kind].Layout(gtx, sharedIcons[kind], l.T("shared."+string(kind)), subtitle)
-						}))
-					}
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-				}, 6)
+				return p.sectionCard(gtx, l)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				r := p.blockRights()
@@ -1260,7 +1270,7 @@ func (p *chatInfo) offersGift() bool {
 // layoutSummary is the shared song, channel and bio card for both profile
 // dialogs and the account's profile page.
 func (p *chatInfo) layoutSummary(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
-	music := p.profile.Music != nil && p.profile.Music.Media != nil
+	music := p.private.id == 0 && p.profile.Music != nil && p.profile.Music.Media != nil
 	about := !p.editing() && p.aboutText() != ""
 	if !music && p.profile.Channel == nil && !about {
 		return layout.Dimensions{}
@@ -1286,7 +1296,7 @@ func (p *chatInfo) layoutSummary(gtx layout.Context, l localization.Catalog, ani
 // profile's playlist, as the cards of the sections open theirs.
 func (p *chatInfo) layoutMusic(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m := p.profile.Music
-	if m == nil || m.Media == nil {
+	if p.private.id != 0 || m == nil || m.Media == nil {
 		return layout.Dimensions{}
 	}
 	title, subtitle := m.Media.Title, m.Media.Performer
@@ -1532,7 +1542,7 @@ func (p *chatInfo) visibleKinds() []model.SharedKind {
 	}
 	kinds := make([]model.SharedKind, 0, len(p.kinds))
 	for _, kind := range p.kinds {
-		if n, known := p.counts[kind]; !known || n > 0 {
+		if n, known := p.counts[kind]; !known && p.private.id == 0 || n > 0 {
 			kinds = append(kinds, kind)
 		}
 	}
@@ -1555,6 +1565,9 @@ func (p *chatInfo) status(gtx layout.Context, l localization.Catalog) layout.Dim
 	return layout.Dimensions{}
 }
 func (p *chatInfo) layoutMedia(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
+	if p.private.id != 0 {
+		return p.layoutPrivateMedia(gtx, l)
+	}
 	fillRect(gtx, scheme(gtx).SurfaceContainerLow, gtx.Constraints.Max)
 	grid := p.section == model.SharedPhotos || p.section == model.SharedVideos || p.section == model.SharedGIFs || p.section == model.SharedStories || p.section == model.SharedStoryArchive
 	// The chat's messages are drawn as the chat draws them, in its theme
@@ -1932,4 +1945,25 @@ func (p *chatInfo) layoutAvatar(gtx layout.Context, scale float32) layout.Dimens
 	})
 	p.layoutPhotoHold(gtx, dims.Size)
 	return dims
+}
+
+func (p *chatInfo) sectionCard(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	kinds := p.visibleKinds()
+	if len(kinds) == 0 {
+		return layout.Dimensions{}
+	}
+	return p.cardHeights[3].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+		rows := make([]layout.FlexChild, 0, len(kinds))
+		for _, kind := range kinds {
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// While counting, the ring of the status above tells so.
+				subtitle := ""
+				if n, ok := p.counts[kind]; ok {
+					subtitle = l.SharedCount(kind, n)
+				}
+				return p.sections[kind].Layout(gtx, sharedIcons[kind], l.T("shared."+string(kind)), subtitle)
+			}))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	}, 6)
 }

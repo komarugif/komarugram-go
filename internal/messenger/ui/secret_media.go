@@ -3,11 +3,14 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"image"
+	"io"
 	"math"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"gio-mw/token"
@@ -29,12 +32,14 @@ func timedSecretMedia(m model.Message) bool {
 // Only an explicit user action can open timed media. Keep its continuation
 // on the UI goroutine while the worker fetches and commits the receipt.
 type secretOpening struct {
-	message model.Message
-	random  int64
-	ready   <-chan error
-	cancel  context.CancelFunc
-	show    func()
-	travel  func(layout.Context, *mediaViewer)
+	progress atomic.Int64
+	stop     surface
+	message  model.Message
+	random   int64
+	ready    <-chan error
+	cancel   context.CancelFunc
+	show     func()
+	travel   func(layout.Context, *mediaViewer)
 }
 
 func (p *secretPage) cancelOpening() {
@@ -59,15 +64,20 @@ func (p *secretPage) requestOpen(m model.Message, show func()) {
 		} else if p.online && p.opening == nil && row.Read && row.TimedMedia() {
 			// Wait for the file without blocking the conversation. Recheck
 			// visibility on the UI goroutine before committing a receipt.
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			ctx, cancel := context.WithCancel(context.Background())
 			ready := make(chan error, 1)
 			p.opening = &secretOpening{message: m, random: row.RandomID, show: show, ready: ready, cancel: cancel}
+			opening := p.opening
 			data, invalidate := p.data, p.invalidate
 			go func() {
 				defer invalidate()
 				defer cancel()
 				defer crash.Recover("load private attachment", func(e *crash.Panic) { ready <- e })
-				_, err := data.Media(ctx, m)
+				r, n, closeStream, err := data.MediaStream(ctx, m)
+				if err == nil {
+					_, err = io.Copy(opening, io.NewSectionReader(r, 0, n))
+					closeStream()
+				}
 				ready <- err
 			}()
 		}
@@ -194,4 +204,43 @@ func (p *chatPage) recordingTime(gtx layout.Context, m model.Message, text strin
 		}
 	}
 	return text
+}
+
+func (s *secretConversation) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, int64, func(), error) {
+	if m.Key.ChatID != s.id || m.Media == nil {
+		return nil, 0, nil, secretchat.ErrOperation
+	}
+	if store, ok := s.store.(interface {
+		SecretStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
+	}); ok && m.Media.Size > secretchat.PartSize && m.Kind != model.MessageSticker {
+		return store.SecretStream(ctx, m)
+	}
+	b, err := s.Media(ctx, m)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	return bytes.NewReader(b), int64(len(b)), func() { clear(b) }, nil
+}
+
+type secretUploads interface {
+	SecretUploadStatus(model.MessageKey) (model.UploadStatus, bool)
+	CancelSecretUpload(model.MessageKey)
+}
+
+func (s *secretConversation) UploadStatus(key model.MessageKey) (model.UploadStatus, bool) {
+	if store, ok := s.store.(secretUploads); ok && key.ChatID == s.id {
+		return store.SecretUploadStatus(key)
+	}
+	return model.UploadStatus{}, false
+}
+
+func (s *secretConversation) CancelUpload(key model.MessageKey) {
+	if store, ok := s.store.(secretUploads); ok && key.ChatID == s.id {
+		store.CancelSecretUpload(key)
+	}
+}
+
+func (o *secretOpening) Write(b []byte) (int, error) {
+	o.progress.Add(int64(len(b)))
+	return len(b), nil
 }

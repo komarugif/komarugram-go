@@ -79,6 +79,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	consent     previewConsent
 	audioReturn *inlineAudioReturn
 	inline      inlinePanel
 	// inlineDismissed is the track link whose implicit inline panel the
@@ -511,7 +512,18 @@ func (c *messageComposer) submitText() {
 	if strings.TrimSpace(d.editor.Text()) == "" {
 		return
 	}
-	c.submit(c.chat, model.OutgoingMessage{Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)})
+	msg := model.OutgoingMessage{Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)}
+	if c.consent.modal.Shown() {
+		return
+	}
+	if c.previewSource() != nil && (model.IsSecretDialog(c.chat) || c.permissions(c.chat).Allows(model.SendLinkPreview)) {
+		if target := previewURL(msg.Text, msg.Entities); target != "" {
+			c.consent.open(c.chat, target, &msg)
+			c.invalidate()
+			return
+		}
+	}
+	c.submit(c.chat, msg)
 }
 
 func (c *messageComposer) textChanged(d *messageDraft) {

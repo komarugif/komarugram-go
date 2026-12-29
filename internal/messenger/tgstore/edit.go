@@ -96,7 +96,7 @@ func (s *Store) editMessage(ctx context.Context, key model.MessageKey, text stri
 	if !ok {
 		return errors.New("unknown chat")
 	}
-	req := &tg.MessagesEditMessageRequest{Peer: peer.input(), ID: int(key.MessageID), NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview)}
+	req := &tg.MessagesEditMessageRequest{Peer: peer.input(), ID: int(key.MessageID), NoWebpage: true}
 	// Switched off, the field has what Telegram has: an edit leaves the overlay
 	// alone, and it no longer fits a text that changed.
 	projection := outgoingEntry{LocalEmoji: s.local().Media && !s.Premium().Active && !s.savedChat(chat)}

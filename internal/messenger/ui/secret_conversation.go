@@ -155,7 +155,7 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 		}
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Silent: m.Silent, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
+		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, WebPage: m.WebPage, Silent: m.Silent, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
 	}
 	// After local commit the outbox owns the message. Retry its stored
 	// packet via the message menu, never submit the same text a second time.
@@ -294,7 +294,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.consent.modal.Shown() || p.page.linkModal.Shown() || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {
@@ -460,6 +460,15 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			m.Text = l.T("secret_chat.media")
 		} else if v.Outgoing || v.Read || v.TTL == 0 {
 			m.Entities = v.Entities
+			// Telegram may send a plain URL without an explicit URL entity.
+			// Recognising one is local and never starts a preview request.
+			if len(m.Entities) == 0 && strings.Contains(m.Text, ".") {
+				for _, e := range model.PlainEntities(m.Text) {
+					if e.Kind == model.EntityURL {
+						m.Entities = append(m.Entities, e)
+					}
+				}
+			}
 		}
 		if !v.Outgoing && !v.Read && v.TTL > 0 {
 			m.Text = l.T("secret_chat.hidden")
@@ -467,6 +476,10 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			m.Kind, m.Media, m.Contact, m.Place, m.GroupedID = a.Kind, a.Media, a.Contact, a.Place, a.Group
 			// Keep short-lived media covered in history, even after viewing.
 			m.MediaSpoiler = v.TimedMedia()
+			if a.WebPage != nil {
+				m.WebPage = a.WebPage
+				m.Kind = model.MessageText
+			}
 			if a.Screenshot {
 				m.Kind, m.Text = model.MessageService, l.T("secret_chat.screenshot")
 			}
@@ -591,11 +604,21 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 	dims := layout.Inset{Left: 16, Right: 10, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if o := p.opening; o != nil && o.ready != nil && o.message.Media != nil {
+					gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+					return label(gtx, transferText(o.progress.Load(), o.message.Media.Size), token.TypestyleBodySmall, col, 1)
+				}
 				return label(gtx, l.T("secret_chat."+text), token.TypestyleBodySmall, col, 0)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !p.online {
 					return layout.Dimensions{}
+				}
+				if o := p.opening; o != nil && o.ready != nil {
+					if o.stop.Clicked(gtx) {
+						p.cancelOpening()
+					}
+					return textButton(gtx, &o.stop, l.T("history.cancel"))
 				}
 				if p.problem == "failed" {
 					return textButton(gtx, &p.again, l.T("composer.retry"))

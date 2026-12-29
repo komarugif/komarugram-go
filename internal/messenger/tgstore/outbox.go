@@ -27,6 +27,7 @@ import (
 // outgoingEntry owns the immutable request, routing and presentation data.
 // Progress is committed after each accepted request, including parts of albums.
 type outgoingEntry struct {
+	Uploads        map[int]*uploadCheckpoint `json:",omitempty"`
 	Chat           int64
 	Peer           peerRecord
 	Top            int

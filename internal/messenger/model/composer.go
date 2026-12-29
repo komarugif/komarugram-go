@@ -76,7 +76,8 @@ type PickerRequest struct {
 	ChatID                  int64
 }
 type OutgoingMessage struct {
-	Silent   bool `json:",omitempty"`
+	WebPage  *WebPreview `json:",omitempty"`
+	Silent   bool        `json:",omitempty"`
 	RandomID int64
 	Text     string
 	Entities []Entity

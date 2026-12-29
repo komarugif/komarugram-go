@@ -155,7 +155,11 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		if service {
 			sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
 		} else if len(location) > 0 {
-			sent, err = h.sendFile(ctx, peer, id, data, location, silent)
+			sent, err = h.sendFile(ctx, peer, seq, id, data, location, silent)
+			if errors.Is(err, errUploadCancelled) {
+				clear(location)
+				continue
+			}
 			clear(location)
 		} else {
 			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Silent: silent, Peer: peer, RandomID: id, Data: data})

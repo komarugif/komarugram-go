@@ -78,6 +78,7 @@ const (
 )
 
 type Operation struct {
+	WebPage      *model.WebPreview
 	Silent       bool
 	Entities     []model.Entity
 	Files        []Upload
@@ -163,6 +164,13 @@ func (m *mutation) perform(op Operation) error {
 		for i := range op.Files {
 			one := op
 			one.Kind, one.Files = SendText, op.Files[i:i+1]
+			if prepare := op.Files[i].Prepare; prepare != nil {
+				file, err := prepare()
+				if err != nil {
+					return err
+				}
+				one.Files = []Upload{file}
+			}
 			if i > 0 {
 				one.Text = ""
 				one.Entities = nil
@@ -208,6 +216,15 @@ func (m *mutation) perform(op Operation) error {
 		}
 		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, len(op.Files) > 0, msg.ReplyToRandomID); err != nil {
 			return err
+		}
+		if w := op.WebPage; w != nil {
+			if len(op.Files) > 0 || w.URL == "" || len(w.URL) > 2048 || w.Photo != nil || w.Video != nil {
+				return ErrOperation
+			}
+			msg.SetMedia(&e2e.DecryptedMessageMediaWebPage{URL: w.URL})
+			if err := m.storeAttachment(msg.RandomID, Attachment{WebPage: w}, fileRef{}, nil); err != nil {
+				return err
+			}
 		}
 		if op.Silent {
 			if err := m.exec("INSERT INTO secret_silent(chat,random) VALUES(?,?)", m.ID, msg.RandomID); err != nil {

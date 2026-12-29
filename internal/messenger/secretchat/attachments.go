@@ -55,7 +55,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 		return m.queue(msg)
 	}
 	f := u.Media
-	if f == nil || int64(len(u.Data)) != f.Size || len(f.Preview) > 20000 || len(f.Waveform) > 1024 || len(f.FileName)+len(f.MIMEType)+len(f.Title)+len(f.Performer)+len(f.Emoji) > 4096 {
+	if f == nil || f.Size <= 0 || f.Size > MaxFileSize || u.Open == nil && int64(len(u.Data)) != f.Size || len(f.Preview) > 20000 || len(f.Waveform) > 1024 || len(f.FileName)+len(f.MIMEType)+len(f.Title)+len(f.Performer)+len(f.Emoji) > 4096 {
 		return ErrOperation
 	}
 	if s := u.Sticker; s != nil {
@@ -63,13 +63,25 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 		if u.Kind != model.MessageSticker || !ref.valid(f.Size) {
 			return ErrOperation
 		}
-		msg.SetMedia(&e2e.DecryptedMessageMediaExternalDocument{ID: s.ID, AccessHash: s.AccessHash, DCID: s.DC, Date: int(m.now), Size: len(u.Data), MimeType: f.MIMEType, Thumb: &e2e.PhotoSizeEmpty{Type: "s"}, Attributes: stickerAttributes(f)})
+		msg.SetMedia(&e2e.DecryptedMessageMediaExternalDocument{ID: s.ID, AccessHash: s.AccessHash, DCID: s.DC, Date: int(m.now), Size: int(f.Size), MimeType: f.MIMEType, Thumb: &e2e.PhotoSizeEmpty{Type: "s"}, Attributes: stickerAttributes(f)})
 		if err := m.storeAttachment(msg.RandomID, u.Attachment, ref, u.Data); err != nil {
 			return err
 		}
 		return m.queue(msg)
 	}
-	r, body, err := sealFile(u.Data)
+	var r fileRef
+	var body []byte
+	var err error
+	if u.Open != nil {
+		src, e := u.Open()
+		if e != nil {
+			return e
+		}
+		defer src.Close()
+		r, err = m.sealParts(msg.RandomID, src, f.Size)
+	} else {
+		r, body, err = sealFile(u.Data)
+	}
 	if err != nil {
 		return err
 	}
@@ -82,7 +94,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	}
 	switch u.Kind {
 	case model.MessagePhoto:
-		msg.SetMedia(&e2e.DecryptedMessageMediaPhoto{Thumb: f.Preview, ThumbW: u.ThumbW, ThumbH: u.ThumbH, W: w, H: h, Size: len(u.Data), Key: r.Key, Iv: r.IV})
+		msg.SetMedia(&e2e.DecryptedMessageMediaPhoto{Thumb: f.Preview, ThumbW: u.ThumbW, ThumbH: u.ThumbH, W: w, H: h, Size: int(f.Size), Key: r.Key, Iv: r.IV})
 	default:
 		attrs := []e2e.DocumentAttributeClass{&e2e.DocumentAttributeFilename{FileName: f.FileName}}
 		switch u.Kind {
@@ -103,7 +115,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 		default:
 			return ErrOperation
 		}
-		msg.SetMedia(&e2e.DecryptedMessageMediaDocument46{Thumb: f.Preview, ThumbW: u.ThumbW, ThumbH: u.ThumbH, MimeType: f.MIMEType, Size: len(u.Data), Key: r.Key, Iv: r.IV, Attributes: attrs})
+		msg.SetMedia(&e2e.DecryptedMessageMediaDocument46{Thumb: f.Preview, ThumbW: u.ThumbW, ThumbH: u.ThumbH, MimeType: f.MIMEType, Size: int(f.Size), Key: r.Key, Iv: r.IV, Attributes: attrs})
 	}
 	// Encode the layer before the local key copies are cleared.
 	if err := m.storeAttachment(msg.RandomID, u.Attachment, r, body); err != nil {

@@ -2432,6 +2432,12 @@
 "secret_chat.negotiating" = "Waiting for a compatible chat layer";
 "secret_chat.unsupported" = "This chat is paused. Update the app to handle an unsupported action.";
 "secret_chat.disabled" = "Secret chat requests are disabled for this session. Check Devices in Telegram on another device.";
+"preview.title" = "Link preview";
+"preview.hint" = "Telegram will receive this address and may contact the website. The preview request will not include the rest of your message.";
+"preview.fetch" = "Request from Telegram";
+"preview.send" = "Send with preview";
+"preview.without" = "Send without preview";
+"preview.failed" = "Preview unavailable.";
 "secret_chat.queued" = "Offline. Messages will be sent when you reconnect.";
 "secret_chat.draft_failed" = "Could not save your draft on this device.";
 "composer.send_silent" = "Send without sound";

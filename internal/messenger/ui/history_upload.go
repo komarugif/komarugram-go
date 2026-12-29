@@ -21,7 +21,7 @@ const uploadRedraw = 100 * time.Millisecond
 // uploading tells how far m, a file on its way to Telegram, went. A message
 // that failed shows that instead: it waits for the user, moving nowhere.
 func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
-	if !m.Sending || m.SendError != "" {
+	if !m.Sending || m.SendError != "" && p.secret == nil {
 		return model.UploadStatus{}, false
 	}
 	source, ok := p.source.(model.UploadSource)
@@ -29,7 +29,7 @@ func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadS
 		return model.UploadStatus{}, false
 	}
 	status, ok := source.UploadStatus(m.Key)
-	if ok {
+	if ok || p.secret != nil && p.secret.online && m.Media != nil {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
 	}
 	return status, ok

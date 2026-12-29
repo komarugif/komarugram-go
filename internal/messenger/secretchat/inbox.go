@@ -26,6 +26,7 @@ type Inbox struct {
 	exchanges sync.Mutex
 	wake      chan struct{}
 	queued    chan struct{}
+	uploads   sync.Map
 }
 
 func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
@@ -55,6 +56,17 @@ func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
 			location BLOB, body BLOB, PRIMARY KEY(chat,random));
 		CREATE TRIGGER IF NOT EXISTS secret_forget_media AFTER DELETE ON secret_messages
 		BEGIN DELETE FROM secret_media WHERE chat=OLD.chat AND random=OLD.random; END;
+		CREATE TABLE IF NOT EXISTS secret_parts (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, part INTEGER NOT NULL,
+			iv BLOB NOT NULL, body BLOB NOT NULL, PRIMARY KEY(chat,random,part));
+		CREATE TABLE IF NOT EXISTS secret_uploads (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, file INTEGER NOT NULL,
+			next INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(chat,random));
+		CREATE TRIGGER IF NOT EXISTS secret_forget_parts AFTER DELETE ON secret_media
+		BEGIN
+			DELETE FROM secret_parts WHERE chat=OLD.chat AND random=OLD.random;
+			DELETE FROM secret_uploads WHERE chat=OLD.chat AND random=OLD.random;
+		END;
 		CREATE TABLE IF NOT EXISTS secret_format (
 			chat INTEGER NOT NULL, random INTEGER NOT NULL, entities BLOB NOT NULL,
 			PRIMARY KEY(chat,random));

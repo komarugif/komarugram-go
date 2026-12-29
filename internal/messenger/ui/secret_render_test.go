@@ -446,6 +446,7 @@ func TestRenderSecretChats(t *testing.T) {
 			{"empty", "chat", secretchat.Established, "secret_chat.key"},
 			{"setup", "setup", secretchat.Invited, ""},
 			{"phone", "chat", secretchat.Established, "composer.send"},
+			{"consent", "chat", secretchat.Established, "preview.fetch"},
 			{"offline", "chat", secretchat.Established, ""},
 			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
 			{"transparent", "chat", secretchat.Established, ""},
@@ -472,7 +473,7 @@ func TestRenderSecretChats(t *testing.T) {
 				p = demoSecretChoices()
 			}
 			size := image.Pt(920, 740)
-			if tc.name == "phone" || tc.name == "choose-phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
+			if tc.name == "consent" || tc.name == "phone" || tc.name == "choose-phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
 			}
 			if tc.name == "events" {
@@ -550,6 +551,10 @@ func TestRenderSecretChats(t *testing.T) {
 					if step == 1 {
 						c := p.page.composer
 						switch tc.name {
+						case "consent":
+							const target = "https://example.org/article"
+							c.draft(p.chat.ID).editor.SetText(target)
+							c.consent.open(p.chat.ID, target, &model.OutgoingMessage{Text: target})
 						case "selection", "delete-selected":
 							for _, index := range []int{0, 1, 3} {
 								p.page.menuDo(gtx, actionSelect, p.page.messages[index], l)
@@ -624,6 +629,8 @@ func TestRenderSecretChats(t *testing.T) {
 		})
 		info.secretView = demoSecretPage("chat", secretchat.Established)
 		defer info.secretView.clear()
+		info.secretView.data = &secretConversation{id: info.secretView.chat.ID, history: model.History{Revision: 1, Messages: demoPrivateMedia(info.secretView.chat.ID)}}
+		info.Open(model.Chat{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"})
 		start = time.Now()
 		renderInfoFrames(t, filepath.Join(dir, "private-details.png"), image.Pt(900, 1150), false, &images, func(gtx layout.Context) {
 			gtx.Source = router.Source()

@@ -383,13 +383,14 @@ type chatPage struct {
 	// sender's name.
 	statusSet chan emojiSetResult
 	// readOutbox is the newest of the account's messages the chat read.
-	readOutbox model.MessageID
-	direct     bool // the chat of a channel's direct messages
-	linkModal  modal
-	source     model.ConversationStore
-	media      *chatmedia.Manager
-	animate    bool
-	chat       int64
+	readOutbox  model.MessageID
+	direct      bool // the chat of a channel's direct messages
+	previewLink surface
+	linkModal   modal
+	source      model.ConversationStore
+	media       *chatmedia.Manager
+	animate     bool
+	chat        int64
 	// forgot is the chat forget dropped, to be loaded again, not left;
 	// jumping, that it is loaded again so, until its messages come: the
 	// ring of the load is the one over the buttons, not the empty page's.
@@ -1530,6 +1531,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.composer.layoutConfirm(gtx, p, l)
 		p.composer.layoutLinkDialog(gtx, l)
 		p.composer.layoutFilesBox(gtx, p, l)
+		p.composer.consent.layout(gtx, p.composer, l)
 	}
 }
 
@@ -2074,6 +2076,13 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 	if p.cancel.Clicked(gtx) {
 		p.linkModal.Close()
 	}
+	offer := p.secret != nil && p.composer != nil && p.composer.previewSource() != nil
+	if offer && p.previewLink.Clicked(gtx) {
+		p.composer.consent.open(p.chat, p.link, nil)
+		p.linkModal.Hide()
+		p.link = ""
+		return
+	}
 	p.linkSite.Update(gtx)
 	if p.open.Clicked(gtx) {
 		target := p.link
@@ -2091,6 +2100,11 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, p.link, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 8)
 				}),
+			}
+			if offer {
+				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return textButton(gtx, &p.previewLink, l.T("preview.title"))
+				}))
 			}
 			if p.siteBrowser != nil && p.siteBrowser() {
 				children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

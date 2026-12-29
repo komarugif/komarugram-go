@@ -296,8 +296,15 @@ prevention.
   Cloud auto-delete uses `messages.setHistoryTTL` and starts on sending.
   It is independent of the attachment and secret chat timers.
 
-No private message search, forwarding, bot, translation or link preview
-request goes to the cloud.
+Private message search stays local. Forwarding, bots and translation are
+unavailable. The link preview dialog shows the exact URL and explains
+that Telegram may contact the site. Only an explicit request sends that URL
+to Telegram via `messages.getWebPagePreview`. It omits the surrounding
+text and chat identity. Cancelling after this request cannot recall the URL.
+The sender can still send plain text. If sent with a preview, only the URL
+goes in the encrypted web page field. The sender keeps the text card locally.
+The recipient can request a preview separately. Cloud chats use the same
+prompt for new text messages and specify the approved URL explicitly.
 
 **Manual Android checkpoint**
 
@@ -341,7 +348,7 @@ draws the profile, invitation, confirmation, conversation and settings.
 **Release gate.** Run two KomaruGram accounts against each other. Initiate
 in both directions, compare key displays, send Unicode text, restart offline,
 reconnect, trigger renewal, delete, expire and close. Check a third device
-losing the acceptance race. Verify no cloud RPC carries secret content.
+losing the acceptance race. Verify no cloud RPC exposes private text or an unapproved link.
 Require independent review of protocol and storage before public rollout.
 Run focused Go tests through `cmd/test-failures` and inspect renders for
 desktop widths and both themes. Check native integrations on each target OS.
@@ -372,17 +379,34 @@ sticker packs and saved GIFs can still contact Telegram.
   the document ID against another copy in the same conversation, the
   account's cached catalogue and saved document locations. A placeholder
   from a text-only build has no document ID or file to recover.
-* `secret_media` holds the presentation metadata, location and body in
-  the protected database. Encrypted downloads check the key fingerprint,
+* The profile indexes the current private chat's local history by photo,
+  video (including GIFs), file, music and voice (including round videos).
+  It skips hidden, deleted and pending media. Two secret chats with the
+  same person have separate indexes. No cloud search or shared cache is
+  involved.
+* `secret_media` holds presentation metadata, the location and any legacy
+  body in the protected database. Encrypted downloads check the key fingerprint,
   size, chat, stream slot and visibility. The fingerprint checks the key,
   not the integrity of the file contents. A delete trigger removes the
   attachment with the message. A download finishing after removal cannot
   recreate the row. The viewer and audio player belong to the private page.
-* Transfers are buffered in memory. The limit is 64 MiB per selection on
-  send and per file on receive. Larger files and unknown constructors
-  of recognized media types have a placeholder. No streaming, media
-  spoilers or single-view mode. Incoming screenshot
-  notices are shown. Desktop capture detection and prevention are absent.
+* The sender stages encrypted files in the protected database before
+  uploading. Allow disk space for the whole selection. Each file can use
+  up to 4,000 parts of 512 KiB (2,000 MiB). The 64 MiB cap still applies
+  to callers that need a whole file in memory. `secret_parts` stores
+  ciphertext and the state needed to read a part independently. A seek
+  beyond the cache first fetches the intervening parts. Reopening an
+  interrupted download reuses the saved prefix. Deleting a message also
+  deletes its parts and upload state.
+* Active uploads show progress and can be cancelled. A cancelled private
+  upload uses the reserved sequence number for a deletion, so the next
+  message can be delivered. A retry reuses confirmed parts for up to an
+  hour after the last private checkpoint in `secret_uploads`. Cloud
+  uploads use an hour from the start of the attempt and compare each
+  part with its saved digest before skipping it.
+* Unknown media can have a placeholder. Media spoilers and single-view
+  mode are unavailable. Incoming screenshot notices are shown. Desktop
+  capture detection and prevention are absent.
 * **Attachment timers.** In the file preview, the clock on each tile
   or file row sets a timer for that attachment alone. **Use chat settings**
   uses the chat timer at send time. Reordering the selection keeps each
@@ -409,6 +433,11 @@ sticker packs and saved GIFs can still contact Telegram.
 
 `TestPrivateFiles` uses two local endpoints and a simulated upload API.
 It covers interruption, retry, offline reuse and history removal.
+`TestLargePrivateStream` interrupts both directions above 64 MiB and
+restarts each endpoint. `TestCancelPrivateUpload` checks the next delivery.
+`TestPrivatePreview` checks local retention and plain reception.
+`TestSecretPreviewConsent` and `TestPreviewRequest` cover consent and the
+contents of the request.
 `TestSecretAttachmentTimer` covers the picker, resetting the choice and
 reordering. `TestPrivateAttachmentTimers` checks both ends of a mixed album.
 `TestPrivateMediaExpiry`, `TestPrivateMediaReadAndOpen` and
@@ -417,7 +446,10 @@ reordering. `TestPrivateAttachmentTimers` checks both ends of a mixed album.
 and file preparation.
 Repeat the manual checkpoint in both directions with Android and with
 two KomaruGram accounts. Send each media kind, a reply to a photo, an
-album with a caption and a file over 10 MiB. Check the original file
+album with a caption and a file over 64 MiB. Interrupt each transfer,
+restart and retry. Cancel another upload and send a short message. Open
+two private profiles for the same peer and check that each lists only its
+own media. Check the original file
 bytes, preview, offline playback, an expired open photo and a failed
 upload followed by restart and retry.
 With the chat timer off, attach two photos. Set a 10-second timer on just

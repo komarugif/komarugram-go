@@ -47,6 +47,17 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 	if i == nil || id == 0 {
 		return nil, secretchat.ErrOperation
 	}
+	if m.Media.Size > secretchat.PartSize && m.Kind != model.MessageSticker {
+		if m.Media.Size > model.MaxMediaBytes {
+			return nil, model.ErrMediaTooLarge
+		}
+		reader, size, closeStream, err := s.SecretStream(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		defer closeStream()
+		return io.ReadAll(io.NewSectionReader(reader, 0, size))
+	}
 	fetch := func(ctx context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
 		c := s.history
 		c.mu.Lock()
@@ -105,31 +116,30 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 		if len(files.Paths) == 0 || len(files.Paths) > 100 || len(files.Spoilers) > 0 {
 			return nil, secretchat.ErrOperation
 		}
-		left := int64(model.MaxMediaBytes)
+		// Prepare one file at a time inside the atomic enqueue. In particular
+		// a selection never keeps a hundred converted JPEGs in memory.
 		var group int64
 		for index, path := range files.Paths {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			u, err := secretUpload(ctx, path, m, files, index, left)
-			if err != nil {
-				return nil, err
-			}
-			left -= int64(len(u.Data))
-			if left < 0 {
-				return nil, model.ErrMediaTooLarge
-			}
-			if files.Group && len(files.Paths) > 1 && (u.Kind == model.MessagePhoto || u.Kind == model.MessageVideo) {
-				if index%10 == 0 || group == 0 {
-					var b [8]byte
-					rand.Read(b[:])
-					group = int64(binary.LittleEndian.Uint64(b[:]))
+			op.Files = append(op.Files, secretchat.Upload{Prepare: func() (secretchat.Upload, error) {
+				if err := ctx.Err(); err != nil {
+					return secretchat.Upload{}, err
 				}
-				u.Group = group
-			} else {
-				group = 0
-			}
-			op.Files = append(op.Files, u)
+				u, err := secretUpload(ctx, path, m, files, index, secretchat.MaxFileSize)
+				if err != nil {
+					return u, err
+				}
+				if files.Group && len(files.Paths) > 1 && (u.Kind == model.MessagePhoto || u.Kind == model.MessageVideo) {
+					if index%10 == 0 || group == 0 {
+						var b [8]byte
+						rand.Read(b[:])
+						group = int64(binary.LittleEndian.Uint64(b[:]))
+					}
+					u.Group = group
+				} else {
+					group = 0
+				}
+				return u, nil
+			}})
 		}
 	}
 	return s.SecretMessages(ctx, id, op)
@@ -143,7 +153,7 @@ func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, fil
 	u.TTL = files.TTL(index)
 	if stat, err := os.Stat(path); err != nil {
 		return u, err
-	} else if stat.Size() > model.MaxMediaBytes {
+	} else if stat.Size() > left {
 		return u, model.ErrMediaTooLarge
 	}
 	f, err := sendfiles.Inspect(path)
@@ -206,22 +216,36 @@ func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, fil
 	if f.Size > left {
 		return u, model.ErrMediaTooLarge
 	}
-	file, err := os.Open(path)
+	open := func() (io.ReadCloser, error) {
+		file, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		if u.Kind == model.MessageVideo || u.Kind == model.MessageGIF || u.Kind == model.MessageRound {
+			var head [8]byte
+			if _, err := file.ReadAt(head[:], 0); err == nil && string(head[4:]) == "ftyp" {
+				patches, err := mp4.MetadataPatches(file, f.Size)
+				if err != nil {
+					file.Close()
+					return nil, err
+				}
+				return struct {
+					io.Reader
+					io.Closer
+				}{mp4.Patched(file, f.Size, patches), file}, nil
+			}
+		}
+		return file, nil
+	}
+	if f.Size > secretchat.PartSize {
+		u.Open = open
+		return u, nil
+	}
+	reader, err := open()
 	if err != nil {
 		return u, err
 	}
-	defer file.Close()
-	var reader io.Reader = file
-	if u.Kind == model.MessageVideo || u.Kind == model.MessageGIF || u.Kind == model.MessageRound {
-		var head [8]byte
-		if _, err := file.ReadAt(head[:], 0); err == nil && string(head[4:]) == "ftyp" {
-			patches, err := mp4.MetadataPatches(file, f.Size)
-			if err != nil {
-				return u, err
-			}
-			reader = mp4.Patched(file, f.Size, patches)
-		}
-	}
+	defer reader.Close()
 	u.Data, err = io.ReadAll(io.LimitReader(reader, f.Size+1))
 	if err == nil && int64(len(u.Data)) != f.Size {
 		err = secretchat.ErrOperation
@@ -237,4 +261,45 @@ func secretThumbnail(u *secretchat.Upload, img image.Image) {
 	}
 	u.Media.Preview = b.Bytes()
 	u.ThumbW, u.ThumbH = img.Bounds().Dx(), img.Bounds().Dy()
+}
+
+func (s *Store) SecretStream(ctx context.Context, m model.Message) (io.ReaderAt, int64, func(), error) {
+	i := s.secretInbox.Load()
+	id := model.SecretChatID(m.Key.ChatID)
+	if enabled, _, _ := s.SecretStatus(); !enabled || i == nil || id == 0 || m.Media == nil {
+		return nil, 0, nil, secretchat.ErrOperation
+	}
+	return i.Stream(ctx, id, int(m.Key.MessageID), m.Media.ID, func(ctx context.Context, dc int, loc *tg.InputEncryptedFileLocation, off int64) ([]byte, error) {
+		c := s.history
+		c.mu.Lock()
+		pool := c.pool
+		c.mu.Unlock()
+		if pool == nil {
+			return nil, errNotConnected
+		}
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		f, err := dcpool.DownloadClient(pool, ctx, dc).UploadGetFile(ctx, &tg.UploadGetFileRequest{Location: loc, Offset: off, Limit: secretchat.PartSize, Precise: true})
+		if err != nil {
+			return nil, err
+		}
+		file, ok := f.(*tg.UploadFile)
+		if !ok {
+			return nil, secretchat.ErrUnsupported
+		}
+		return file.Bytes, nil
+	})
+}
+
+func (s *Store) SecretUploadStatus(key model.MessageKey) (model.UploadStatus, bool) {
+	if i := s.secretInbox.Load(); i != nil {
+		return i.UploadStatus(key)
+	}
+	return model.UploadStatus{}, false
+}
+
+func (s *Store) CancelSecretUpload(key model.MessageKey) {
+	if i := s.secretInbox.Load(); i != nil {
+		i.CancelUpload(key)
+	}
 }
