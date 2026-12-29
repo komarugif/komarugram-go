@@ -25,8 +25,10 @@ import (
 )
 
 // updatePaste takes Ctrl+V before the field: files, then a picture, then
-// text, as Telegram Desktop.
-func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor, target event.Tag) (changed bool, saveErr error) {
+// text, as Telegram Desktop. Text the client copied is pasted with its
+// formatting, which goes in entities, the field's, once changed has taken the
+// text.
+func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor, target event.Tag, entities *[]model.Entity, changed func()) (saveErr error) {
 	for {
 		_, e, ok := c.shortcuts.next(gtx, editor, "composer.paste")
 		if !ok {
@@ -65,12 +67,16 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 		case clipboard.TypeURIList:
 			gtx.Execute(clipboard.ReadCmd{Tag: target, Types: []string{clipboard.TypePNG, clipboard.TypeText}})
 		case clipboard.TypeText:
-			if editor.Insert(string(content)) > 0 {
-				changed = true
+			text := pastedText(string(content))
+			a, b := editor.Selection()
+			at := runeToU16(editor.Text(), min(a, b))
+			if editor.Insert(text) > 0 {
+				changed()
+				*entities = addEntities(*entities, copiedEntities(text), at)
 			}
 		}
 	}
-	return changed, saveErr
+	return saveErr
 }
 
 // readClipboard asks for what is to be pasted, which comes to target, or

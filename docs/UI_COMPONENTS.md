@@ -1958,6 +1958,18 @@ the original time and repeat period. Render these states with
 `queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
 
+## Copying and pasting formatted text
+
+Text copied from a message (`copySelection`, Copy Text) or from the message field
+and the caption of files is pasted there with its formatting, links and custom
+emoji (`copied_text.go`). The clipboard takes the text alone: `copyRich` keeps the
+formatting of what was copied last in the process, for all windows and accounts,
+and `updatePaste` puts it back when the text pasted is the same. So it is not kept
+over a restart, nor exchanged with Telegram Desktop, which has a clipboard format
+of its own for it. A new place that copies a message's text calls `copyRich`; a
+new formatted field calls `updateCopy` before its editor's `Update`, as the editor
+copies plain text by itself.
+
 ## Emoji in the caption of files
 
 The box of files has the composer's picker for its caption

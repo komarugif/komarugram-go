@@ -518,7 +518,10 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		}
 	}
 	if !b.modal.closing {
-		if _, err := c.updatePaste(gtx, &b.caption, b.paste); err != nil {
+		if updateCopy(gtx, &b.caption, b.captionEntities) {
+			b.syncCaption()
+		}
+		if err := c.updatePaste(gtx, &b.caption, b.paste, &b.captionEntities, b.syncCaption); err != nil {
 			b.modal.Toast(composerErrorText(err, l))
 		}
 	}

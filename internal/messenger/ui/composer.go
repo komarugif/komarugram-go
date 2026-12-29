@@ -840,11 +840,10 @@ drained:
 		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
 		c.editKeys(gtx, chat, d, p)
-		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
-		if changed {
+		if updateCopy(gtx, &d.editor, d.entities) {
 			c.textChanged(d)
 		}
-		if err != nil {
+		if err := c.updatePaste(gtx, &d.editor, &c.paste, &d.entities, func() { c.textChanged(d) }); err != nil {
 			d.err = err
 		}
 		for {

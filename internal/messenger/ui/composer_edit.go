@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,7 +16,6 @@ import (
 
 	"gio-mw/token"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -381,7 +379,7 @@ func (m *fieldMenu) shown(d *messageDraft) (edits []fieldEdit, formats bool) {
 func (c *messageComposer) applyEdit(gtx layout.Context, d *messageDraft, a fieldEdit) {
 	switch a {
 	case fieldCut, fieldCopy:
-		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(d.editor.SelectedText()))})
+		copyRich(gtx, selectedRich(&d.editor, d.entities), nil)
 		if a == fieldCut && d.editor.Delete(1) != 0 {
 			c.textChanged(d)
 		}

@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -367,11 +366,11 @@ func (r *messageRow) selectedHTML(l localization.Catalog) []byte {
 }
 
 // copySelection puts the text selected in r on the clipboard, with its
-// HTML when r is an article, in the language its dates are written in.
+// formatting for our fields, and its HTML when r is an article, in the language its dates are written in.
 func copySelection(gtx layout.Context, r *messageRow) {
-	text := r.selectedText()
-	if text == "" {
+	t := r.selectedRich()
+	if t.Text == "" {
 		return
 	}
-	gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(text)), HTML: r.selectedHTML(localization.For(string(r.language)))})
+	copyRich(gtx, t, r.selectedHTML(localization.For(string(r.language))))
 }

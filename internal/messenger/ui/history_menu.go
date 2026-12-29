@@ -182,14 +182,26 @@ func (p *chatPage) menuMessage() (model.Message, bool) {
 
 // menuText is the text Copy Text copies: the message's, or an album's
 // caption.
-func menuText(m model.Message) string {
-	var texts []string
+func menuText(m model.Message) string { return menuRich(m).Text }
+
+// menuRich is menuText with the formatting a field keeps.
+func menuRich(m model.Message) model.RichText {
+	var out model.RichText
 	for _, part := range messageParts(m) {
-		if part.Text != "" {
-			texts = append(texts, part.Text)
+		if part.Text == "" {
+			continue
 		}
+		if out.Text != "" {
+			out.Text += "\n"
+		}
+		at := u16Len(out.Text)
+		for _, e := range model.EditableEntities(part) {
+			e.Offset += at
+			out.Entities = append(out.Entities, e)
+		}
+		out.Text += part.Text
 	}
-	return strings.Join(texts, "\n")
+	return out
 }
 
 // menuSelectedText is the text selected in m, when some is.
@@ -547,7 +559,7 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 			copySelection(gtx, r)
 		}
 	case actionCopyText:
-		copyText(menuText(m))
+		copyRich(gtx, menuRich(m), nil)
 	case actionCopyLink:
 		if link, public, ok := p.menuLink(m); ok {
 			copyText(link)
