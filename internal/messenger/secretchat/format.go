@@ -54,6 +54,8 @@ func (m *mutation) storeFormatting(id int64, text string, wire []e2e.MessageEnti
 			e.Kind, e.URL = model.EntityURL, v.URL
 		case *e2e.MessageEntityURL:
 			e.Kind = model.EntityURL
+		case *e2e.MessageEntityCustomEmoji:
+			e.Kind, e.DocumentID = model.EntityEmoji, v.DocumentID
 		default:
 			continue
 		}
@@ -88,7 +90,10 @@ func (m *mutation) formatMessage(msg *e2e.DecryptedMessage, entities []model.Ent
 		o, n := e.Offset, e.Length
 		switch e.Kind {
 		case model.EntityEmoji:
-			// The text has the ordinary emoji in its place.
+			// An older peer is left the ordinary emoji the text has there.
+			if m.PeerLayer >= formatLayer && e.DocumentID != 0 {
+				wire = append(wire, &e2e.MessageEntityCustomEmoji{Offset: o, Length: n, DocumentID: e.DocumentID})
+			}
 		case model.EntityBold:
 			wire = append(wire, &e2e.MessageEntityBold{Offset: o, Length: n})
 		case model.EntityItalic:

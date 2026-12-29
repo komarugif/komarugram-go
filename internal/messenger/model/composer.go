@@ -294,6 +294,8 @@ type SendFailure struct {
 	// AsFile tells of no failure: a video went as a file, nothing being able to
 	// tell its size and length.
 	AsFile bool
+	// Secret says it was a copy of a message for a secret chat.
+	Secret bool
 }
 
 // SendFailureSource tells of messages that failed, which the queue accepted long

@@ -57,6 +57,7 @@ type Store struct {
 	scheduled          scheduledState
 	localPremium       atomic.Pointer[model.LocalPremium]
 	emojiPaid          sync.Map
+	secretForwards     secretForwards
 	// sendFailure is the last message that failed, until it is told.
 	sendFailure     atomic.Pointer[model.SendFailure]
 	localMessagesMu sync.Mutex

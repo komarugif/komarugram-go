@@ -53,12 +53,6 @@ func copiedEntities(text string) []model.Entity {
 	return slices.Clone(copied.entities)
 }
 
-// withoutCustomEmoji leaves custom emoji the ordinary ones in their place: a
-// secret chat has no others.
-func withoutCustomEmoji(entities []model.Entity) []model.Entity {
-	return slices.DeleteFunc(entities, func(e model.Entity) bool { return e.Kind == model.EntityEmoji })
-}
-
 // pastedText is text of the clipboard with the line ends of a message, as a
 // system may write its own.
 func pastedText(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }

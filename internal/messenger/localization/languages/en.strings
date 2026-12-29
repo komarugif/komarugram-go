@@ -1477,6 +1477,11 @@
 "history.reply_missing" = "Message";
 "history.retry" = "Retry";
 "history.flood_wait" = "Too many requests. Try again in {time}.";
+"history.forward_confirm_secret" = "Send to the secret chat with {chat}?";
+"history.forward_secret_failed" = "Not everything was forwarded to the secret chat: a file did not load, or the chat is closed";
+"history.forward_secret_files" = "The messages will appear in the secret chat once their files are ready";
+"history.forward_secret_hint" = "Secret chats get copies, without the sender’s name.";
+"history.forward_secret_refused" = "Polls, checklists, articles and stories can’t be forwarded to secret chats";
 "history.load_failed" = "Messages did not load: {error}";
 "history.select_delete" = "Delete";
 "history.select_forward" = "Forward";

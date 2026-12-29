@@ -1584,6 +1584,11 @@
 "history.reply_missing" = "Сообщение";
 "history.retry" = "Повторить";
 "history.flood_wait" = "Слишком много запросов. Повторите через {time}.";
+"history.forward_confirm_secret" = "Отправить в секретный чат «{chat}»?";
+"history.forward_secret_failed" = "Не всё переслано в секретный чат: файл не загрузился или чат закрыт";
+"history.forward_secret_files" = "Сообщения появятся в секретном чате, когда файлы будут готовы";
+"history.forward_secret_hint" = "В секретный чат уйдут копии, без имени отправителя.";
+"history.forward_secret_refused" = "Опросы, списки, статьи и истории нельзя переслать в секретный чат";
 "history.load_failed" = "Сообщения не загрузились: {error}";
 "history.select_delete" = "Удалить";
 "history.select_forward" = "Переслать";

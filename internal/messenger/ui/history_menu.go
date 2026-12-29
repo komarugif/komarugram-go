@@ -273,6 +273,9 @@ func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
 	if p.canReply(m) {
 		out = append(out, actionSelect)
 	}
+	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
+		out = append(out, actionEmojiPacks)
+	}
 	return out
 }
 
@@ -535,8 +538,9 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
 		switch a {
-		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave:
-			// The same as in cloud chats, and all of it on this device.
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks:
+			// The same as in cloud chats, and on this device: of the sets of its
+			// emoji Telegram is asked by their names alone.
 		case actionReply:
 			if p.canReply(m) {
 				p.composer.replyTo(gtx, p.chat, m)

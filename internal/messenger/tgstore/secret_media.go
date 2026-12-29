@@ -26,9 +26,6 @@ import (
 // Picker catalogue requests never include a dialog, draft, or search term.
 // Searching a private picker is confined to the installed sets and saved GIFs.
 func (s *Store) SecretPicker(ctx context.Context, tab model.PickerTab) (model.PickerPage, error) {
-	if tab != model.PickerStickers && tab != model.PickerGIF {
-		return model.PickerPage{}, nil
-	}
 	return s.Picker(ctx, model.PickerRequest{Tab: tab})
 }
 
@@ -84,6 +81,30 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 	})
 }
 
+// secretItem is a sticker or a GIF of the public catalogue.
+func (s *Store) secretItem(ctx context.Context, item model.PickerItem) (u secretchat.Upload, err error) {
+	src := item.Media
+	if src.Key.ChatID != 0 || src.Media == nil || (src.Kind != model.MessageSticker && src.Kind != model.MessageGIF) {
+		return u, secretchat.ErrOperation
+	}
+	var sticker *secretchat.StickerDocument
+	var set *model.StickerSetRef
+	if src.Kind == model.MessageSticker {
+		sticker, set, err = s.secretSticker(ctx, item)
+		if err != nil {
+			return u, err
+		}
+	}
+	data, err := s.SecretMedia(ctx, src)
+	if err != nil {
+		return u, err
+	}
+	f := src.Media
+	meta := &model.MessageMedia{Width: f.Width, Height: f.Height, FileName: filepath.Base(f.FileName), MIMEType: f.MIMEType, Size: int64(len(data)), Duration: f.Duration, Emoji: item.Emoji}
+	meta.StickerSet = set
+	return secretchat.Upload{Attachment: secretchat.Attachment{Kind: src.Kind, Media: meta}, Data: data, Sticker: sticker}, nil
+}
+
 // SecretFiles prepares the entire selection before committing any packet.
 // None of the paths or cloud upload handles enter the private history.
 func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessage) ([]secretchat.Message, error) {
@@ -93,27 +114,11 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 	}
 	op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: m.Silent, ReplyTo: int(m.ReplyTo), Text: m.Text, Entities: m.Entities}
 	if item := m.Item; item != nil {
-		src := item.Media
-		if src.Key.ChatID != 0 || src.Media == nil || (src.Kind != model.MessageSticker && src.Kind != model.MessageGIF) {
-			return nil, secretchat.ErrOperation
-		}
-		var sticker *secretchat.StickerDocument
-		var set *model.StickerSetRef
-		if src.Kind == model.MessageSticker {
-			var err error
-			sticker, set, err = s.secretSticker(ctx, *item)
-			if err != nil {
-				return nil, err
-			}
-		}
-		data, err := s.SecretMedia(ctx, src)
+		u, err := s.secretItem(ctx, *item)
 		if err != nil {
 			return nil, err
 		}
-		f := src.Media
-		meta := &model.MessageMedia{Width: f.Width, Height: f.Height, FileName: filepath.Base(f.FileName), MIMEType: f.MIMEType, Size: int64(len(data)), Duration: f.Duration, Emoji: item.Emoji}
-		meta.StickerSet = set
-		op.Files = []secretchat.Upload{{Attachment: secretchat.Attachment{Kind: src.Kind, Media: meta}, Data: data, Sticker: sticker}}
+		op.Files = []secretchat.Upload{u}
 	} else {
 		files := m.Files
 		if files == nil {

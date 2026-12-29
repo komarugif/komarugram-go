@@ -372,6 +372,8 @@ func tellSendFailure(source any, toast func(string), l localization.Catalog) {
 		toast(l.T("inline.expired"))
 	case f.TooSoon:
 		toast(l.T("schedule.invalid"))
+	case f.Secret:
+		toast(l.T("history.forward_secret_failed"))
 	case f.AsFile:
 		toast(l.T("composer.sent_as_file"))
 	default:

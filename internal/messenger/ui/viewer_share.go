@@ -91,6 +91,8 @@ func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localiz
 	s := &v.share
 	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
 		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)
+		// The protocol of secret chats has no stories.
+		s.picker.noSecret = v.isStory(m)
 		s.item, s.picking = m, true
 		s.picker.invalidate, s.picker.source = v.invalidate, v.source
 		s.picker.origin = forwardSource(s.chats(), m.Key.ChatID)

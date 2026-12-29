@@ -296,7 +296,7 @@ guarantee memory erasure or screenshot prevention.
 * The header menu pins a conversation on this device. The Chats search
   tab matches the names of secret peers locally, including multiple
   conversations with one peer. These rows never enter recent cloud
-  searches, the forward picker or the cloud dialog list. The normal
+  searches or the cloud dialog list. The normal
   Telegram search tab still sends its search query to Telegram.
 * Draft text, formatting and the signed local reply slot live in
   `secret_local` in the protected database. The editor saves during
@@ -308,7 +308,18 @@ guarantee memory erasure or screenshot prevention.
   or saved GIF that needs a download may still require a connection.
   Reading and deleting work offline too, and are sent on reconnecting.
 * Text can be copied and attachments saved, except those with a short
-  timer. Nothing can be forwarded.
+  timer. Nothing can be forwarded out of a secret chat.
+* Messages of other chats are forwarded into one, as in Android's
+  `processForwardFromMyName`: as new messages, with nothing of who wrote
+  them or where. The forward picker lists the chats that can take them
+  (`model.SecretForwarder`, `tgstore/secret_forward.go`) with a lock after
+  the name, asks for no date, and refuses polls, checklists, articles and stories, which
+  the protocol lacks. A text keeps its formatting and its link's preview:
+  Telegram told the page already, so nothing is asked. A file is read from
+  the cache or from Telegram and encrypted as it comes, in the background
+  and in order; one that fails is told, and the rest goes. What is not
+  encrypted yet when the client is closed is not sent. Albums stay albums,
+  a sticker goes by reference.
 * The menu of Send, by a right click or a held finger, has **Send without
   sound** alone, for a text, files, a recording, a sticker, a GIF, a contact
   and a place: it is the menu of the other chats (`sendTarget.undated` in
@@ -317,10 +328,17 @@ guarantee memory erasure or screenshot prevention.
   keeps it for retries. A notification after an incoming commit contains
   only the application name and generic new-message text. It obeys
   private notification settings, focus and silent delivery.
-* Text copied in the client is pasted with its formatting here too. A custom
-  emoji becomes the ordinary one it stands for (`withoutCustomEmoji`). What
+* Text copied in the client is pasted with its formatting here too. What
   keeps the formatting of the text copied last has a digest of the text, not
   the text.
+* Custom emoji come and go as `messageEntityCustomEmoji`, and the picker has
+  their sets. The menu of a message names the sets of its emoji and opens
+  them, as in other chats. A peer of a layer before `formatLayer` gets the ordinary emoji
+  of the text. Its picture is asked of Telegram by its id, as in any chat and
+  as Android does: Telegram learns which emoji, not the message or the chat. A
+  paid one goes only from an account with Premium, whatever Local Premium
+  has on, or in a forward, as Android forwards them. Messages received before
+  this was kept have lost theirs.
 * The questions over the window (start, accept, close, clear, the timer) take
   the keyboard as a dialog does: Enter does what is asked, the arrows and Tab
   go over the buttons and the periods. In the question about a link's preview
@@ -336,8 +354,8 @@ guarantee memory erasure or screenshot prevention.
   Cloud auto-delete uses `messages.setHistoryTTL` and starts on sending.
   It is independent of the attachment and secret chat timers.
 
-Private message search stays local. Forwarding, bots and translation are
-unavailable. The link preview dialog shows the exact URL and explains
+Private message search stays local. Forwarding out of a secret chat, bots
+and translation are unavailable. The link preview dialog shows the exact URL and explains
 that Telegram may contact the site. Only an explicit request sends that URL
 to Telegram via `messages.getWebPagePreview`. It omits the surrounding
 text and chat identity. Cancelling after this request cannot recall the URL.

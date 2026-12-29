@@ -42,6 +42,7 @@ var _ model.ErasedMessages = (*secretConversation)(nil)
 var _ model.ComposerStore = (*secretConversation)(nil)
 var _ model.StickerSetStore = (*secretConversation)(nil)
 var _ model.StickerSetCache = (*secretConversation)(nil)
+var _ model.LocalEmojiFilter = (*secretConversation)(nil)
 
 // Expose the public catalogue to the regular pack dialog. It takes only
 // a set reference, independently of the peer and the private history.
@@ -62,6 +63,27 @@ func (s *secretConversation) SetStickerSetInstalled(ctx context.Context, ref mod
 		return store.SetStickerSetInstalled(ctx, ref, installed)
 	}
 	return secretchat.ErrUnsupported
+}
+
+// CustomEmoji asks for the document of a custom emoji as any chat does: by its
+// id, with nothing of the message or the chat it is in.
+func (s *secretConversation) CustomEmoji(ctx context.Context, id int64) (model.Message, error) {
+	if store, ok := s.store.(interface {
+		CustomEmoji(context.Context, int64) (model.Message, error)
+	}); ok {
+		return store.CustomEmoji(ctx, id)
+	}
+	return model.Message{}, secretchat.ErrUnsupported
+}
+
+func (s *secretConversation) HidesCustomEmoji(chat, document int64) bool {
+	filter, ok := s.store.(model.LocalEmojiFilter)
+	return ok && filter.HidesCustomEmoji(chat, document)
+}
+
+func (s *secretConversation) CannotSendPaid(chat int64, emoji bool) bool {
+	filter, ok := s.store.(model.LocalEmojiFilter)
+	return ok && filter.CannotSendPaid(chat, emoji)
 }
 
 type secretMediaStore interface {
@@ -106,7 +128,7 @@ func (s *secretConversation) Media(ctx context.Context, m model.Message) ([]byte
 }
 func (s *secretConversation) Picker(ctx context.Context, req model.PickerRequest) (model.PickerPage, error) {
 	files, ok := s.store.(secretMediaStore)
-	if !ok || req.Tab == model.PickerEmoji {
+	if !ok {
 		return model.PickerPage{}, nil
 	}
 	page, err := files.SecretPicker(ctx, req.Tab)
@@ -144,6 +166,11 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 	if enabled, _, _ := s.store.SecretStatus(); !enabled || !s.store.SecretHasInbox() {
 		return secretchat.ErrOperation
 	}
+	// A paid emoji of an account without Premium goes as the field shows it:
+	// Telegram, which sees nothing here, would not refuse it.
+	m.Entities = slices.DeleteFunc(slices.Clone(m.Entities), func(e model.Entity) bool {
+		return e.Kind == model.EntityEmoji && s.HidesCustomEmoji(id, e.DocumentID)
+	})
 	// What was sent goes though the user leaves the chat, or the window
 	// locks: the page's composer ends with the page.
 	ctx = context.WithoutCancel(ctx)
@@ -335,7 +362,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.sendMenu.open || c.sendConfirm.modal.Shown() || c.consent.modal.Shown() || p.page.linkModal.Shown() || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.emojiPacks.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.sendMenu.open || c.sendConfirm.modal.Shown() || c.consent.modal.Shown() || p.page.linkModal.Shown() || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {

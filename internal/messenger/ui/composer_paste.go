@@ -72,11 +72,7 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 			at := runeToU16(editor.Text(), min(a, b))
 			if editor.Insert(text) > 0 {
 				changed()
-				added := copiedEntities(text)
-				if model.IsSecretDialog(c.chat) {
-					added = withoutCustomEmoji(added)
-				}
-				*entities = addEntities(*entities, added, at)
+				*entities = addEntities(*entities, copiedEntities(text), at)
 			}
 		}
 	}

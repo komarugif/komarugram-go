@@ -30,10 +30,10 @@ func TestPrivateFormatting(t *testing.T) {
 			t.Fatal("format lost", kind)
 		}
 	}
-	// There are no custom emoji here: the ordinary one of the text goes.
-	a.op(t, id, Operation{Kind: SendText, Text: text, Entities: []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 7}, {Kind: model.EntityBold, Offset: 3, Length: 5}}})
+	emoji := []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 7}, {Kind: model.EntityBold, Offset: 3, Length: 5}}
+	sent := a.op(t, id, Operation{Kind: SendText, Text: text, Entities: emoji})
 	b.sync(t, Established)
-	if got := b.op(t, id, Operation{}); len(got[len(got)-1].Entities) != 1 {
+	if got := b.op(t, id, Operation{}); !reflect.DeepEqual(got[len(got)-1].Entities, emoji) || !reflect.DeepEqual(sent[len(sent)-1].Entities, emoji) {
 		t.Fatal("custom emoji", got[len(got)-1].Entities)
 	}
 	b.restart(t)
@@ -63,12 +63,19 @@ func TestPrivateFormatBoundaries(t *testing.T) {
 	if _, err := a.h.Messages(t.Context(), id, invalid); !errors.Is(err, ErrUnsupported) || len(a.wire) != 0 {
 		t.Fatal("sent unsupported spoiler", err)
 	}
+	// The ordinary emoji is left in the text, for the sender to see as well.
+	got, err := a.h.Messages(t.Context(), id, Operation{Kind: SendText, Text: "😺", Entities: []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 7}}})
+	if err != nil || len(got) != 1 || len(got[0].Entities) != 0 {
+		t.Fatal("custom emoji to an older peer", got, err)
+	}
+	b.sync(t, Established)
+	b.want(t, id, "😺")
 	a.send(t, id, "plain")
 	b.sync(t, Established)
-	b.want(t, id, "plain")
-	a.inject(t, id, 5, &e2e.DecryptedMessage{RandomID: 111, Message: "ok", Entities: []e2e.MessageEntityClass{&e2e.MessageEntityBold{Offset: -1, Length: 5}}})
+	b.want(t, id, "😺", "plain")
+	a.inject(t, id, 7, &e2e.DecryptedMessage{RandomID: 111, Message: "ok", Entities: []e2e.MessageEntityClass{&e2e.MessageEntityBold{Offset: -1, Length: 5}}})
 	b.sync(t, Established)
-	if len(b.want(t, id, "plain", "ok")[1].Entities) != 0 {
+	if len(b.want(t, id, "😺", "plain", "ok")[2].Entities) != 0 {
 		t.Fatal("accepted out-of-range formatting")
 	}
 }

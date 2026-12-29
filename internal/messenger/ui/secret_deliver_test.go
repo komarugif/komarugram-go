@@ -3,8 +3,11 @@
 package ui
 
 import (
+	"slices"
 	"testing"
+	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -95,36 +98,110 @@ func TestSecretSendMenu(t *testing.T) {
 	})
 }
 
-// A custom emoji copied elsewhere is an ordinary one in a secret chat, and the
-// rest of the formatting stays.
-func TestSecretPasteFormatting(t *testing.T) {
-	p := demoSecretPage("chat", secretchat.Established)
-	defer p.clear()
-	h := newComposerHarness(t)
-	h.click(150, 680)
-	c := h.p.composer
-	rich := model.RichText{Text: "🙂 да", Entities: []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 7}, {Kind: model.EntityBold, Offset: 3, Length: 2}}}
-	copyRich(layout.Context{Ops: new(op.Ops), Source: h.router.Source()}, rich, nil)
-	for _, chat := range []int64{h.chat, p.chat.ID} {
-		c.chat = chat
-		d := c.draft(chat)
-		h.chat = chat
+// Custom emoji are picked, pasted and sent in a secret chat as in others, but
+// for a paid one the account may not send, which goes as the ordinary one.
+func TestSecretCustomEmoji(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
 		h.frame()
-		h.router.Source().Execute(key.FocusCmd{Tag: &d.editor})
+		c := p.page.composer
+		emoji := func(id int64) model.Entity {
+			return model.Entity{Kind: model.EntityEmoji, Length: 2, DocumentID: id}
+		}
+		bold := model.Entity{Kind: model.EntityBold, Offset: 3, Length: 2}
+		rich := model.RichText{Text: "🙂 да", Entities: []model.Entity{emoji(1), bold}}
+		send := func(n int) []model.Entity {
+			t.Helper()
+			c.send.click.Click()
+			waitFor(t, "sending", h.frame, func() bool { return len(d.operations) == n && p.results == nil && !c.draft(p.chat.ID).sending })
+			return d.operations[n-1].Entities
+		}
+
+		copyRich(layout.Context{Ops: new(op.Ops), Source: h.router.Source()}, rich, nil)
+		draft := c.draft(p.chat.ID)
+		h.router.Source().Execute(key.FocusCmd{Tag: &draft.editor})
 		h.frame()
 		h.router.Queue(key.Event{Name: "V", Modifiers: key.ModShortcut, State: key.Press})
 		h.frame()
 		h.router.ClipboardRequested()
 		h.router.Queue(pasteData(clipboard.TypeText, rich.Text))
 		h.frame()
-		want := 2
-		if model.IsSecretDialog(chat) {
-			want = 1
+		if got := send(1); !slices.Equal(got, rich.Entities) {
+			t.Fatalf("pasted and sent %+v", got)
 		}
-		if d.editor.Text() != rich.Text || len(d.entities) != want || d.entities[len(d.entities)-1].Kind != model.EntityBold {
-			t.Fatalf("chat %d: %q %+v", chat, d.editor.Text(), d.entities)
+
+		d.paid = map[int64]bool{2: true}
+		draft = c.draft(p.chat.ID)
+		draft.editor.SetText(rich.Text)
+		c.textChanged(draft)
+		draft.entities = []model.Entity{emoji(2), bold}
+		h.frame()
+		if got := send(2); !slices.Equal(got, []model.Entity{bold}) {
+			t.Fatalf("a paid emoji went as %+v", got)
+		}
+
+		page, err := p.data.Picker(t.Context(), model.PickerRequest{Tab: model.PickerEmoji, Query: "грин"})
+		if err != nil || len(page.Items) != 1 || page.Items[0].DocumentID != 1 {
+			t.Fatal("searched emoji", page.Items, err)
+		}
+		c.tab, c.pickerOpen = model.PickerEmoji, true
+		c.choose(h.context(), page.Items[0])
+		if draft = c.draft(p.chat.ID); len(draft.entities) != 1 || draft.entities[0].DocumentID != 1 {
+			t.Fatalf("picked %+v", draft.entities)
+		}
+		c.pickerOpen = false
+
+		// The menu of a message names the sets of its emoji, and opens them.
+		d.history = slices.Clone(d.history)
+		d.history[0].Text, d.history[0].Entities = "🙂 one set", []model.Entity{emoji(1), emoji(2)}
+		d.history[1].Text, d.history[1].Entities = "🙂 two sets", []model.Entity{emoji(1), emoji(5)}
+		p.dirty = true
+		waitFor(t, "the messages", h.frame, func() bool {
+			return p.results == nil && len(p.page.messages) > 1 && len(p.page.messages[1].Entities) == 2
+		})
+		m := &p.page.messageMenu
+		packs := func(i int) {
+			t.Helper()
+			h.messageMenu(p.page, i)
+			waitFor(t, "the sets of the message", h.frame, func() bool { return slices.Contains(m.shown, actionEmojiPacks) })
+			h.idle(time.Second)
+			m.item(actionEmojiPacks).click.Click()
+			h.frame()
+		}
+		packs(0)
+		if s := &p.page.stickers; !s.modal.Shown() || s.ref.ShortName != "TestCats" || !p.busy(h.a) {
+			t.Fatal("the set did not open")
+		}
+		p.page.stickers.stop()
+		h.frame()
+		packs(1)
+		if e := &p.page.emojiPacks; !e.modal.Shown() || len(e.refs) != 2 || !p.busy(h.a) {
+			t.Fatal("the sets did not open")
+		}
+		h.idle(time.Second)
+		h.router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+		h.frame()
+		if p.screen != "chat" || !p.page.emojiPacks.modal.closing && p.page.emojiPacks.modal.Shown() {
+			t.Fatal("Escape did not close the sets alone")
+		}
+	})
+}
+
+// messageMenu opens the menu of message i of p.
+func (h *columnHarness) messageMenu(p *chatPage, i int) {
+	h.t.Helper()
+	for y := range h.size.Y {
+		if p.rowAt(float32(y)) == i {
+			p.openMenu(h.context(), f32.Pt(60, float32(y+20)), 0, 100)
+			h.frame()
+			return
 		}
 	}
+	h.t.Fatal("the message is not in view")
 }
 
 // What a secret chat asks over the window is answered with the keyboard.

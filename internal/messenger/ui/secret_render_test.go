@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 )
 
 type privateDemo struct {
+	paid       map[int64]bool // custom emoji the account may not send
 	photo      []byte
 	files      *model.OutgoingFiles
 	offline    bool
@@ -57,7 +59,10 @@ func (*privateDemo) SetStickerSetInstalled(context.Context, model.StickerSetRef,
 	return nil
 }
 
-func (d *privateDemo) SecretMedia(_ context.Context, m model.Message) ([]byte, error) {
+func (d *privateDemo) SecretMedia(ctx context.Context, m model.Message) ([]byte, error) {
+	if m.Key.ChatID == 0 && m.Media != nil && strings.HasPrefix(m.Media.ID, "test/emoji/") {
+		return previewSource{}.Media(ctx, m)
+	}
 	if m.Key.ChatID != model.SecretDialogID(d.state.ID) || m.Media == nil || len(d.photo) == 0 {
 		return nil, secretchat.ErrOperation
 	}
@@ -65,9 +70,28 @@ func (d *privateDemo) SecretMedia(_ context.Context, m model.Message) ([]byte, e
 	// that buffer before the viewer reads the same photo again.
 	return slices.Clone(d.photo), nil
 }
-func (d *privateDemo) SecretPicker(context.Context, model.PickerTab) (model.PickerPage, error) {
-	return model.PickerPage{}, nil
+func (d *privateDemo) SecretPicker(_ context.Context, tab model.PickerTab) (model.PickerPage, error) {
+	if tab != model.PickerEmoji {
+		return model.PickerPage{}, nil
+	}
+	var items []model.PickerItem
+	for id := range int64(6) {
+		m, _ := d.CustomEmoji(context.Background(), id)
+		items = append(items, model.PickerItem{ID: m.Media.ID, DocumentID: id, Custom: true, Emoji: "🙂", Media: m})
+	}
+	items[1].Keywords = "грин"
+	return model.PickerPage{Packs: []model.PickerPack{{ID: 5, Title: "Рожицы", Items: items, Complete: true}}}, nil
 }
+func (*privateDemo) CustomEmoji(ctx context.Context, id int64) (model.Message, error) {
+	m, err := previewSource{}.CustomEmoji(ctx, id)
+	m.Media.StickerSet = &model.StickerSetRef{Type: "short_name", ShortName: "TestCats"}
+	if id > 3 {
+		m.Media.StickerSet = &model.StickerSetRef{Type: "short_name", ShortName: "Other"}
+	}
+	return m, err
+}
+func (d *privateDemo) HidesCustomEmoji(_, id int64) bool { return d.paid[id] }
+func (*privateDemo) CannotSendPaid(int64, bool) bool     { return false }
 func (d *privateDemo) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessage) ([]secretchat.Message, error) {
 	if id != model.SecretDialogID(d.state.ID) || m.Path == "" && m.Files == nil {
 		return nil, secretchat.ErrOperation
@@ -667,6 +691,58 @@ func TestRenderSecretChats(t *testing.T) {
 		}
 		defer out.Close()
 		if err := png.Encode(out, img); err != nil {
+			t.Fatal(err)
+		}
+
+		h = newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		p.messages[0].Text, p.messages[0].Entities = "🙂 Свои эмодзи 🙂", []model.Entity{{Kind: model.EntityEmoji, Length: 2, DocumentID: 1}, {Kind: model.EntityEmoji, Offset: u16Len("🙂 Свои эмодзи "), Length: 2, DocumentID: 2}}
+		h.frame()
+		c := p.page.composer
+		d := c.draft(p.chat.ID)
+		d.editor.SetText("Отвечу тем же 🙂")
+		c.textChanged(d)
+		d.entities = []model.Entity{{Kind: model.EntityEmoji, Offset: u16Len("Отвечу тем же "), Length: 2, DocumentID: 1}}
+		c.tab, c.pickerOpen = model.PickerEmoji, true
+		c.request(l, false)
+		waitFor(t, "the emoji sets", h.frame, func() bool { return len(c.page.Packs) == 1 })
+		c.selectedPack = 5
+		for _, name := range []string{"emoji-picker", "emoji"} {
+			// The pictures come between frames.
+			for range 60 {
+				h.frame()
+				time.Sleep(10 * time.Millisecond)
+				h.idle(time.Second / 30)
+			}
+			if img, err = renderSnapshot(&h.ops, h.size); err != nil {
+				t.Fatal(err)
+			}
+			var picture bytes.Buffer
+			if err := png.Encode(&picture, img); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "private-"+name+".png"), picture.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c.pickerOpen = false
+		}
+		h.messageMenu(p.page, 0)
+		for range 60 {
+			h.frame()
+			time.Sleep(10 * time.Millisecond)
+			h.idle(time.Second / 30)
+		}
+		hoverLabel(t, &h.router, p.page.menuLabel(actionEmojiPacks, l))
+		h.idle(time.Second)
+		if img, err = renderSnapshot(&h.ops, h.size); err != nil {
+			t.Fatal(err)
+		}
+		var picture bytes.Buffer
+		if err := png.Encode(&picture, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "private-emoji-menu.png"), picture.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	})
