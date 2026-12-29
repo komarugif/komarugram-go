@@ -237,6 +237,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.waving = false
 	v.Flex.Draw(screen)
 	a.drawDust(screen)
+	a.moveOn(motionStep)
 	if a.waving {
 		time.AfterFunc(frameTime, a.Changed)
 	}

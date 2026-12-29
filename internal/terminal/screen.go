@@ -157,14 +157,20 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 		if s.graphics.own(x, y, picture); ok {
 			// Konsole paints anew the cells that changed, and does not count
 			// a picture that came or moved over them: the color of the text
-			// there is not, another in each row of each picture, tells it.
-			hue := 16 + (int(picture.id)*31+picture.cell.Y)%216
+			// there is not, another in each row of each picture and in each
+			// frame of one that moves, tells it.
+			turns := 0
+			if s.graphics.moving(picture.id) != nil {
+				turns = s.graphics.turns
+			}
+			hue := 16 + (int(picture.id)*31+picture.cell.Y+7*turns)%216
 			_, _, attrs := style.Decompose()
 			primary, combining, style = ' ', nil, tcell.StyleDefault.Foreground(tcell.PaletteColor(hue))
 			if attrs&tcell.AttrReverse != 0 {
 				// In a row in reverse the color would show: what is not seen of
 				// an empty cell tells it there.
-				style = tcell.StyleDefault.Reverse(true).Bold(picture.id&1 != 0).Italic(picture.id&2 != 0)
+				mark := int(picture.id) + turns
+				style = tcell.StyleDefault.Reverse(true).Bold(mark&1 != 0).Italic(mark&2 != 0)
 			}
 			if r, under, ok := s.graphics.beneath(picture); ok {
 				primary, combining, style = r[0], r[1:], under

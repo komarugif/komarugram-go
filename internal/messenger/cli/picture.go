@@ -38,6 +38,8 @@ type picture struct {
 	rows []line
 	err  error
 	used uint64
+	// moves is set for the still of a custom emoji that moves.
+	moves bool
 	// free has the terminal forget the picture, nil for one of block
 	// elements, and graphic is it.
 	free    func()
@@ -58,6 +60,11 @@ type canvas interface {
 	// for one it did not tell.
 	TextColors() (text, ground color.Color)
 	Upload(im image.Image, cells image.Point) (*terminal.Graphic, error)
+	// UploadFrames sends one that moves, by kitty's protocol alone, Step has
+	// all such show the frame of a step, and Moves tells whether there is any.
+	UploadFrames(im image.Image, frames int, cells image.Point) (*terminal.Graphic, error)
+	Step(step int64)
+	Moves() bool
 	Free(*terminal.Graphic)
 }
 

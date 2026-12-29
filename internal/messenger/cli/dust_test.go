@@ -62,7 +62,7 @@ func TestSpoilerDust(t *testing.T) {
 			t.Fatalf("%d cells of dust: %q", n, row)
 		}
 		seen[row] = true
-		*now = now.Add(dustStep)
+		*now = now.Add(motionStep)
 	}
 	if len(seen) < 45 {
 		t.Errorf("%d different of 50", len(seen))
@@ -76,15 +76,6 @@ func TestSpoilerDust(t *testing.T) {
 // turned off, spoilers are filled plainly.
 func TestSpoilerDustMovesByItself(t *testing.T) {
 	h, now := dusty(t)
-	due := func() bool {
-		select {
-		case <-h.a.dust.due:
-			h.a.moveDust()
-			return true
-		case <-time.After(5 * dustStep):
-			return false
-		}
-	}
 	x, y := h.find("вот ")
 	cell := func() (out string) {
 		for i := range 12 {
@@ -94,28 +85,28 @@ func TestSpoilerDustMovesByItself(t *testing.T) {
 		return out
 	}
 	was := cell()
-	*now = now.Add(10 * dustStep)
-	if !due() || cell() == was {
+	*now = now.Add(10 * motionStep)
+	if !h.due() || cell() == was {
 		t.Fatalf("it stands still: %q", was)
 	}
 	h.a.Focused(false)
 	h.settle()
-	due() // The one armed before.
+	h.due() // The one armed before.
 	was = cell()
-	*now = now.Add(10 * dustStep)
-	if due() || cell() != was {
+	*now = now.Add(10 * motionStep)
+	if h.due() || cell() != was {
 		t.Error("it moves out of sight")
 	}
 	h.a.Focused(true)
 	h.settle()
 	h.draw()
-	if !due() {
+	if !h.due() {
 		t.Error("it does not go on with the keyboard back")
 	}
 	h.a.Preferences.SetTerminal(preferences.Terminal{StillSpoilers: true})
 	h.want(h.draw(), "вот ████████████т тут")
-	due()
-	if due() {
+	h.due()
+	if h.due() {
 		t.Error("it moves turned off")
 	}
 }

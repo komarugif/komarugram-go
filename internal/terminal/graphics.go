@@ -37,8 +37,10 @@ import (
 // Graphic is a picture the terminal has.
 type Graphic struct {
 	id uint32
-	// cells is the room it takes, and pixels its size.
+	// cells is the room it takes, and pixels its size, of one frame when it
+	// has more, which lie side by side in what the terminal keeps.
 	cells, pixels image.Point
+	frames        int
 	// sixels is the picture for a terminal that keeps none, and under what
 	// shows in its place while it moves, nil for nothing.
 	sixels *sixels
@@ -68,11 +70,21 @@ type owner struct {
 	cell image.Point
 }
 
-// placement is a part of a picture, in its cells, at a cell of the screen.
+// placement is a part of a picture, in its cells, at a cell of the screen, and
+// which of its frames shows.
 type placement struct {
-	id   uint32
-	at   image.Point
-	part image.Rectangle
+	id    uint32
+	at    image.Point
+	part  image.Rectangle
+	frame int
+}
+
+// frameAt is the frame of g that shows at a step.
+func (g *Graphic) frameAt(step int64) int {
+	if g.frames <= 1 {
+		return 0
+	}
+	return int(step % int64(g.frames))
 }
 
 // graphics are the pictures of a screen. All but the uploads belong to the
@@ -120,6 +132,10 @@ type graphics struct {
 	since   map[placement]time.Time
 	waiting atomic.Bool
 	now     func() time.Time
+	// step is what the frames of the pictures that move are told by, and turns
+	// how many times it changed.
+	step  int64
+	turns int
 	// lost is set until what is shown was put on the screen again.
 	lost bool
 }
@@ -223,8 +239,8 @@ var errClosed = errors.New("terminal: the screen is closed")
 // it.
 const chunk = 4096
 
-// upload sends im, to be shown in cells.
-func (g *graphics) upload(im image.Image, cells image.Point) (*Graphic, error) {
+// upload sends im, so many frames side by side, to be shown in cells.
+func (g *graphics) upload(im image.Image, frames int, cells image.Point) (*Graphic, error) {
 	var data bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, im); err != nil {
 		return nil, err
@@ -234,7 +250,8 @@ func (g *graphics) upload(im image.Image, cells image.Point) (*Graphic, error) {
 	defer g.commands.Unlock()
 	g.mu.Lock()
 	g.last++
-	p := &Graphic{id: g.last, cells: cells, pixels: im.Bounds().Size()}
+	size := im.Bounds().Size()
+	p := &Graphic{id: g.last, cells: cells, pixels: image.Pt(size.X/frames, size.Y), frames: frames}
 	g.mu.Unlock()
 	head := fmt.Sprintf("a=t,t=d,f=100,i=%d,", p.id)
 	for text != "" {
@@ -370,6 +387,7 @@ func (g *graphics) flush(again bool) {
 		if of == nil || p.part.Max.X > of.cells.X || p.part.Max.Y > of.cells.Y {
 			continue
 		}
+		p.frame = of.frameAt(g.step)
 		wanted[p] = true
 		if g.shown[p] != 0 {
 			continue
@@ -379,7 +397,7 @@ func (g *graphics) flush(again bool) {
 		from := image.Pt(p.part.Min.X*of.pixels.X/of.cells.X, p.part.Min.Y*of.pixels.Y/of.cells.Y)
 		to := image.Pt(p.part.Max.X*of.pixels.X/of.cells.X, p.part.Max.Y*of.pixels.Y/of.cells.Y)
 		fmt.Fprintf(&b, "\x1b[%d;%dH\x1b_Ga=p,i=%d,p=%d,x=%d,y=%d,w=%d,h=%d,c=%d,r=%d,C=1,q=2\x1b\\",
-			p.at.Y+1, p.at.X+1, p.id, g.number, from.X, from.Y, max(to.X-from.X, 1), max(to.Y-from.Y, 1), p.part.Dx(), p.part.Dy())
+			p.at.Y+1, p.at.X+1, p.id, g.number, p.frame*of.pixels.X+from.X, from.Y, max(to.X-from.X, 1), max(to.Y-from.Y, 1), p.part.Dx(), p.part.Dy())
 	}
 	// Those gone go after the new ones came: one that moved does not blink.
 	for p, number := range g.shown {
@@ -490,14 +508,68 @@ func (s *Screen) Upload(im image.Image, cells image.Point) (*Graphic, error) {
 	if s.Sixel() {
 		return s.graphics.keep(im, cells), nil
 	}
+	return s.UploadFrames(im, 1, cells)
+}
+
+// UploadFrames is Upload for a picture that moves: im has so many frames of the
+// same size side by side, and Step goes from one to another. The terminal has
+// to keep pictures, by kitty's protocol: each is sent once.
+func (s *Screen) UploadFrames(im image.Image, frames int, cells image.Point) (*Graphic, error) {
 	if !s.Graphics() {
 		return nil, errors.New("terminal: it shows no pictures")
 	}
-	g, err := s.graphics.upload(im, cells)
+	g, err := s.graphics.upload(im, frames, cells)
 	if s.graphics.behind.Swap(false) {
 		s.graphics.told()
 	}
 	return g, err
+}
+
+// Moves reports whether there is a picture that moves on the screen.
+func (s *Screen) Moves() bool {
+	if !s.Graphics() {
+		return false
+	}
+	for _, o := range s.graphics.grid {
+		if s.graphics.moving(o.id) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Step has the pictures that move show the frame of a step, counted by the
+// caller, on the frame of the screen there is; Show shows it. It belongs to the
+// goroutine that draws.
+func (s *Screen) Step(step int64) {
+	g := s.graphics
+	if !s.Graphics() || step == g.step {
+		return
+	}
+	was := g.step
+	g.step = step
+	g.turns++
+	for i, o := range g.grid {
+		if of := g.moving(o.id); of != nil && of.frameAt(was) != of.frameAt(step) {
+			// Written again, its cells tell that they changed.
+			x, y := i%g.size.X, i/g.size.X
+			r, more, style, _ := s.GetContent(x, y)
+			s.SetContent(x, y, r, more, style)
+		}
+	}
+}
+
+// moving is the picture id if it moves, nil otherwise.
+func (g *graphics) moving(id uint32) *Graphic {
+	if id == 0 {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if of := g.sent[id]; of != nil && of.frames > 1 {
+		return of
+	}
+	return nil
 }
 
 // Free has the terminal forget g.

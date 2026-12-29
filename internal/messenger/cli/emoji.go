@@ -25,8 +25,8 @@ import (
 	"komarugram/pkg/vp9"
 )
 
-// Custom emoji are pictures, moving ones by their first frame, in the two cells
-// an emoji takes. Of characters nothing could be told at that size: a terminal
+// Custom emoji are pictures in the two cells an emoji takes, those that move by
+// one frame until all are there (motion.go). Of characters nothing could be told at that size: a terminal
 // that shows no pixels has the ordinary emoji Telegram sends for each, and so
 // has any until the picture is there.
 
@@ -61,10 +61,34 @@ func (a *App) drawsEmoji() bool {
 	return !p.still || ground != nil
 }
 
-// emoji is the picture of custom emoji id, on its way at first.
+// emoji is the picture of custom emoji id, on its way at first. One that moves
+// shows still until all its frames are there.
 func (a *App) emoji(id int64) *picture {
-	p := &a.pictures
-	key := pictureKey{media: fmt.Sprintf("emoji/%d", id), size: emojiCells, cell: p.cell}
+	if !a.movesEmoji() {
+		return a.emojiPicture(id, false)
+	}
+	if one := a.pictures.kept[a.emojiKey(id, true)]; one != nil && one.rows != nil {
+		return a.emojiPicture(id, true)
+	}
+	one := a.emojiPicture(id, false)
+	if one.moves {
+		a.emojiPicture(id, true)
+	}
+	return one
+}
+
+func (a *App) emojiKey(id int64, moving bool) pictureKey {
+	key := pictureKey{media: fmt.Sprintf("emoji/%d", id), size: emojiCells, cell: a.pictures.cell}
+	if moving {
+		key.media += "/moving"
+	}
+	return key
+}
+
+// emojiPicture is the picture of custom emoji id, all its frames with moving
+// set.
+func (a *App) emojiPicture(id int64, moving bool) *picture {
+	p, key := &a.pictures, a.emojiKey(id, moving)
 	one, fresh := p.keep(key)
 	if !fresh {
 		return one
@@ -72,6 +96,9 @@ func (a *App) emoji(id int64) *picture {
 	source, _ := storeAs[emojiSource](a)
 	store, ctx, canvas := a.session.Store, a.ctx, p.canvas
 	text, ground := canvas.TextColors()
+	if text == nil {
+		text = color.RGBA{0x90, 0x90, 0x90, 0xff}
+	}
 	if !p.still {
 		ground = nil
 	}
@@ -93,21 +120,33 @@ func (a *App) emoji(id int64) *picture {
 			return func() { failed(err) }
 		}
 		size := image.Pt(emojiCells.X*key.cell.X, emojiCells.Y*key.cell.Y)
-		im, err := a.stickers.still(ctx, m.Media, data, min(size.X, size.Y))
-		if err != nil {
-			return func() { failed(err) }
-		}
-		if m.Media.TextColor {
-			if text == nil {
-				text = color.RGBA{0x90, 0x90, 0x90, 0xff}
+		drawn := func(im *image.RGBA) image.Image {
+			if m.Media.TextColor {
+				tint(im, text)
 			}
-			tint(im, text)
+			return onGround(im, size, ground)
 		}
-		graphic, err := canvas.Upload(onGround(im, size, ground), key.size)
+		var graphic *terminal.Graphic
+		if moving {
+			var strip *image.RGBA
+			var frames int
+			if strip, frames, err = a.stickers.strip(ctx, m.Media, data, size, drawn); err == nil {
+				graphic, err = canvas.UploadFrames(strip, frames, key.size)
+			}
+		} else {
+			var im *image.RGBA
+			if im, err = a.stickers.still(ctx, m.Media, data, min(size.X, size.Y)); err == nil {
+				graphic, err = canvas.Upload(drawn(im), key.size)
+			}
+		}
 		if err != nil {
 			return func() { failed(err) }
 		}
-		return p.show(canvas, key, one, graphic)
+		show := p.show(canvas, key, one, graphic)
+		return func() {
+			one.moves = movingSticker(m.Media)
+			show()
+		}
 	})
 	return one
 }
@@ -233,28 +272,38 @@ func (a *App) emojiLine(row string, style tcell.Style) line {
 // some cost, and hold memory of their own.
 const stickerIdle = 30 * time.Second
 
-// stickers decode the first frames of stickers, one at a time.
+// stickers decode the frames of stickers, one sticker at a time.
 type stickers struct {
 	mu     sync.Mutex
 	lottie *lottie.Runtime
 	vp9    *vp9.Runtime
 	idle   *time.Timer
+	// strips has those of all frames wait for one another before mu: a still
+	// waits for one of them at most.
+	strips sync.Mutex
 }
 
-// still is the first frame of a sticker that shows something, in px pixels each
-// way at most.
-func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, px int) (*image.RGBA, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// movingSticker reports whether media has more than one frame.
+func movingSticker(media *model.MessageMedia) bool {
+	return media.MIMEType == "application/x-tgsticker" || media.MIMEType == "video/webm"
+}
+
+// clip is a sticker that moves, open.
+type clip struct {
+	// long is how long it takes, and frame its picture at a time, which holds
+	// until the next.
+	long  time.Duration
+	frame func(at time.Duration) (*image.RGBA, error)
+	close func()
+}
+
+// open has a sticker that moves ready to be drawn in box, with mu held.
+func (s *stickers) open(ctx context.Context, media *model.MessageMedia, data []byte, box image.Point) (*clip, error) {
 	if s.idle != nil {
 		s.idle.Stop()
 	}
 	s.idle = time.AfterFunc(stickerIdle, s.close)
-	box := image.Pt(px, px)
-	var frame func(part int) (*image.RGBA, error)
-	const parts = 4
-	switch media.MIMEType {
-	case "application/x-tgsticker":
+	if media.MIMEType == "application/x-tgsticker" {
 		if s.lottie == nil {
 			rt, err := lottie.NewRuntime(ctx)
 			if err != nil {
@@ -262,38 +311,55 @@ func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []
 			}
 			s.lottie = rt
 		}
-		a, err := s.lottie.Open(ctx, media.ID, data, px)
+		a, err := s.lottie.Open(ctx, media.ID, data, min(box.X, box.Y))
 		if err != nil {
 			return nil, err
 		}
-		defer a.Close(context.Background())
-		long := time.Duration(float64(a.FrameCount) / max(a.FPS, 1) * float64(time.Second))
-		frame = func(part int) (*image.RGBA, error) {
-			im, _, err := a.FrameAt(ctx, long*time.Duration(part)/parts)
-			return im, err
-		}
-	case "video/webm":
-		if s.vp9 == nil {
-			rt, err := vp9.NewRuntime(ctx)
-			if err != nil {
-				return nil, err
-			}
-			s.vp9 = rt
-		}
-		v, err := s.vp9.OpenSticker(ctx, media.ID, data)
+		return &clip{
+			long: time.Duration(float64(a.FrameCount) / max(a.FPS, 1) * float64(time.Second)),
+			frame: func(at time.Duration) (*image.RGBA, error) {
+				im, _, err := a.FrameAt(ctx, at)
+				return im, err
+			},
+			close: func() { a.Close(context.Background()) },
+		}, nil
+	}
+	if s.vp9 == nil {
+		rt, err := vp9.NewRuntime(ctx)
 		if err != nil {
 			return nil, err
 		}
-		defer v.Close(context.Background())
-		size := resample.Fit(v.Size.X, v.Size.Y, box, false)
-		frame = func(part int) (*image.RGBA, error) {
-			return v.FrameSized(ctx, media.Duration*time.Duration(part)/parts, size)
-		}
-	default:
+		s.vp9 = rt
+	}
+	v, err := s.vp9.OpenSticker(ctx, media.ID, data)
+	if err != nil {
+		return nil, err
+	}
+	size := resample.Fit(v.Size.X, v.Size.Y, box, false)
+	return &clip{
+		long:  time.Duration(v.FrameCount()) * v.File.FrameDuration,
+		frame: func(at time.Duration) (*image.RGBA, error) { return v.FrameSized(ctx, at, size) },
+		close: func() { v.Close(context.Background()) },
+	}, nil
+}
+
+// still is the first frame of a sticker that shows something, in px pixels each
+// way at most.
+func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, px int) (*image.RGBA, error) {
+	box := image.Pt(px, px)
+	if !movingSticker(media) {
 		return stills.Decode(ctx, data, func(w, h int) image.Point { return resample.Fit(w, h, box, false) })
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.open(ctx, media, data, box)
+	if err != nil {
+		return nil, err
+	}
+	defer c.close()
+	const parts = 4
 	for part := range parts {
-		im, err := frame(part)
+		im, err := c.frame(c.long * time.Duration(part) / parts)
 		if err != nil {
 			return nil, err
 		}

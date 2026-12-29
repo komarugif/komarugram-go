@@ -223,6 +223,10 @@ type pixelScreen struct {
 	cells []image.Point
 	last  image.Image
 	freed int
+	// frames are those of the pictures that move, and steps what they were
+	// told.
+	frames []int
+	steps  []int64
 }
 
 func (s *pixelScreen) Graphics() bool          { return true }
@@ -234,6 +238,16 @@ func (s *pixelScreen) Upload(im image.Image, cells image.Point) (*terminal.Graph
 	s.sizes, s.cells, s.last = append(s.sizes, im.Bounds().Size()), append(s.cells, cells), im
 	return new(terminal.Graphic), nil
 }
+
+func (s *pixelScreen) UploadFrames(im image.Image, frames int, cells image.Point) (*terminal.Graphic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.frames, s.last = append(s.frames, frames), im
+	return new(terminal.Graphic), nil
+}
+
+func (s *pixelScreen) Moves() bool     { return len(s.frames) > 0 }
+func (s *pixelScreen) Step(step int64) { s.steps = append(s.steps, step) }
 
 // On a terminal that shows them pictures are sent as they are, once, and let
 // go of with the account; the settings can have them drawn by characters.

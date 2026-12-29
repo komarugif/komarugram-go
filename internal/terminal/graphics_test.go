@@ -317,3 +317,69 @@ func TestPictureCellsWrittenAgain(t *testing.T) {
 		t.Errorf("of another color it is %q", r)
 	}
 }
+
+// A picture that moves is sent once, and each step puts another frame of it
+// where it is, and nothing else; its cells tell that they changed, in a row in
+// reverse too.
+func TestMovingPicture(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		s, out, _ := graphicsScreen(t)
+		answer(s)
+		still, err := s.Upload(image.NewRGBA(image.Rect(0, 0, 20, 15)), image.Pt(2, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.UploadFrames(image.NewRGBA(image.Rect(0, 0, 60, 15)), 3, image.Pt(2, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := func(pictures ...*Graphic) {
+			s.Clear()
+			for i, p := range pictures {
+				for x := range 2 {
+					text, style := p.Cell(x, 0)
+					s.SetContent(3*i+x, 1, []rune(text)[0], []rune(text)[1:], style.Reverse(reverse))
+				}
+			}
+			s.Show()
+		}
+		under := func(x int) tcell.Style { _, _, style, _ := s.Screen.GetContent(x, 1); return style }
+		frame(still)
+		if s.Moves() {
+			t.Error("a still moves")
+		}
+		frame(still, g)
+		if !s.Moves() {
+			t.Error("it does not move")
+		}
+		out.take()
+		number := 2
+		for step, x := range []int{1: 20, 2: 40, 3: 0, 4: 20} {
+			if step == 0 {
+				continue
+			}
+			was, wasStill := under(3), under(0)
+			s.Step(int64(step))
+			s.Show()
+			number++
+			want := []string{fmt.Sprintf("2;4 a=p,i=2,p=%d,x=%d,y=0,w=20,h=15,c=2,r=1,C=1,q=2", number, x), fmt.Sprintf("a=d,d=i,i=2,p=%d,q=2", number-1)}
+			if got := out.take(); fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("step %d:\n got %q\nwant %q", step, got, want)
+			}
+			if under(3) == was || under(0) != wasStill {
+				t.Errorf("step %d, reverse %v: the cells under it changed %v, under the still %v", step, reverse, under(3) != was, under(0) != wasStill)
+			}
+		}
+		// A frame drawn between two steps, and the same step again.
+		frame(still, g)
+		s.Step(4)
+		s.Show()
+		if got := out.take(); len(got) != 0 {
+			t.Errorf("with no step: %q", got)
+		}
+		frame(still)
+		if s.Moves() {
+			t.Error("it moves, not shown")
+		}
+	}
+}

@@ -189,8 +189,9 @@ type App struct {
 	// the client is not to be left in the middle of.
 	switching bool
 
-	wake chan struct{}
-	dust dust
+	wake   chan struct{}
+	dust   dust
+	motion motion
 	// waving is set by a frame with a wave in it, which has another follow.
 	waving bool
 }
@@ -222,7 +223,7 @@ func newApp(o Options, later func(func())) *App {
 		o.Viewable = func(model.Message) bool { return false }
 	}
 	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
-		focused: true, wake: make(chan struct{}, 1), dust: newDust(), app: tview.NewApplication(), pictures: newPictures()}
+		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
@@ -293,8 +294,8 @@ func (a *App) drawChanges(ctx context.Context) {
 		select {
 		case <-a.wake:
 		case <-old.C:
-		case <-a.dust.due:
-			a.app.QueueUpdate(a.moveDust)
+		case <-a.motion.due:
+			a.app.QueueUpdate(a.move)
 			continue
 		case <-ctx.Done():
 			a.app.Stop()

@@ -125,6 +125,9 @@ func (a *App) terminalPage() *page {
 		}
 		if pixels != "" {
 			// Else the terminal has no pixels to offer.
+			if a.graphics {
+				rows = append(rows, own("cli.emoji_moving", !t.StillEmoji, func(t *preferences.Terminal, on bool) { t.StillEmoji = !on }))
+			}
 			rows = append(rows, own("cli.avatars", t.Avatars, func(t *preferences.Terminal, on bool) { t.Avatars = on }), own(pixels, !t.PicturesInBlocks, func(t *preferences.Terminal, on bool) { t.PicturesInBlocks = !on }))
 		}
 		return append(rows, words(l.T("cli.terminal_about")))

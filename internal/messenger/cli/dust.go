@@ -5,7 +5,6 @@ package cli
 import (
 	"image"
 	"math"
-	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -15,12 +14,9 @@ import (
 //
 // The widgets fill spoilers with spoilerMark in the style cover, whatever the
 // terminal is. The dust takes the place of these cells once the frame is
-// drawn, and moves between frames by itself: a step draws no widget and asks
-// the store for nothing.
+// drawn, and moves between frames by itself (motion.go).
 
 const (
-	// dustStep is how often the dust moves.
-	dustStep = 100 * time.Millisecond
 	// dustPoints is how many points each cell has.
 	dustPoints = 6
 	// A point lives for so many steps, at least and at most, and drifts by at
@@ -39,16 +35,12 @@ var dustColors = []tcell.Color{tcell.ColorDefault, tcell.ColorDefault, tcell.New
 // brailleDots are the bits of the dots of a cell, by row and column.
 var brailleDots = [4][2]uint8{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
 
-// dust is what of the screen is under spoilers. All but due belongs to Run's
-// goroutine.
+// dust is what of the screen is under spoilers.
 type dust struct {
 	// braille is whether the terminal likely has the characters.
 	braille bool
 	screen  tcell.Screen
 	cells   map[image.Point]dustCell
-	// due is told as the dust is to move, and armed while that is awaited.
-	due   chan struct{}
-	armed bool
 }
 
 // dustCell is a cell under a spoiler.
@@ -60,7 +52,7 @@ type dustCell struct {
 }
 
 func newDust() dust {
-	return dust{cells: map[image.Point]dustCell{}, due: make(chan struct{}, 1)}
+	return dust{cells: map[image.Point]dustCell{}}
 }
 
 // dusty reports whether spoilers are animated.
@@ -92,14 +84,13 @@ func (a *App) drawDust(screen tcell.Screen) {
 	a.scatter()
 }
 
-// scatter draws the dust as it is now, and has it move on while the terminal
-// has the keyboard: out of sight it would only cost.
+// scatter draws the dust as it is now.
 func (a *App) scatter() {
 	d := &a.dust
 	if len(d.cells) == 0 {
 		return
 	}
-	step := a.Now().UnixMilli() / dustStep.Milliseconds()
+	step := a.Now().UnixMilli() / motionStep.Milliseconds()
 	for at, cell := range d.cells {
 		cell.dots = 0
 		d.cells[at] = cell
@@ -129,20 +120,6 @@ func (a *App) scatter() {
 		}
 		d.screen.SetContent(at.X, at.Y, brailleBlank+rune(cell.dots), nil, style)
 	}
-	if a.focused && !d.armed {
-		d.armed = true
-		time.AfterFunc(dustStep, func() { d.due <- struct{}{} })
-	}
-}
-
-// moveDust draws the next step of the dust on the frame there is.
-func (a *App) moveDust() {
-	a.dust.armed = false
-	if len(a.dust.cells) == 0 || !a.focused || a.quit {
-		return
-	}
-	a.scatter()
-	a.dust.screen.Show()
 }
 
 // dustPoint is the dot of the screen point i of a cell is on at a step: born
