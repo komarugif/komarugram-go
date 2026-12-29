@@ -264,6 +264,7 @@ func (g *giftSend) updateOrder(gtx layout.Context, l localization.Catalog) {
 func (g *giftSend) layoutOrder(gtx layout.Context, l localization.Catalog, animate bool) {
 	d := &g.order
 	g.updateOrder(gtx, l)
+	d.modal.confirmsPayment(&d.open.click, &d.pay.click)
 	shown := d.modal.Layout(gtx, d.paying, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(giftSendWidth)), min(gtx.Constraints.Max.Y, gtx.Dp(giftOrderHeight)))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}

@@ -669,7 +669,9 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 	rect, corner := m.menu.Place(gtx, m.at.Add(origin), size, image.Pt(gtx.Dp(menuWidth), h))
 	m.rect = rect
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, m.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.holder = &m.dismiss
+	m.menu.keys.Nested = m.nestedItem
+	m.menu.LayoutItems(gtx, m.open, m.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

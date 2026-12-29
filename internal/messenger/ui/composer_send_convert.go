@@ -234,6 +234,7 @@ func (c *messageComposer) layoutConvert(gtx layout.Context, l localization.Catal
 		// frame without it.
 		d.radios.Update(gtx)
 	}
+	d.modal.confirms(&d.confirm.click)
 	shown := d.modal.Layout(gtx, d.job != nil, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

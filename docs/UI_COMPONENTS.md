@@ -225,7 +225,7 @@ in it, and the widths on both sides of the limit.
 | `folderChip` (`folderbar.go`) | A capsule that is selected or not, with an optional counter: folders in the compact layout, sections of the search, a profile's collectible usernames. Put several in a horizontal `scroll.List`. |
 | `richLabel` (`rich_label.go`) | A label of `model.TextRun`s: bold and italic parts, custom emoji drawn as their pictures in a square of their own. A custom emoji Telegram marks of the text's color (`MessageMedia.TextColor`, `chatmedia.Manager.TextColored`) is its shape in the text's color, as Telegram Desktop draws it, here and wherever custom emoji are drawn: `emojiFrame`, `imageOps.Colored`. `maxLines: 1` cuts one line with an ellipsis. `markedRuns` makes the runs of a catalog's text whose bold parts are between `**`, as Telegram Desktop's `lng_…` texts mark them. |
 | `motionTrack`, `drawStreak` (`motion_blur.go`) | Motion blur, as a camera's 180° shutter: `motionTrack.Streak` is how far a picture moved while the shutter was open (none on its first frame or after it stood still), and `drawStreak` draws the picture as the average of where it was, in premultiplied colors, which blending lays over the background exactly (drawing copies half transparent would not). It asks for the next frame, in which a picture that stopped is sharp. Only with `animate`; the picture must be an image: `App.avatarSprite` makes one of an avatar, a photo cut to its shape or the initials drawn once by the GPU off the frame. The cover's gifts streak in flight, its avatar as it moves into the header. |
-| `modal` (`modal.go`) | Its optional `canClose` callback may defer dismissal, including clicks on the scrim, while the owner asks about unsaved changes. A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
+| `modal` (`modal.go`) | Enter clicks the button its owner names with `confirms`, and Tab stays in it ("Navigation with the keyboard"). Its optional `canClose` callback may defer dismissal, including clicks on the scrim, while the owner asks about unsaved changes. A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
 | `chatRemoval` (`chat_removal.go`) | The one dialog that clears a chat's history, deletes the chat or leaves it, of the window (`App.removal`): the menus of the list and of the header open it with `open(chat, clear)`. It asks the store what that comes to (`model.ChatRemover.PlanRemoval`), then shows its boxes (for the others too, block the bot) and who a group is left to. `App.updateChatDialogs` takes its input before what it lies over. `FOLDER_MENU_PNG_DIR` with `TestChatRemoval` renders it. |
 | `userBlocking` (`block_user.go`), `blockedSettings` (`settings_blocked.go`) | Blocks and unblocks a user, a person after a question (`App.askBlock`), from the list, the info and the button in the place of the field of a user blocked; the settings' list of the blocked, with its choice of another (a `chatPickerList`). `TestBlockUser` and `TestBlockFromInfo` render them, as above. |
 | `shownMark`, `drawMarkBadge`, `markButtons` (`unread_marks.go`) | The unread mentions and reactions: the badge of a row (one, a mention before a reaction), and the buttons over the history that go from one to the next, with a menu that reads all. `seenMarks` tells the store which were on screen. The frame's calm hides them (`calmMentions`, `calmReactions`). `TestUnreadMarks` renders them, as above. |
@@ -1783,7 +1783,7 @@ new piece sits next to its neighbours.
   reply, with a floating and a classic composer. They are skipped unless their
   variable (`STATS_PNG_DIR` for channel statistics, `BOOST_PNG_DIR` for boosts,
   `COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
-  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
+  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `KEYBOARD_PNG_DIR`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`
   with `COMPOSER_PNG` shows the picker's recommendations; `COMPOSER_VIEW=voice`,
@@ -2016,6 +2016,66 @@ The viewer opened from the scheduled messages goes through theirs alone
 (`galleryQueue`), and its editor replaces the file: it offers no reply and no
 forwarding. Render the box with `COMPOSER_VIEW=attach-menu`, `attach-replace`,
 `attach-progress`, `attach-add` or `attach-add-progress`.
+
+## Navigation with the keyboard
+
+Tab and Shift+Tab leave the message field for the buttons and rows of the
+window, the arrows go over them, Enter and Space click, and Escape, or a
+press of the pointer anywhere, gives the keyboard back to the field. The
+mechanism is `gio-mw/wdk/keynav`, which `appwindow` puts around the `Update`
+and the `Layout` of every window's content (`keynav.Layout`), as fields take
+their keys in either; Gio itself moves the focus with Tab alone on a
+desktop.
+
+- **What is drawn over a `surface` needs nothing**: it takes part, and shows
+  the keyboard on it with a state layer and a ring along its edge, inside it
+  (`wdk.FocusRing`, in the color of its content), so that no size changes and
+  no list cuts the ring. The gio-mw buttons, switches, check boxes and radio
+  buttons do too. A `widget.Clickable` of its own is laid out with
+  `clickTarget` instead of its `Layout`; its ring is in two colors, as it may
+  lie over a photo. What only closes something by a click beside it is a
+  `wdk.ClickArea`, which Tab never comes to: a scrim, a menu's surroundings.
+- **A list** is a `scroll.List`, or a `layout.List` laid out with
+  `keynav.PlainList`: the arrows scroll it for the next row, past headings too,
+  with Page Up, Page Down, Home and End. `OneStop` makes a list too long to go
+  through with Tab one stop of it (the chats, the topics, a chat's messages):
+  Tab comes to the row whose content is open (`surfaceStyle.current`), and
+  leaves the list.
+- **A search field over a list** keeps the keyboard, to go on typing, while Up
+  and Down move a cursor over the rows, drawn as the focus is: a
+  `keynav.Keys`, whose `Field` lays out the rows. Enter clicks the row under
+  the cursor; `Entered` tells of an Enter with none, for the first row
+  (`EnterFirst`) or the dialog's button (`modal.enter`). `chatPickerList` has it
+  for every picker of chats.
+- **A menu** is laid out with `contextMenu.LayoutItems`, not `Layout`, which is
+  for panels: while it is open it has the keyboard, the arrows and Tab go round
+  its items, and right and left open and close a `submenu`. A menu whose owner
+  gives the focus to a tag of its own names it as `holder`. One opened by a
+  finger leaves the keyboard where it is (`quiet`).
+- **A dialog** names the button of its main action in every frame, before
+  `Layout`, with `modal.confirms`: Enter clicks it, let go after one press,
+  while the keyboard is with the dialog or in a field of one line that passes
+  Enter on (`modal.enter`), and not with another button. An Enter held down
+  since it opened the dialog does not count, and a button not laid out or
+  disabled is not clicked. `confirmsPayment` is for what sends money, after a
+  step an Enter may have ended. A dialog that comes unasked, over what the
+  user may be typing (the offers, the ended session), names none. With two
+  ways to do it, the one that does less harm: a message is deleted for
+  oneself. Tab and the arrows do not leave a dialog.
+
+In the media viewer Enter sends the result of an inline bot shown
+(`viewerEnter`), unless Tab came to a button.
+
+Without a `keynav.Nav` in the frame's context, as in most harnesses of the
+tests, all of this is off, and only the focus itself is drawn: a test of the
+keyboard wraps its frame in `keynav.Layout`, `Update` with it, and does for Tab what the window
+does (`keyWindow` in `keyboard_nav_test.go`). `KEYBOARD_PNG_DIR` renders where
+the keyboard is, in both themes. The cursor of a `Keys` is not told to screen
+readers, which are told of the field.
+
+Not reached by the keyboard: the links in a message's text, its quick
+reaction, the sliders, and what only a right click opens, as the menus of a
+chat and of a message (opened by the mouse, they take the keys).
 
 ## Composer permissions
 

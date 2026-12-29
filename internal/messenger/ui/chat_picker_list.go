@@ -8,6 +8,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 	"gioui.org/f32"
 	"gioui.org/io/semantic"
@@ -42,11 +43,25 @@ type chatPickerList struct {
 	list      scroll.List
 	rows      map[int64]*chatPickerRow
 	selection map[int64]bool // Non-nil for a multiple selection.
+	// keys move the cursor over the rows while the search has the keyboard.
+	// clears empties the search once the chat Enter picked is taken, to go
+	// on to another; entered is Enter with nothing to pick.
+	keys            keynav.Keys
+	clears, entered bool
+}
+
+// confirmed reports whether Enter in the search is for the dialog's main
+// button: nothing is searched, and no row chosen.
+func (f *chatPickerList) confirmed() bool {
+	entered := f.entered
+	f.entered = false
+	return entered
 }
 
 func (f *chatPickerList) reset() {
 	f.search.SingleLine = true
 	f.search.SetText("")
+	f.keys, f.clears, f.entered = keynav.Keys{}, false, false
 	f.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 	f.rows = make(map[int64]*chatPickerRow)
 	f.selection = nil
@@ -105,6 +120,11 @@ func (f *chatPickerList) layoutFilters(gtx layout.Context) layout.Dimensions {
 func (f *chatPickerList) clicked(gtx layout.Context, targets []model.Chat) (model.Chat, bool) {
 	for _, c := range targets {
 		if r := f.rows[c.ID]; r != nil && r.Clicked(gtx) {
+			if f.clears && f.selection != nil {
+				f.search.SetText("")
+				f.list.Position = layout.Position{}
+			}
+			f.clears = false
 			return c, true
 		}
 	}
@@ -128,7 +148,7 @@ func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, 
 			})
 		})
 	}
-	return f.list.Layout(gtx, len(targets), func(gtx layout.Context, i int) layout.Dimensions {
+	row := func(gtx layout.Context, i int) layout.Dimensions {
 		c := targets[i]
 		var detail string
 		if f.usernames != nil && strings.TrimSpace(f.search.Text()) != "" {
@@ -137,20 +157,36 @@ func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, 
 			}
 		}
 		return f.row(gtx, c, l.ChatTitle(c), detail, avatar, f.selection[c.ID], false)
+	}
+	return f.keys.Field(gtx, &f.search, func(gtx layout.Context) layout.Dimensions {
+		return f.list.Layout(gtx, len(targets), row)
 	})
 }
 
 func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights model.RightsSource, l localization.Catalog) []model.Chat {
+	submitted := false
 	for {
 		ev, ok := f.search.Update(gtx)
 		if !ok {
 			break
+		}
+		if _, ok := ev.(widget.SubmitEvent); ok {
+			submitted = true
 		}
 		if _, changed := ev.(widget.ChangeEvent); changed {
 			f.list.Position = layout.Position{}
 		}
 	}
 	query := strings.ToLower(strings.TrimSpace(f.search.Text()))
+	if f.keys.Entered(submitted) {
+		// Enter with no row chosen takes the first found.
+		if query != "" {
+			f.keys.EnterFirst()
+			f.clears = true
+		} else {
+			f.entered = true
+		}
+	}
 	handle := strings.TrimPrefix(query, "@")
 	match := f.filterChats(gtx)
 	var saved, out []model.Chat

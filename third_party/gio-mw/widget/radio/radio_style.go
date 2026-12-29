@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/wdk/block"
+	"gio-mw/wdk/keynav"
 	"image"
 	"image/color"
 
@@ -110,10 +111,12 @@ func (w *widgetStyle[T]) layoutClickable(gtx layout.Context, value T, content la
 	if state == hovered || state == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return w.Radios.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := w.Radios.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		desc.Add(gtx.Ops)
 		return content(gtx)
 	})
+	keynav.Add(gtx, w.Radios.clickable[value], dims.Size, w.Radios.value == value)
+	return dims
 }
 
 // layoutButton draws the radio button icon. Input is handled by layoutClickable.
@@ -146,7 +149,7 @@ func (w *widgetStyle[T]) layoutButtonContents(gtx layout.Context, value T, state
 
 	w.drawButtonStateLayer(gtx, value, anim, state, selected)
 
-	if state == focused {
+	if state != disabled && keynav.On(gtx, w.Radios.clickable[value]) {
 		transformStack := op.Offset(image.Pt(focusOffset, focusOffset)).Push(gtx.Ops)
 		outlinePathSpec := clip.Ellipse{
 			Max: image.Point{X: focusStrokeSize, Y: focusStrokeSize},
@@ -288,7 +291,7 @@ func (w *widgetStyle[T]) getButtonState(gtx layout.Context, value T) widgetState
 		return pressed
 	} else if w.Radios.clickable[value].Hovered() {
 		return hovered
-	} else if gtx.Focused(w.Radios.clickable[value]) {
+	} else if keynav.On(gtx, w.Radios.clickable[value]) {
 		return focused
 	}
 	return enabled

@@ -921,7 +921,8 @@ func (p *chatPage) menuLayout(gtx layout.Context, l localization.Catalog) {
 		// A closing menu lets clicks through to the messages under it.
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	}
-	m.menu.Layout(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = p.messageMenu.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, m.rect, m.corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

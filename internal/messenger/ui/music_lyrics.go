@@ -437,7 +437,7 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 				return label(gtx, txt, style, sc.Surface.OnColor, 0)
 			}
 			row := l.row(i)
-			return row.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return clickTarget(gtx, &row.click, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 				amount := row.highlight.Animate(gtx, boolAmount(i == active))
 				scale := 0.95 + 0.05*amount
 				defer op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, float32(gtx.Dp(12))), f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
@@ -483,7 +483,7 @@ func (p *musicWindow) lyricChoices(gtx layout.Context) layout.Dimensions {
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return l.list.Layout(gtx, len(l.result.Choices), func(gtx layout.Context, i int) layout.Dimensions {
 				r := l.result.Choices[i]
-				return l.row(i).click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &l.row(i).click, gtx.Dp(8), func(gtx layout.Context) layout.Dimensions {
 					return layout.UniformInset(5).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {

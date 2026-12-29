@@ -160,7 +160,7 @@ func (a *App) badgeClick(key badgeKey, mark layout.Widget, click func()) layout.
 		if c.Clicked(gtx) {
 			click()
 		}
-		return c.Layout(gtx, mark)
+		return clickTarget(gtx, c, gtx.Dp(4), mark)
 	}
 }
 

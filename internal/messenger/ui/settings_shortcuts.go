@@ -159,7 +159,9 @@ func (s *shortcutSettings) Update(gtx layout.Context, l localization.Catalog) {
 	s.strings = l
 	s.UpdateCapture(gtx)
 	if s.Capturing() {
-		s.manual.Submitted(gtx)
+		if s.manual.Submitted(gtx) {
+			s.dialog.enter()
+		}
 		if text := s.manual.Text(); text != s.manualText {
 			s.manualText = text
 			chord, err := shortcuts.Parse(text)
@@ -358,6 +360,7 @@ func (s *shortcutSettings) Overlay(gtx layout.Context, l localization.Catalog) {
 	if !s.dialog.Shown() {
 		return
 	}
+	s.dialog.confirms(&s.save.click)
 	s.dialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		return s.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(520))

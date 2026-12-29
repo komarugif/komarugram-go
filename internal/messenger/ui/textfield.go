@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/io/event"
@@ -74,16 +75,7 @@ func (f *textField) Focus(gtx layout.Context) { gtx.Execute(key.FocusCmd{Tag: &f
 
 // Submitted reports whether Enter was pressed in the field.
 func (f *textField) Submitted(gtx layout.Context) bool {
-	submitted := false
-	for {
-		ev, ok := f.editor.Update(gtx)
-		if !ok {
-			return submitted
-		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
-			submitted = true
-		}
-	}
+	return fieldSubmitted(gtx, &f.editor)
 }
 
 // fieldFollower keeps a field of a list of one element, as a dialog's
@@ -185,6 +177,7 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 				}()
 			}
 			radius := gtx.Dp(fieldRadius)
+			keynav.AddField(gtx, &f.editor, size)
 			box := image.Rectangle{Max: size}
 			fillRounded(gtx, sc.Surface.Color, size, radius)
 			paint.FillShape(gtx.Ops, outline.AsNRGBA(), clip.Stroke{

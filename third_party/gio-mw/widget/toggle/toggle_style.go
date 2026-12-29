@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/wdk/block"
+	"gio-mw/wdk/keynav"
 	"image"
 	"slices"
 
@@ -90,6 +91,7 @@ func (s widgetStyle[T]) layoutOption(gtx layout.Context, value T) layout.Dimensi
 			}
 			return area(gtx)
 		})
+		keynav.Add(gtx, s.Toggle.clickable[value], dims.Size, false)
 	} else {
 		desc.Layout(gtx, false, area)
 	}
@@ -99,7 +101,7 @@ func (s widgetStyle[T]) layoutOption(gtx layout.Context, value T) layout.Dimensi
 
 func (s widgetStyle[T]) layoutTarget(gtx layout.Context, value T) layout.Dimensions {
 	state := s.getButtonState(gtx, value)
-	if state == focused {
+	if state != disabled && keynav.On(gtx, s.Toggle.clickable[value]) {
 		s.drawFocusIndicator(gtx)
 	}
 	padding := s.tTheme.FocusIndicatorOffset + s.tTheme.FocusIndicatorThickness
@@ -410,7 +412,7 @@ func (s widgetStyle[T]) getButtonState(gtx layout.Context, value T) widgetState 
 		return pressed
 	} else if s.Toggle.clickable[value].Hovered() {
 		return hovered
-	} else if gtx.Focused(s.Toggle.clickable[value]) {
+	} else if keynav.On(gtx, s.Toggle.clickable[value]) {
 		return focused
 	}
 	return enabled

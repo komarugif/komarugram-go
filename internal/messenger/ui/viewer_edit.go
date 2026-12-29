@@ -614,6 +614,9 @@ func (v *mediaViewer) updateEdit(gtx layout.Context, l localization.Catalog, ani
 // takeKeys takes the keys: Escape goes back a step at a time, and takes the
 // editor's own only here, never the viewer's.
 func (e *viewerEdit) takeKeys(gtx layout.Context, v *mediaViewer, l localization.Catalog) {
+	if gtx.Focused(nil) && !e.text.editing {
+		gtx.Execute(key.FocusCmd{Tag: &e.keys})
+	}
 	for {
 		ev, ok := gtx.Event(
 			key.FocusFilter{Target: &e.keys},

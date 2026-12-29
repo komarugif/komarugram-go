@@ -153,6 +153,10 @@ func (d *privacyDialog) layoutPicker(gtx layout.Context, v *privacySettings, l l
 			p.modal.Close()
 		}
 	}
+	if p.confirmed() {
+		p.modal.enter()
+	}
+	p.modal.confirms(&p.apply.click)
 	return p.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(430)), max(0, min(gtx.Constraints.Max.Y-gtx.Dp(32), gtx.Dp(560)))))
 		return p.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

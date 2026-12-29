@@ -1824,7 +1824,7 @@ func (p *chatPage) forwardLine(gtx layout.Context, r *messageRow, m model.Messag
 	if !p.forwardOpens(m) || p.selectionCount() > 0 {
 		return line(gtx)
 	}
-	return r.forward.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, &r.forward, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return line(gtx)
 	})
@@ -1842,7 +1842,7 @@ func (p *chatPage) viaLine(r *messageRow, bot string, l localization.Catalog) la
 		r.via = new(widget.Clickable)
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		return r.via.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return clickTarget(gtx, r.via, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 			semantic.Button.Add(gtx.Ops)
 			semantic.LabelOp(text).Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)

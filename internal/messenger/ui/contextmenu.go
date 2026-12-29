@@ -9,7 +9,9 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
+	"gioui.org/io/event"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -49,6 +51,25 @@ type contextMenu struct {
 	placed     bool
 	anchor     image.Point
 	corner     menuCorner
+
+	// keys move over the items of a menu laid out with LayoutItems. holder
+	// is what the menu's owner gave the keyboard while it is open, nil for
+	// the menu to take it itself; quiet leaves it where it is, for a menu a
+	// finger opened: the keyboard of the screen would go.
+	keys   keynav.Keys
+	holder event.Tag
+	quiet  bool
+}
+
+// LayoutItems is Layout of a menu of items to choose from: while it is open
+// the arrows and Tab go over them, and Enter and Space click one.
+func (m *contextMenu) LayoutItems(gtx layout.Context, open bool, rect image.Rectangle, from menuCorner, radius int, content layout.Widget) bool {
+	return m.Layout(gtx, open, rect, from, radius, func(gtx layout.Context) layout.Dimensions {
+		if !open || m.holder == nil && (m.quiet || quietFocus) {
+			return content(gtx)
+		}
+		return m.keys.Menu(gtx, m.holder, content)
+	})
 }
 
 // Layout draws content in rect while the menu is open or animating out,

@@ -100,6 +100,7 @@ func (d *translateDialog) layout(gtx layout.Context, p *chatPage, l localization
 	if !d.modal.closing && d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
+	d.modal.confirms(&d.close.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(460))
 		height := min(gtx.Constraints.Max.Y, gtx.Dp(520))

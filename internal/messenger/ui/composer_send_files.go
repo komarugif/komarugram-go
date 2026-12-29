@@ -644,6 +644,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 			}
 		}
 	}
+	b.modal.confirms(&b.send.click)
 	b.modal.shift = b.boxAside(gtx, top.Constraints.Max)
 	// The picker takes the Escape and the click beside the box.
 	shown := b.modal.Layout(gtx, b.emoji.shown, func(gtx layout.Context) layout.Dimensions {
@@ -1222,7 +1223,7 @@ func (c *messageComposer) layoutFileRow(gtx layout.Context, p *chatPage, f *boxF
 				if !boxViewable(f) {
 					return widget.Image{Src: p.images.Op(f.thumb), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 				}
-				return f.open.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &f.open, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 					pointer.CursorPointer.Add(gtx.Ops)
 					return widget.Image{Src: p.images.Op(f.thumb), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 				})

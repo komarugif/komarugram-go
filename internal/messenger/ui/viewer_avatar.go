@@ -146,6 +146,7 @@ func (v *mediaViewer) layoutAvatar(gtx layout.Context, l localization.Catalog) {
 	if !a.modal.Shown() {
 		return
 	}
+	a.modal.confirms(&a.confirm.click)
 	a.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

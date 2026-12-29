@@ -1433,7 +1433,7 @@ func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog
 				c = new(widget.Clickable)
 				p.plainNames[name] = c
 			}
-			dims = c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			dims = clickTarget(gtx, c, gtx.Dp(8), func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
 				// As tall as the chips, the text in the middle of their line.
 				height := gtx.Dp(folderChipHeight)

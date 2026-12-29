@@ -819,7 +819,7 @@ func (p *chatPage) layoutTranslationOverlays(gtx layout.Context, top int, l loca
 	rect := t.menuRect.Add(image.Pt(0, top))
 	width := gtx.Dp(280)
 	rect = image.Rect(rect.Max.X-width, rect.Max.Y, rect.Max.X, rect.Max.Y+gtx.Dp(menuPadding)*2+len(items)*gtx.Dp(menuItemHeight))
-	t.menu.Layout(gtx, t.menuOpen, rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
+	t.menu.LayoutItems(gtx, t.menuOpen, rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()

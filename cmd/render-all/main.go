@@ -123,6 +123,7 @@ func screens() []render {
 		render{"wallet-private", "TestRenderWallet", []string{"WALLET_SECTION=private", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-navigation", "TestRenderWallet", []string{"WALLET_SECTION=navigation", "WALLET_PNG={out}/wallet.png"}},
 		render{"sticker-set", "TestRenderStickerSet", []string{"STICKER_SET_PNG_DIR={out}"}},
+		render{"keyboard", "TestRenderKeyboard", []string{"KEYBOARD_PNG_DIR={out}"}},
 		render{"message-menu", "TestRenderMessageMenu", []string{"MENU_PNG={out}/menu.png"}},
 		render{"reaction-menu", "TestRenderReactionMenu", []string{"MENU_PNG={out}/menu.png"}},
 		render{"picker-menu", "TestRenderPickerMenu", []string{"MENU_PNG={out}/menu.png"}},

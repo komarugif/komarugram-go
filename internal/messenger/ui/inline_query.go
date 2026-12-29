@@ -77,7 +77,9 @@ type inlinePanel struct {
 	hover         hoverPlay
 	menu          inlineMenu
 	selected      int
-	tips          tooltips
+	// entered is set while an Enter in the field chooses a result.
+	entered bool
+	tips    tooltips
 	// area is where the results are in the window, of areaSize.
 	area     viewerSource
 	areaSize image.Point
@@ -393,7 +395,7 @@ func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 		return
 	}
 	if m, ok := b.previewMessage(i); ok {
-		p.previewInline(&inlinePreview{composer: c, first: b.rows[0], opened: m})
+		p.previewInline(&inlinePreview{composer: c, first: b.rows[0], opened: m, entered: b.entered})
 	}
 }
 

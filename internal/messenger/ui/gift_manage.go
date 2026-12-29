@@ -11,6 +11,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -385,8 +386,12 @@ func (p *chatInfo) giftMenuUpdate(gtx layout.Context) {
 		return
 	}
 	for {
-		if _, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press}); !ok {
+		ev, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape})
+		if !ok {
 			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State != key.Press {
+			continue
 		}
 		m.open = false
 	}

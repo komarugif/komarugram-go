@@ -383,6 +383,9 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   added to the outgoing message. Near the end the viewer asks
   the panel for the next page. Send uses the displayed row's result id
   and its page's query id, even when two rows show the same file.
+  Enter sends it too, a circle of the strip below as well, once let go
+  (`viewer_enter.go`): the Enter that opened the viewer from the field,
+  held down, sends nothing.
 - A `video` result can carry a round video message. The viewer gets a
   video preview so it decodes the thumbnail as a picture and plays the MP4.
   The inline choice keeps `MessageRound` for permissions and local history.

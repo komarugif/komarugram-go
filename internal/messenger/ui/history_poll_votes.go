@@ -157,6 +157,7 @@ func (d *pollVotesDialog) layout(gtx layout.Context, p *chatPage, l localization
 	if d.msg.Poll != nil && d.msg.Poll.Quiz {
 		title = l.T("poll.quiz_results_title")
 	}
+	d.modal.confirms(&d.close.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y, gtx.Dp(560))
@@ -346,6 +347,7 @@ func (s *pollStop) layout(gtx layout.Context, p *chatPage, l localization.Catalo
 			s.modal.Close()
 		}
 	}
+	s.modal.confirms(&s.stop.click)
 	s.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

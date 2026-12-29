@@ -507,7 +507,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		style := surfaceStyle{radius: gtx.Dp(8), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("stickers.open")}
 		return r.sticker.Layout(gtx, size, style, draw)
 	}
-	dims := r.media.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := clickTarget(gtx, &r.media, gtx.Dp(8), func(gtx layout.Context) layout.Dimensions {
 		// A press opens or plays it, as a button named by what it is, or
 		// by the spoiler over it.
 		pointer.CursorPointer.Add(gtx.Ops)

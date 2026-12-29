@@ -221,6 +221,7 @@ func (d *chatRemoval) layout(gtx layout.Context, l localization.Catalog) {
 	if !d.modal.Shown() {
 		return
 	}
+	d.modal.confirms(&d.confirm.click, &d.retry.click)
 	d.modal.Layout(gtx, d.busy, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))

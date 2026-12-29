@@ -192,7 +192,7 @@ func (v *mascotView) Layout(gtx layout.Context, l localization.Catalog, animate 
 					vspace(6),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Spacing: layout.SpaceSides}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return v.repository.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return clickTarget(gtx, &v.repository, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 								dims := label(gtx, mascotRepository, token.TypestyleBodyMedium, sc.Primary.Color, 1)
 								defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
 								pointer.CursorPointer.Add(gtx.Ops)
@@ -230,7 +230,7 @@ func (v *mascotView) layoutStage(gtx layout.Context, animate bool) layout.Dimens
 		Scale(f32.Point{}, f32.Pt(unitPx, unitPx)).
 		Offset(f32.Pt(float32(math.Round(float64(float32(size.X)-stageW)/2)), float32(size.Y)-s.ViewBox[3]*unitPx))
 	gtx.Constraints = layout.Exact(size)
-	return v.stage.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, &v.stage, 0, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 		pointer.CursorPointer.Add(gtx.Ops)
 		rectanim.Paint(gtx.Ops, s.Frame(at), view)

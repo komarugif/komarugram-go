@@ -1004,7 +1004,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			o.OpenUnread(c.ID)
 		}
 		p.revision = 0
-		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 		p.pace = scrollPace{}
 		p.messages = nil
 		p.rows = map[model.MessageID]*messageRow{}
@@ -1063,7 +1063,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		// The thread is read anew, as after updates missed: it opens at its
 		// end, not where the messages let go of were scrolled to.
 		p.restored = false
-		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 	}
 	known := p.newest
 	if fresh {
@@ -2103,6 +2103,7 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 		p.linkModal.Close()
 		p.openLinkTarget(target)
 	}
+	p.linkModal.confirms(&p.open.click)
 	shown := p.linkModal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(480))
 		return p.linkModal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

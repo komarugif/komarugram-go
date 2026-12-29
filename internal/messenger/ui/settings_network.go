@@ -101,6 +101,7 @@ func (p *settingsPage) updateNetwork(gtx layout.Context, l localization.Catalog)
 }
 
 func (n *networkView) overlay(gtx layout.Context, l localization.Catalog) {
+	n.dialog.confirms(&n.confirm.click)
 	n.dialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return n.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
