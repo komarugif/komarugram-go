@@ -172,6 +172,9 @@ func (p *chatPage) takeTelegramLink(r tgLinkResult, l localization.Catalog) {
 		p.tgLinks.modal.Open()
 	case r.link.Boost && p.boosts != nil && p.boosts.offered(r.chat.ID):
 		p.boosts.give(r.chat)
+	case r.link.Call && p.groupCalls != nil:
+		p.openChatAt(r.chat, 0)
+		p.openCall(r.chat, false)
 	default:
 		p.openChatAt(r.chat, r.link.Post)
 	}

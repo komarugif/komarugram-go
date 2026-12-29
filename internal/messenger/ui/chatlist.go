@@ -58,6 +58,8 @@ type chatList struct {
 	// presence tells when the users of private chats were online, for the
 	// dot on their avatars; nil for none.
 	presence model.PresenceSource
+	// callMark tells of a chat's call, nil where the store has none.
+	callMark func(int64) model.CallMark
 	list     scroll.List
 	rows     map[int64]*chatRow
 	// shown are the chats laid out in the last frame; only they can have
@@ -653,6 +655,14 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 				// A chat of a community has its badge there.
 				drawOnlineDot(gtx, image.Pt(avatarX, avatarY), avatarPx, ring)
 			}
+		}
+
+		if l.callMark != nil && l.callMark(c.ID) == model.CallActive {
+			ring := sc.Surface.Color
+			if selected {
+				ring = sc.SecondaryContainer.Color
+			}
+			drawCallMark(gtx, image.Pt(avatarX, avatarY), avatarPx, ring, c.Community != 0, catalog.T(callKey("group_call.on_row", c.Kind == model.KindChannel)))
 		}
 
 		badgeBackground, badgeText := sc.Primary.Color, sc.Primary.OnColor

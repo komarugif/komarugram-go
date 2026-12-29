@@ -22,7 +22,7 @@ func (a *App) RecoverFrame() bool {
 	if a.wallet != nil && a.wallet.dismissOverlays() {
 		return true
 	}
-	if a.stats.recoverFrame() || a.boosts.recoverFrame() || a.gifts.recoverFrame() {
+	if a.stats.recoverFrame() || a.boosts.recoverFrame() || a.gifts.recoverFrame() || a.callPage.recoverFrame() {
 		a.chats.toast.Show(a.catalog().T("window.recovered"))
 		return true
 	}

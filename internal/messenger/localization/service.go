@@ -480,6 +480,9 @@ func (c Catalog) ttl(seconds int64) string {
 	return c.Count("duration.years", int((seconds+365*day/2)/(365*day)), nil)
 }
 
+// CallStart words when a video chat or a live stream that is scheduled begins.
+func (c Catalog) CallStart(at, now time.Time) string { return c.scheduled(at, now) }
+
 // scheduled words when a video chat is scheduled: today, tomorrow or a
 // date, and the time.
 func (c Catalog) scheduled(at, now time.Time) string {

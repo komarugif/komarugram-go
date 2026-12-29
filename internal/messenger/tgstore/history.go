@@ -612,6 +612,7 @@ func (s *Store) historyError(chat int64, e error) {
 	s.changed()
 }
 func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
+	s.noteCallMarks(chats)
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -2131,6 +2132,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdateMessageReactions:
 			s.applyReactions(peerID(u.Peer), u.MsgID, u.Reactions)
 			s.noteReaction(peerID(u.Peer), u.MsgID, u.Reactions)
+		case *tg.UpdateGroupCall:
+			s.applyGroupCall(u)
+		case *tg.UpdateGroupCallParticipants:
+			s.applyCallMembers(u)
 		case *tg.UpdateMessagePoll:
 			s.applyPoll(u)
 		case *tg.UpdateLangPack:

@@ -78,6 +78,8 @@ type Store struct {
 	emoji emojiBatch
 	// activity is what others do in chats now.
 	activity activities
+	// calls are the video chats and live streams of chats.
+	calls groupCalls
 	// stories are the stories over the list of chats.
 	stories storyState
 	// communities are the communities opened.

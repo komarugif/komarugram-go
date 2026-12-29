@@ -19,6 +19,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
@@ -38,11 +39,14 @@ type manageMenu struct {
 	dismiss, panel, area byte
 	at                   image.Point
 	open                 bool
+	// footer is drawn under the actions, footerHeight high; nil for none.
+	footer       layout.Widget
+	footerHeight unit.Dp
 }
 
 func (menu *manageMenu) show(items ...manageAction) {
 	menu.menu = contextMenu{}
-	menu.actions = items
+	menu.actions, menu.footer = items, nil
 	menu.buttons = make([]surface, len(items))
 	menu.open = true
 }
@@ -93,7 +97,7 @@ func (menu *manageMenu) layout(gtx layout.Context) {
 	for i, a := range menu.actions {
 		items[i] = infoMenuItem{item: &menu.buttons[i], icon: a.icon, text: a.text}
 	}
-	layoutActionMenu(gtx, &menu.menu, true, menu.at, &menu.dismiss, &menu.panel, items, nil, 0, nil)
+	layoutActionMenu(gtx, &menu.menu, true, menu.at, &menu.dismiss, &menu.panel, items, menu.footer, gtx.Dp(menu.footerHeight), nil)
 }
 
 type personButtons struct {

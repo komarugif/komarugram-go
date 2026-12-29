@@ -585,6 +585,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 		}
 	})
 	store.StartActivities()
+	store.StartCalls()
 	if receive > 0 {
 		go func() {
 			defer crash.Recover("demo receive", nil)
@@ -621,6 +622,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			OneWindow:     process.Overlay,
 			OfferEmoji:    !quiet,
 			MediaControls: media,
+			Calls:         ui.NewCalls(),
 			// The demo's messages come only with -demo-notify.
 			OfferNotifications: asksToNotify && receive > 0 && !quiet,
 		},

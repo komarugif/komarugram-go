@@ -37,7 +37,9 @@ type accountSession struct {
 	// its music, while the account runs without a window.
 	music *ui.Music
 	// hold keeps the process running while the session does.
-	hold    func()
+	hold func()
+	// calls is the client's, nil in tests.
+	calls   *ui.Calls
 	running atomic.Bool
 	workers sync.WaitGroup
 	stop    func()
@@ -54,6 +56,7 @@ func newSession(hold func(), changed func(*accountSession), openWindow func(*acc
 	s.stop = sync.OnceFunc(func() {
 		// What plays reads the store: it stops first.
 		s.music.Close()
+		s.calls.Forget(s.store)
 		s.cancel()
 		s.workers.Wait()
 		if err := s.store.Close(); err != nil {
