@@ -112,6 +112,7 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 		return s.outbox.ghostScheduled(peer, int(m.ID))
 	})
 	n := len(messages)
+	me := s.Me()
 	for _, e := range s.outbox.entries {
 		if e.Chat != chat || e.Request.Schedule.IsZero() {
 			continue
@@ -123,6 +124,11 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 			id := model.ScheduledID(m.Key.MessageID)
 			m.Key.MessageID = 0
 			m.Sending, m.SendError = true, e.Error
+			if e.Peer.Rights.Self || s.savedChat(peer) {
+				// Telegram has a reminder as the account's own until it
+				// comes, and what is on its way must not change sides.
+				m.Outgoing, m.SenderID, m.SenderName = true, me.ID, me.Name()
+			}
 			m.ContentRevision = model.Revision(m)
 			messages = append(messages, model.ScheduledMessage{ID: id, Schedule: e.Request.Schedule, Message: m})
 		}

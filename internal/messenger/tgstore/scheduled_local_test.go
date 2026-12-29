@@ -174,3 +174,27 @@ func TestScheduledCommentsAskedAgain(t *testing.T) {
 		t.Fatal(q, err)
 	}
 }
+
+// Telegram gives a reminder as an outgoing message, unlike what Saved Messages
+// have: on its way it is on that side already.
+func TestScheduledReminderKeepsSide(t *testing.T) {
+	s := laterStore(t, filepath.Join(t.TempDir(), "history"), &laterServer{})
+	s.history.api = nil
+	s.me = model.Profile{ID: 1, FirstName: "Me"}
+	if err := s.QueueMessage(t.Context(), 1, model.OutgoingMessage{RandomID: 60, Text: "reminder", Schedule: model.Schedule{At: time.Now().Add(time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.ScheduledMessages(t.Context(), 1)
+	if err != nil || len(q) != 1 || !q[0].Message.Sending || !q[0].Message.Outgoing || q[0].Message.SenderID != 1 {
+		t.Fatalf("on its way: %+v, %v", q, err)
+	}
+	row := scheduledRow(1, int(time.Now().Add(time.Hour).Unix()), "reminder")
+	row.PeerID, row.FromID = &tg.PeerUser{UserID: 1}, &tg.PeerUser{UserID: 1}
+	if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateNewScheduledMessage{Message: row}}); err != nil {
+		t.Fatal(err)
+	}
+	q, err = s.ScheduledMessages(t.Context(), 1)
+	if err != nil || len(q) != 2 || q[0].Message.Outgoing != q[1].Message.Outgoing || q[0].Message.SenderID != q[1].Message.SenderID || q[0].Message.SenderName != q[1].Message.SenderName {
+		t.Fatalf("taken by Telegram: %+v, %v", q, err)
+	}
+}
