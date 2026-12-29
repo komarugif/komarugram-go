@@ -144,7 +144,7 @@ func demoSecretPage(screen string, state secretchat.State) *secretPage {
 		{LocalID: 3, RandomID: 46, Text: "И у меня совпадает!", Date: now - 3, Outgoing: true, TTL: 30, Delivered: true},
 	}
 	p.cancel = func() {}
-	p.apply(secretSnapshot{chats: []secretchat.Chat{d.state}, messages: d.history, revision: 1, listed: true})
+	p.apply(secretSnapshot{chats: []secretchat.Chat{d.state}, messages: slices.Clone(d.history), revision: 1, listed: true}) // as a store gives them
 	p.screen = screen
 	p.dirty = false
 	if screen == "start" {
@@ -947,6 +947,7 @@ func TestSecretDeletionAndArrival(t *testing.T) {
 func prepareSecretPhoto(t *testing.T, h *columnHarness, incoming bool) {
 	t.Helper()
 	p := &h.a.secrets
+	keep := func() { p.store.(*privateDemo).history = slices.Clone(p.messages) }
 	*p = *demoSecretPage("chat", secretchat.Established)
 	var photo bytes.Buffer
 	if err := png.Encode(&photo, gradientImage(640, 480, 2)); err != nil {
@@ -962,10 +963,12 @@ func prepareSecretPhoto(t *testing.T, h *columnHarness, incoming bool) {
 			t.Fatal(err)
 		}
 		m.Attachment.Media.Preview = thumb.Bytes()
+		keep()
 		h.frame()
 		return
 	}
 	p.messages[3].TTL = 0
+	keep()
 	h.frame()
 	waitFor(t, "private photo decoded", h.frame, func() bool {
 		_, size := p.page.media.Stats()

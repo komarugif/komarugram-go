@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode"
 
 	"komarugram/internal/messenger/preferences"
@@ -20,6 +21,9 @@ import (
 // render test shows a font without the settings. No test opens the
 // browser: the links they click are only noted.
 func TestMain(m *testing.M) {
+	// The same hours on every machine. Before the first test, as goroutines
+	// one leaves behind may still read the clock in the next.
+	time.Local = time.UTC
 	// The tests run close together, and often in a virtual machine: the
 	// decoders of stickers and sound get the limit of a machine that draws
 	// on the CPU (sandbox.FrameSlow).

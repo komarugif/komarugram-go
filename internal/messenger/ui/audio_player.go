@@ -826,7 +826,9 @@ func (v *audioPlayer) workOutWaveform(ctx context.Context, source model.Conversa
 // waveformOf decodes voice message m through and makes its waveform, as
 // Telegram Desktop does for a voice message that came without one.
 func waveformOf(ctx context.Context, m model.Message, f *audioFile) ([]byte, error) {
-	reader, samples, release, err := openAudio(ctx, m, f)
+	// The file is shown as it plays: its rate is of the decoder that plays it.
+	own := *f
+	reader, samples, release, err := openAudio(ctx, m, &own)
 	if err != nil {
 		return nil, err
 	}
