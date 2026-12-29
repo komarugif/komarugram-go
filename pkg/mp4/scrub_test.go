@@ -181,3 +181,20 @@ func TestMetadataPatchesKeepVideo(t *testing.T) {
 	}
 	t.Logf("%d patches", len(patches))
 }
+
+// Bytes that are no box after the last one, which players do not mind, stop
+// neither the sending nor the scrubbing.
+func TestMetadataPatchesTail(t *testing.T) {
+	data := taggedMovie()
+	for _, tail := range [][]byte{make([]byte, 4), bytes.Repeat([]byte("x"), 100)} {
+		file := append(bytes.Clone(data), tail...)
+		patches, err := MetadataPatches(bytes.NewReader(file), int64(len(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(Patched(bytes.NewReader(file), int64(len(file)), patches))
+		if err != nil || len(out) != len(file) || bytes.Contains(out, []byte("+55.7558")) || !bytes.HasSuffix(out, tail) {
+			t.Fatal("tail", len(tail), err)
+		}
+	}
+}
