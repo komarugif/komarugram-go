@@ -26,6 +26,8 @@ const (
 	// KindCommunity is a community, listed as one chat of its chats while
 	// Collapsed: see CommunitySource.
 	KindCommunity
+	// KindSecret is local to this authorization and never a cloud peer.
+	KindSecret
 )
 
 // Preview is the last message of a chat or a topic as its list shows it.
@@ -135,6 +137,7 @@ type Chat struct {
 	UnreadReactions int `json:",omitempty"`
 	ID              int64
 	Kind            ChatKind
+	SecretPeer      int64 `json:"-"`
 	// Title is the chat's name; empty for Saved Messages and a deleted
 	// account, which the interface names.
 	Title string

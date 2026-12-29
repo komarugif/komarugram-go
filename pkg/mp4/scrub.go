@@ -83,11 +83,18 @@ const maxMovieBox = 256 << 20
 // boxes of zeros, and the times of creation and modification of the movie, its
 // tracks and their media become zero. What plays stays as it is: the file keeps
 // its size and every offset in it, so that the patches need no copy of it. A
-// file with nothing to scrub has none.
+// file with nothing to scrub has none. What follows the movie box and is no box
+// ends the search, and is no error.
 func MetadataPatches(r io.ReaderAt, size int64) ([]Patch, error) {
 	var patches []Patch
+	movie := false
 	for at := int64(0); at < size; {
 		kind, header, boxSize, err := readBoxHeader(r, at, size)
+		if err != nil && movie {
+			// Something added after the last box: players do not mind it, and
+			// what the movie box tells is still to be scrubbed.
+			break
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -105,6 +112,7 @@ func MetadataPatches(r io.ReaderAt, size int64) ([]Patch, error) {
 				return nil, err
 			}
 			patches = append(patches, found...)
+			movie = true
 		case "udta", "meta":
 			patches = append(patches, freeBox(at, header, boxSize)...)
 		case "uuid":

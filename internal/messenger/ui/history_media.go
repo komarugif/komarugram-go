@@ -148,10 +148,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	if p.snapshotting {
 		revealed = p.snapshotRevealSpoilers
 	}
-	spoiler := m.MediaSpoiler && !revealed
+	timed := p.secret != nil && m.MediaSpoiler || m.TimedMedia()
+	spoiler := m.MediaSpoiler && (!revealed || timed)
 	reveal := &r.mediaReveal
 	revealAnimated := animate && wdk.AnimationEnabled(gtx, wdk.AnimationMessageContent)
-	if spoiler && clicked {
+	if spoiler && clicked && !timed {
 		r.mediaRevealed = true
 		spoiler, clicked = false, false
 		if revealAnimated {
@@ -208,11 +209,14 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			target, status = still, preview
 		}
 	}
-	if !useLocal && target.Media != nil {
+	if timed {
+		status = chatmedia.Status{Preview: p.media.PreviewOnly(m)}
+	} else if !useLocal && target.Media != nil {
 		// Nobody asked for a photo or a GIF that comes to the screen: the
 		// settings say whether it downloads. The poster of a video and a
 		// sticker are not theirs to say.
-		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker)
+		// Nothing is asked of Telegram for what a timer has ended.
+		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker || m.ExpiredMedia())
 		// An inline GIF may fetch frames for playback. Keep the local still
 		// visible while those frames start arriving.
 		if spoiler {
@@ -256,11 +260,12 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	// A file on its way draws the ring of a download, of how far it went up,
 	// whatever reads its picture meanwhile; a click cancels it.
-	upload, uploading := p.uploading(gtx, m)
+	// So does a timed one that is to open.
+	upload, uploading := p.transferring(gtx, m)
 	if uploading {
 		err, loading, cancelled, progress = nil, true, false, transferShare(upload.Done, upload.Total)
 		if clicked {
-			p.cancelUpload(m)
+			p.cancelTransfer(m)
 			clicked = false
 		}
 	}
@@ -272,13 +277,23 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	r.mediaTold = err
 	if clicked {
-		if cancelled && !video && !spoiler {
+		if stickerSet && p.secret != nil {
+			// A missing file reference must not prevent opening the set
+			// that can renew it.
+			p.stickers.open(p, *m.Media.StickerSet)
+			if err != nil || cancelled {
+				p.media.Retry(target)
+			}
+		} else if cancelled && !video && !spoiler {
 			// The mark on the tile loads it here, a photo too: opened in
 			// the viewer, it would stay empty in the history.
 			p.media.Retry(target)
 		} else if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
 			// The stories of the history go through the viewer apart.
 			p.openStory(m)
+			opened = true
+		} else if timed && inline && p.openGIF != nil {
+			p.openGIF(m)
 			opened = true
 		} else if video {
 			opened = p.playVideo(gtx, m, -1, l)
@@ -324,7 +339,13 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	// The feed's posts and a section's messages may be of other chats than the
 	// page's, and a story is shown by a number of its own.
-	if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
+	if timed && opened && p.secret != nil && p.secret.opening != nil && p.secret.opening.message.Key == m.Key {
+		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
+		at, known, bounds := r.viewerSource.at, r.viewerSource.known, p.viewerBounds
+		p.secret.opening.travel = func(gtx layout.Context, v *mediaViewer) {
+			v.travelFrom(gtx, &r.media, tile, at, known, bounds, animate)
+		}
+	} else if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
 		(viewer.current == m.Key.MessageID || m.StoryShown() && viewer.current == m.AsStory().Key.MessageID) {
 		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
 		viewer.travelFrom(gtx, &r.media, tile, r.viewerSource.at, r.viewerSource.known, p.viewerBounds, animate)
@@ -369,6 +390,26 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 					picture(p.images.Blurred(im))
 				}
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
+				// On its way the ring takes the place of the timer: one over
+				// the other, neither could be read.
+				if timed && !uploading && !downloading {
+					d := min(gtx.Dp(44), size.X, size.Y)
+					offset(gtx, size.Sub(image.Pt(d, d)).Div(2), func(gtx layout.Context) layout.Dimensions {
+						if m.TimedMedia() {
+							return cloudMediaBadge(gtx, p.source, m, d, animate)
+						}
+						if timer, ok := p.secret.data.timers[m.Key.MessageID]; ok {
+							return timer.badge(gtx, d, animate, wdk.AnimationMessageContent)
+						}
+						fillRounded(gtx, token.NewMatColorFromHexRGBA(0x00000080), image.Pt(d, d), d/2)
+						gtx.Constraints = layout.Exact(image.Pt(d, d))
+						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return exact(gtx, image.Pt(d/2, d/2), func(gtx layout.Context) layout.Dimensions {
+								return iconHistory(gtx, token.NewMatColorFromHexRGB(0xffffff))
+							})
+						})
+					})
+				}
 			}()
 		}
 		marked := uploading || !downloading && !spoiler && (video || fetching || loading && (!inline || local == nil) || cancelled || err != nil)
@@ -512,7 +553,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// by the spoiler over it.
 		pointer.CursorPointer.Add(gtx.Ops)
 		name := mediaKindName(m, l)
-		if spoiler {
+		if timed {
+			name += ", " + l.T("secret_chat.timer")
+		} else if spoiler {
 			name = l.T("format.spoiler")
 		}
 		wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)
@@ -584,8 +627,12 @@ func mediaPlate(gtx layout.Context, text string) layout.Dimensions {
 // that covers a tile of size pixels. It is kept per row, so drawing a tile
 // does not allocate; the blurred preview is the original's.
 func (r *messageRow) tileMedia(m model.Message, size image.Point) model.Message {
-	if r.tile.Media == nil || r.tileSize != size || r.tile.Key != m.Key {
+	if r.tile.Media == nil || r.tileSize != size || r.tile.Key != m.Key || r.tile.Deleted != m.Deleted {
 		variant := *m.Media.Variant(size.X, size.Y)
+		if m.ExpiredMedia() {
+			// Kept after its time was out: the one opened is what there is.
+			variant = *m.Media
+		}
 		if variant.Preview == nil {
 			variant.Preview = m.Media.Preview
 		}
@@ -593,6 +640,10 @@ func (r *messageRow) tileMedia(m model.Message, size image.Point) model.Message 
 	}
 	return r.tile
 }
+
+// ringInset is how far the line of ring lies from the edge.
+const ringInset = unit.Dp(3)
+
 func ring(gtx layout.Context, diameter int, progress float32, animate bool, kind wdk.AnimationKind) {
 	start := -math.Pi / 2
 	if progress <= 0 {
@@ -603,7 +654,7 @@ func ring(gtx layout.Context, diameter int, progress float32, animate bool, kind
 		}
 	}
 	center := float32(diameter) / 2
-	radius := center - float32(gtx.Dp(3))
+	radius := center - float32(gtx.Dp(ringInset))
 	var path clip.Path
 	path.Begin(gtx.Ops)
 	steps := max(2, int(progress*64))

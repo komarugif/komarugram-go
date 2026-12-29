@@ -11,6 +11,11 @@ import "komarugram/internal/messenger/model"
 // for its list of chats: what panics in every frame cannot keep the window
 // on its panic screen.
 func (a *App) RecoverFrame() bool {
+	if a.secrets.screen != "" {
+		a.secrets.clear()
+		a.chats.toast.Show(a.catalog().T("window.recovered"))
+		return true
+	}
 	a.cancelRecordings()
 	if a.info != nil && a.info.manage != nil && a.info.manage.drawing {
 		a.info.stopManagement()
@@ -96,6 +101,7 @@ func (a *App) leaveToChats() {
 		a.info.Close()
 	}
 	a.removal.modal.Hide()
+	a.secretRemoval.modal.Hide()
 	if a.blocking != nil {
 		a.blocking.modal.Hide()
 	}

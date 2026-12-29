@@ -108,9 +108,9 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 					s.opened = true
 				}
 			case !s.down:
-			case m.Sending:
-				if _, ok := p.uploading(gtx, m); ok && distance <= s.radius {
-					p.cancelUpload(m)
+			case m.Sending || p.openingOf(m) != nil:
+				if _, ok := p.transferring(gtx, m); ok && distance <= s.radius {
+					p.cancelTransfer(m)
 				}
 			case s.seeking:
 				p.audio.toggle(p, m, s.at)
@@ -160,10 +160,14 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		im, hole = p.audio.roundPicture(m, gtx.Now, d)
 	}
 	var thumbErr error
-	if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
+	if (p.secret != nil && m.MediaSpoiler || m.TimedMedia()) && im == nil {
+		im = p.media.PreviewOnly(m)
+	} else if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
+		p.media.SetAutomatic(m.ExpiredMedia())
 		status := p.media.StatusFit(target, animate, size, true)
+		p.media.SetAutomatic(false)
 		im, thumbErr = status.Frame, status.Err
 		if im == nil {
 			im = status.Preview
@@ -201,7 +205,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		diameter := min(gtx.Dp(48), d)
 		offset(gtx, image.Pt((d-diameter)/2, (d-diameter)/2), func(gtx layout.Context) layout.Dimensions {
 			paint.FillShape(gtx.Ops, color.NRGBA{A: 145}, clip.Ellipse{Max: image.Pt(diameter, diameter)}.Op(gtx.Ops))
-			if upload, ok := p.uploading(gtx, m); ok {
+			if upload, ok := p.transferring(gtx, m); ok {
 				return r.ring.layout(gtx, diameter, true, transferShare(upload.Done, upload.Total), iconClear, white, animate)
 			}
 			if state.loading {
@@ -230,7 +234,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	plate := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, playTime(shown), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
+				return label(gtx, p.recordingTime(gtx, m, playTime(shown), l), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !m.MediaUnread {

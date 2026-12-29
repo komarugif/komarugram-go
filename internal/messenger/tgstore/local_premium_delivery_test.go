@@ -355,6 +355,9 @@ func TestHidesCustomEmoji(t *testing.T) {
 		t.Fatal("Saved Messages hide nothing, and the others still do")
 	}
 	s.SetLocalPremium(model.LocalPremium{Media: true})
+	if private := model.SecretDialogID(3); !s.HidesCustomEmoji(private, 1) || s.HidesCustomEmoji(private, 2) || !s.CannotSendPaid(private, true) {
+		t.Fatal("Local Premium sends paid emoji to a secret chat")
+	}
 	if s.HidesCustomEmoji(chat, 1) || s.HidesCustomEmoji(chat, 3) {
 		t.Fatal("with the media on nothing is hidden")
 	}

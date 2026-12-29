@@ -510,7 +510,7 @@ func (p *chatPage) askGap() {
 		}
 		var ids []model.MessageID
 		for _, msg := range r.msgs {
-			if id := msg.ReplyToMessageID; id > 0 && !have[id] {
+			if id := msg.ReplyToMessageID; id != 0 && !have[id] {
 				ids = append(ids, id)
 			}
 		}

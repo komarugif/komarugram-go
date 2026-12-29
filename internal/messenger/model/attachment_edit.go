@@ -66,7 +66,8 @@ func AlbumTypeOf(m Message) AlbumType {
 // one: as Telegram Desktop's HistoryItem::allowsEditMedia. One under a
 // spoiler is left out, as in CanReplaceMedia.
 func CanEditAttachment(m Message, kind ChatKind, now time.Time, limit time.Duration) bool {
-	if m.ViaBotID != 0 {
+	// What disappears once opened would come back as an ordinary file.
+	if m.ViaBotID != 0 || m.MediaTTL != 0 {
 		return false
 	}
 	switch m.Kind {

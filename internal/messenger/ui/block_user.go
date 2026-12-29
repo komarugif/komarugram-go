@@ -168,6 +168,9 @@ func (a *App) askBlock(chat model.Chat) {
 // and its user's blocking.
 func (a *App) updateChatDialogs(gtx layout.Context) {
 	a.removal.update(gtx, a.catalog())
+	if a.secretRemoval.page != nil {
+		a.secretRemoval.update(gtx, a.catalog())
+	}
 	if a.blocking == nil {
 		return
 	}
@@ -191,7 +194,7 @@ func (a *App) updateChatDialogs(gtx layout.Context) {
 
 // chatDialogShown reports whether a dialog about a chat lies over the window.
 func (a *App) chatDialogShown() bool {
-	return a.removal.modal.Shown() || a.blocking != nil && a.blocking.modal.Shown()
+	return a.removal.modal.Shown() || a.secretRemoval.modal.Shown() || a.blocking != nil && a.blocking.modal.Shown()
 }
 
 // blockedView is the settings' dialog of the blocked, nil for none.

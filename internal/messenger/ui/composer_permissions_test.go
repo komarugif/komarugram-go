@@ -39,7 +39,7 @@ func (s *restrictedComposerStore) SetChatMuted(_ context.Context, chat int64, mu
 	return nil
 }
 func restrictComposer(h *composerHarness, p model.SendPermissions) *restrictedComposerStore {
-	s := &restrictedComposerStore{ComposerStore: h.p.composer.source, rights: p}
+	s := &restrictedComposerStore{ComposerStore: h.p.composer.source.(model.ComposerStore), rights: p}
 	h.p.composer.source = s
 	return s
 }

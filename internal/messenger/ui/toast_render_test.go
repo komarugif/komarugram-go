@@ -85,7 +85,7 @@ func toastsRender(t *testing.T) {
 		p.composer.chat = 2
 		p.composer.pickerOpen = true
 		p.composer.tab = model.PickerStickers
-		p.composer.page, _ = p.composer.source.Picker(context.Background(), model.PickerRequest{Tab: model.PickerStickers})
+		p.composer.page, _ = p.composer.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: model.PickerStickers})
 		p.composer.pickerToast.Show("Не удалось загрузить стикеры: нет соединения")
 		renderToast(t, name("picker"), image.Pt(720, 700), dark, func(gtx layout.Context) {
 			p.images.BeginFrame()

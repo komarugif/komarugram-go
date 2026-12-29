@@ -131,6 +131,9 @@ const (
 
 // farSlotOf is what the bar's far slot has for the draft d of chat.
 func (c *messageComposer) farSlotOf(p *chatPage, chat int64, d *messageDraft) farSlot {
+	if c.textOnly() {
+		return farWrite
+	}
 	switch {
 	case d.editing != nil:
 		// An edit is saved by the check in Send's place.
@@ -178,6 +181,10 @@ func (c *messageComposer) offersGift(p *chatPage, chat int64, d *messageDraft) b
 // fieldSides are the left and the right edge of the field in a bar of width,
 // whose slots are slot wide, between its buttons.
 func (c *messageComposer) fieldSides(gtx layout.Context, p *chatPage, chat int64, d *messageDraft, width, slot int) (left, right int) {
+	if c.textOnly() {
+		left = min(gtx.Dp(20), width/3)
+		return left, max(left, width-slot)
+	}
 	// A chat with a bot's keyboard has the button that hides it and shows it
 	// again left of the emoji button, as in Telegram Desktop.
 	right = width - 2*slot

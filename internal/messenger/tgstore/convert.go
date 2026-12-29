@@ -140,6 +140,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		}
 		switch media := m.Media.(type) {
 		case *tg.MessageMediaPhoto:
+			out.MediaTTL = media.TTLSeconds
 			if p, ok := media.Photo.(*tg.Photo); ok {
 				meta, thumb := photoMedia(p)
 				out.Kind = model.MessagePhoto
@@ -174,6 +175,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.Kind = model.MessagePoll
 			out.Poll = convertPoll(media.Poll, media.Results, names)
 		case *tg.MessageMediaDocument:
+			out.MediaTTL = media.TTLSeconds
 			if d, ok := media.Document.(*tg.Document); ok {
 				out.Kind, out.Media, loc = documentMedia(d)
 				out.MediaSpoiler = media.Spoiler || media.TTLSeconds > 0
@@ -238,6 +240,9 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 				_, g.Pattern, _ = documentMedia(d)
 			}
 		}
+	}
+	if out.TimedMedia() {
+		out.NoForwards = true
 	}
 	b, _ := json.Marshal(out)
 	h := fnv.New64a()

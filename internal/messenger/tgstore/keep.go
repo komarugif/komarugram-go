@@ -11,6 +11,7 @@ import (
 
 // SetKeep implements model.KeepStore.
 func (s *Store) SetKeep(k model.Keep) {
+	s.keepSettings.Store(&k)
 	if cache := s.Cache(); cache != nil {
 		changed := cache.KeepsDeleted() != k.Deleted
 		cache.SetKeep(k.Deleted, k.Edits)

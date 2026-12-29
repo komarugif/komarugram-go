@@ -57,7 +57,7 @@ func (r *avatarRow) layout(gtx layout.Context, l localization.Catalog, chats []m
 			tag = new(widget.Clickable)
 			r.tags[c.ID] = tag
 		}
-		title := l.ChatTitle(c)
+		title := recipientTitle(l, c)
 		defer op.Offset(image.Pt(i*step, 0)).Push(gtx.Ops).Pop()
 		if step < d+2*ring {
 			// The dialog's color around it sets it off from the one under it.
@@ -67,7 +67,11 @@ func (r *avatarRow) layout(gtx layout.Context, l localization.Catalog, chats []m
 		defer clip.Rect{Max: image.Pt(d, d)}.Push(gtx.Ops).Pop()
 		semantic.LabelOp(title).Add(gtx.Ops)
 		r.tips.target(gtx, tag, title)
-		draw(gtx, c.ID, c.Kind, title, avatarRowSize)
+		id, kind := recipientAvatar(c)
+		draw(gtx, id, kind, title, avatarRowSize)
+		if isSecret(c) {
+			drawSecretMark(gtx, image.Pt(d, d), dialogSurface(gtx))
+		}
 	}
 	over := -1
 	for i, c := range chats {

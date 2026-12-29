@@ -38,7 +38,7 @@ func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadS
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
 		return model.UploadStatus{Done: job.sent.Load(), Total: job.total.Load()}, true
 	}
-	if !m.Sending || m.SendError != "" {
+	if !m.Sending || m.SendError != "" && p.secret == nil {
 		return model.UploadStatus{}, false
 	}
 	source, key, ok := p.uploadOf(m)
@@ -46,10 +46,41 @@ func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadS
 		return model.UploadStatus{}, false
 	}
 	status, ok := source.UploadStatus(key)
-	if ok {
+	if ok || p.secret != nil && p.secret.online && m.Media != nil {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
 	}
 	return status, ok
+}
+
+// transferring tells how far m went, a file on its way to Telegram or a timed
+// one on its way from it, which comes whole before it opens.
+func (p *chatPage) transferring(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
+	if o := p.openingOf(m); o != nil {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+		return model.UploadStatus{Done: o.progress.Load(), Total: m.Media.Size}, true
+	}
+	return p.uploading(gtx, m)
+}
+
+// cancelTransfer stops what transferring tells of.
+func (p *chatPage) cancelTransfer(m model.Message) {
+	if o := p.openingOf(m); o == nil {
+		p.cancelUpload(m)
+	} else if o.ready != nil {
+		// Once it has come its timer is being started, and it opens.
+		p.secret.cancelOpening()
+	}
+}
+
+// openingOf is the opening of m, a timed file of a secret chat, while it is.
+func (p *chatPage) openingOf(m model.Message) *secretOpening {
+	if p.secret == nil || m.Media == nil {
+		return nil
+	}
+	if o := p.secret.opening; o != nil && o.message.Key == m.Key {
+		return o
+	}
+	return nil
 }
 
 // transferShare is the share of a file on its way, up or down, that a ring

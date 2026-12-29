@@ -75,7 +75,7 @@ type sharedCell struct {
 // selectable tells whether the section shown lists messages of the chat,
 // which may be selected: not a user's gifts, stories or groups.
 func (p *chatInfo) selectable() bool {
-	return !p.themePage && slices.Contains(model.SharedKinds, p.section)
+	return p.private.id == 0 && !p.themePage && slices.Contains(model.SharedKinds, p.section)
 }
 
 // hasMenus tells whether the files of the section shown have menus: those

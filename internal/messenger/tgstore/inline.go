@@ -120,6 +120,9 @@ func (s *Store) inlineConfig(ctx context.Context, api *tg.Client) (inlineConfig,
 // InlineBot implements model.InlineBotSource: a bot known to the account
 // with its placeholder, or found by its username.
 func (s *Store) InlineBot(ctx context.Context, chat int64, username string) (model.InlineBot, error) {
+	if model.IsSecretDialog(chat) {
+		return model.InlineBot{}, errUnknownPeer
+	}
 	return s.inlineBot(ctx, username, true)
 }
 
@@ -213,6 +216,9 @@ func (s *Store) gifSearchBot(ctx context.Context, api *tg.Client) (model.InlineB
 
 // CachedInlineResults lets the composer skip its typing delay on a hit.
 func (s *Store) CachedInlineResults(q model.InlineQuery) (model.InlineAnswer, bool) {
+	if model.IsSecretDialog(q.Chat) {
+		return model.InlineAnswer{}, false
+	}
 	return s.inline.kept(inlineKey{bot: q.Bot, chat: q.Chat, query: q.Query, offset: q.Offset}, time.Now())
 }
 
@@ -221,6 +227,9 @@ func (s *Store) CachedInlineResults(q model.InlineQuery) (model.InlineAnswer, bo
 // for one (bot_inline_geo): the client sends none (docs/INLINE_BOTS.md,
 // decision 1).
 func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.InlineAnswer, error) {
+	if model.IsSecretDialog(q.Chat) {
+		return model.InlineAnswer{}, errUnknownPeer
+	}
 	key := inlineKey{bot: q.Bot, chat: q.Chat, query: q.Query, offset: q.Offset}
 	if a, ok := s.inline.kept(key, time.Now()); ok {
 		return a, nil
@@ -567,7 +576,7 @@ func inlineExpired(err error) bool {
 // sendInline sends the result c chose: as it is, or without "via @bot"
 // when it is the GIF search's.
 func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord, replyTo tg.InputReplyToClass, msg model.OutgoingMessage, c model.InlineChoice, outgoing *outgoingEntry) error {
-	req := &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia, ClearDraft: msg.Inline != nil && !c.Prepared && s.outgoingClearDraft(outgoing)}
+	req := &tg.MessagesSendInlineBotResultRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia, ClearDraft: msg.Inline != nil && !c.Prepared && s.outgoingClearDraft(outgoing)}
 	if replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}

@@ -945,6 +945,27 @@ settings with it off are read with the three off
   FFmpeg, when there is one); a file that cannot be sent is told in the
   dialog's toast. What it sends is `model.OutgoingFiles` in an
   `OutgoingMessage`, so retries reuse the composer's identity handling.
+  The clock on a tile opens `attachmentTimer` in
+  `composer_attachment_timer.go`. In a personal cloud chat, a photo or
+  video can have a timer or use View Once. The setting follows each file
+  through reordering. With any timer set, the selection goes as separate
+  messages. Switching to File requires clearing the timers first. The
+  outbox also rejects scheduled delivery and videos that would fall back
+  to documents. In a secret chat, file rows also have a clock, and the
+  default follows the chat timer. See [Secret chats](SECRET_CHATS.md).
+- **Incoming cloud attachment timers** (`cloud_media.go`). Timed photos
+  and videos show a covered preview with the duration or a 1× mark.
+  Opening one gives it a viewer of its own. The first decoded picture
+  starts the timer. A voice or round message starts it when playback is
+  ready. View Once ends when the viewer closes, a video finishes, or the
+  recording stops.
+  The account keeps deadlines across reconnects and restarts. On expiry
+  it applies the same local deletion policy as for a Telegram deletion.
+  With Keep Deleted Messages on, the message stays marked deleted and its
+  cached media are protected. Streamed recordings finish downloading
+  before playback in this mode. A remote expiry cannot recover bytes that
+  were never downloaded. `EFFECTS_PNG_DIR` with `TestCloudMediaTile` shows
+  both covers. `VIEWER_TIMED=1` with `VIEWER_PNG` shows the countdown.
 - **Dropping files** (`drop.go`): `fileDrop`, the App's, follows the
   `app.DropEvent`s of a drag from another program (`appwindow` hands them
   over, less its own title bar) and draws Telegram Desktop's areas over the
@@ -1789,8 +1810,9 @@ new piece sits next to its neighbours.
   with `COMPOSER_PNG` shows the picker's recommendations; `COMPOSER_VIEW=voice`,
   a voice message being recorded; `files`, `files-one`, `files-documents`,
   `files-many`, `files-caption` and `files-music`, the box for sending files,
-  `files-spoiler` with pictures hidden under a spoiler and `files-drag` with
-  one dragged to another place;
+  `files-spoiler` with pictures hidden under a spoiler, `files-timer` and
+  `files-timer-menu` with attachment timers and the picker, and `files-drag`
+  with one dragged to another place,
   `drop-photos`, `drop-media` and `drop-files`, the areas files dragged over
   the chat are dropped on; `text` and `text-classic`, a message written,
   with Send in the microphone's place; `classic-translucent` and `floating-translucent`,
@@ -1915,8 +1937,10 @@ search or caption should have it names that as the modal's `field`.
 Each Send button owns a `sendMenu`. It uses `menuPress` and `contextMenu`
 for a right click or a held finger. Run `update` before handling a click
 or the Enter key. Draw the menu above the parent card with `over`.
-`sendTarget` describes the recipient and available choices. A forward
-takes these from its destination. A recording stops before the menu opens
+`sendTarget` describes the recipient and available choices. `undated` leaves
+only sending without sound: in a secret chat, which keeps nothing for later,
+and for files with a timer of their own, which Telegram schedules none of. A
+forward takes the recipient and the choices from its destination. A recording stops before the menu opens
 and stays ready for review if the user dismisses the menu or calendar.
 
 `scheduleDialog` combines the shared calendar and time picker in a

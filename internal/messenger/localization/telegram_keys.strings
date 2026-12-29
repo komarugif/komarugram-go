@@ -404,6 +404,7 @@
 "files.invalid" = "lng_send_media_invalid_files";
 "files.quality" = "lng_send_high_quality";
 "files.spoiler" = "lng_context_spoiler_effect";
+"files.timer_once" = "lng_ttl_period_once";
 "files.video" = "lng_send_video";
 
 "format.bold" = "lng_menu_formatting_bold";

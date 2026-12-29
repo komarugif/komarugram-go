@@ -91,6 +91,11 @@ type chatRowMenu struct {
 	remove  func(chat model.Chat, clear bool)
 	blocker model.Blocker
 	block   func(chat model.Chat)
+	// secrets are the secret chats, whose rows secretShown lists of the frame;
+	// secret does what the menu asks of one.
+	secrets     *secretPage
+	secretShown []int64
+	secret      *secretRemoval
 	// marker reads the unread mentions and reactions, nil for a store without
 	// them; calm is what the frame hides.
 	marker model.UnreadMarker
@@ -163,6 +168,9 @@ func (m *chatRowMenu) row(chat int64) *byte {
 func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if m.store == nil {
 		return nil
+	}
+	if model.IsSecretDialog(c.ID) {
+		return m.secretRowActions(c.ID)
 	}
 	var out []chatRowAction
 	if sec.kind == sectionAll {
@@ -264,6 +272,14 @@ func (m *chatRowMenu) removals(c model.Chat) []chatRowAction {
 
 // label names a in the menu of c.
 func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
+	if d := m.secrets.dialog(m.id); d != nil {
+		switch a {
+		case chatRowClear:
+			return l.T("secret_chat.flush")
+		case chatRowDelete:
+			return l.T(secretDeleteKey(d.state.State))
+		}
+	}
 	switch a {
 	case chatRowBlock:
 		return blockLabel(m.blocker.BlockRights(m.id), l)
@@ -337,7 +353,7 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 
 // show opens the menu of chat id where it was pressed, if it has one.
 func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, id int64) {
-	c, ok := chatByID(chats, id)
+	c, ok := m.find(chats, id)
 	if !ok || m.folderChoice.modal.Shown() {
 		return
 	}
@@ -375,7 +391,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			m.touch.press(e)
 		}
 	}
-	for _, id := range shown {
+	for _, id := range slices.Concat(shown, m.secretShown) {
 		for {
 			if _, ok := menuHold(&m.holds, id).Update(gtx, m.row(id)); !ok {
 				break
@@ -404,7 +420,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			}
 		}
 	}
-	c, ok := chatByID(chats, m.id)
+	c, ok := m.find(chats, m.id)
 	if !ok || !m.open {
 		m.open = false
 		return
@@ -429,6 +445,14 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			continue
 		}
 		m.open = false
+		if model.IsSecretDialog(c.ID) {
+			if a == chatRowPin || a == chatRowUnpin {
+				m.secret.pin(c.ID, a == chatRowPin)
+			} else {
+				m.secret.open(c.ID, a == chatRowClear)
+			}
+			continue
+		}
 		switch a {
 		case chatRowFolderPin, chatRowFolderUnpin:
 			for _, f := range m.folderStore.Folders() {

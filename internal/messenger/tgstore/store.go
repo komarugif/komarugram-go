@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 )
 
 // pageSize is how many dialogs one messages.getDialogs asks for; 100 is the
@@ -38,6 +39,12 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	mediaTimers        mediaTimers
+	keepSettings       atomic.Pointer[model.Keep]
+	secretRevision     atomic.Uint64
+	secretConnected    atomic.Bool
+	secretInbox        atomic.Pointer[secretchat.Inbox]
+	Secrets            *secretchat.Controller
 	journal            journalQueue
 	mediaActivity      model.MediaActivity
 	diskFull           atomic.Bool // see full.go
@@ -50,6 +57,7 @@ type Store struct {
 	scheduled          scheduledState
 	localPremium       atomic.Pointer[model.LocalPremium]
 	emojiPaid          sync.Map
+	secretForwards     secretForwards
 	// sendFailure is the last message that failed, until it is told.
 	sendFailure     atomic.Pointer[model.SendFailure]
 	localMessagesMu sync.Mutex
@@ -163,6 +171,8 @@ func New(changed func()) *Store {
 		changed = func() {}
 	}
 	s := &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
+	s.Secrets = secretchat.NewController()
+	s.Secrets.Notice = s.secretNotice
 	s.newsRead.delay = readNewsDebounce
 	s.newsEvents.delay = newsEventFlush
 	return s

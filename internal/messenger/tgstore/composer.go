@@ -455,7 +455,7 @@ func (s *Store) fetchCatalogue(ctx context.Context, api *tg.Client, tab model.Pi
 		}
 		out.Page.Featured = append(out.Page.Featured, model.PickerPack{
 			ID: set.ID, Title: set.Title, Items: s.pickerItems(ctx, docs),
-			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash},
+			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName},
 		})
 	}
 	return out, nil
@@ -475,7 +475,7 @@ func (s *Store) pickerPacks(ctx context.Context, api *tg.Client, sets []tg.Stick
 	group, gctx := errgroup.WithContext(ctx)
 	group.SetLimit(4)
 	for n, set := range sets {
-		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash}
+		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName}
 		prev, had := kept[set.ID]
 		prev.Title, prev.Ref = set.Title, ref
 		hash, hashed := old.Hashes.Sets[set.ID]
@@ -676,7 +676,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 			caption = ""
 			wireEntities = nil
 		}
-		req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
+		req := &tg.MessagesSendMediaRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
 		after := sendLaterAfter
 		if msg.Path != "" {
 			after = sendLaterFileAfter
@@ -687,7 +687,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		}
 		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
-		req := &tg.MessagesSendMessageRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
+		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
 		date, err = s.scheduleRequest(outgoing, req, sendLaterAfter)
 		if err != nil {

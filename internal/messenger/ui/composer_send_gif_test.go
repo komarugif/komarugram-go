@@ -18,7 +18,7 @@ func (h *composerHarness) gifBox(t *testing.T) *filesBox {
 	c := h.p.composer
 	h.chat = 2
 	h.frame()
-	page, err := c.source.Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
+	page, err := c.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
 	if err != nil || len(page.Items) == 0 {
 		t.Fatal("no saved GIFs", err)
 	}

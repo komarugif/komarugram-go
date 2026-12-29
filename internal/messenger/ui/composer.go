@@ -36,12 +36,13 @@ import (
 )
 
 type messageDraft struct {
-	inlineBefore *draftBefore
-	editor       widget.Editor
-	entities     []model.Entity
-	text         string
-	pending      *model.OutgoingMessage
-	sending      bool
+	silent, restoring bool
+	inlineBefore      *draftBefore
+	editor            widget.Editor
+	entities          []model.Entity
+	text              string
+	pending           *model.OutgoingMessage
+	sending           bool
 	// err is why the last message was not sent: Send then retries it. It
 	// is told in the history's toast once, when it happens.
 	err  error
@@ -80,6 +81,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	consent  previewConsent
 	sendMenu sendMenu
 	// fileEdits are the changes of messages' files on their way, and
 	// fileEditSeq counts them as they come and go: see composer_attach.go.
@@ -158,7 +160,7 @@ type messageComposer struct {
 	// top is where the composer began on the last frame, its reply strip
 	// included: the history's toast shows above it.
 	top                    int
-	source                 model.ComposerStore
+	source                 model.MessageSender
 	invalidate             func()
 	ctx                    context.Context
 	cancel                 context.CancelFunc
@@ -286,7 +288,7 @@ type messageComposer struct {
 func newMessageComposer(source model.ConversationStore, invalidate func()) *messageComposer {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, control: newRecordControl(), voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
-	c.source, _ = source.(model.ComposerStore)
+	c.source, _ = source.(model.MessageSender)
 	c.muted = map[int64]bool{}
 	c.setTouch(new(touchInput))
 	c.discussions = make(chan discussionResult, 2)
@@ -305,11 +307,24 @@ func (c *messageComposer) draft(chat int64) *messageDraft {
 	d := c.drafts[chat]
 	if d == nil {
 		d = &messageDraft{editor: widget.Editor{Submit: true, QuietFocus: quietFocus}}
+		if c.textOnly() || model.IsSecretDialog(chat) {
+			d.editor.MaxLen = 4096
+		}
 		c.drafts[chat] = d
 	}
 	return d
 }
+
+// A sender without the picker capability accepts plain text only.
+func (c *messageComposer) textOnly() bool {
+	_, picker := c.source.(model.ComposerStore)
+	return c.source != nil && !picker
+}
 func (c *messageComposer) request(l localization.Catalog, appendPage bool) {
+	picker, ok := c.source.(model.ComposerStore)
+	if !ok {
+		return
+	}
 	if !appendPage {
 		c.cancelFeatured()
 	}
@@ -335,7 +350,7 @@ func (c *messageComposer) request(l localization.Catalog, appendPage bool) {
 			case <-c.ctx.Done():
 			}
 		})
-		page, err := c.source.Picker(ctx, req)
+		page, err := picker.Picker(ctx, req)
 		select {
 		case c.results <- pickerResult{generation: generation, page: page, err: err, append: appendPage}:
 			c.invalidate()
@@ -541,7 +556,20 @@ func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
 	if strings.TrimSpace(d.editor.Text()) == "" {
 		return
 	}
-	c.submit(c.chat, model.OutgoingMessage{Schedule: when, Silent: silent, Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)})
+	msg := model.OutgoingMessage{Schedule: when, Silent: silent, Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)}
+	if c.consent.modal.Shown() {
+		return
+	}
+	// Telegram makes the preview of an ordinary message itself. Of a secret
+	// one it learns the link only if the user lets it.
+	if model.IsSecretDialog(c.chat) && c.previewSource() != nil {
+		if target := previewURL(msg.Text, msg.Entities); target != "" {
+			c.consent.open(c.chat, target, &msg)
+			c.invalidate()
+			return
+		}
+	}
+	c.submit(c.chat, msg)
 }
 
 func (c *messageComposer) textChanged(d *messageDraft) {
@@ -562,6 +590,11 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	}
 	d.pending = nil
 	d.err = nil
+	if s, ok := c.source.(*secretConversation); ok && strings.TrimSpace(next) != "" {
+		if store, ok := s.store.(interface{ SendSecretTyping(int64) }); ok {
+			store.SendSecretTyping(c.chat)
+		}
+	}
 	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
@@ -630,6 +663,17 @@ func (c *messageComposer) paidHidden(gtx layout.Context, chat int64) bool {
 }
 
 func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.Catalog, p *chatPage) {
+	if d := c.drafts[chat]; d != nil && d.restoring && d.reply != nil {
+		m, state, _ := p.referenced(chat, d.reply.Key.MessageID)
+		switch state {
+		case model.LookupFound:
+			d.reply = &m
+			d.restoring = false
+		case model.LookupGone:
+			d.reply = nil
+			d.restoring = false
+		}
+	}
 	c.walletInUserChat = c.queue == nil && p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
 	if hide := c.paidHidden(gtx, chat); hide != c.hidingPaid {
 		c.hidingPaid = hide
@@ -696,7 +740,14 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			if r.err == nil {
 				ofField := r.takesField || r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0
 				if ofField && d.editor.Text() == r.draft {
-					d.editor.SetText("")
+					if c.textOnly() || p.secret != nil {
+						// Forget the sent text, including the editor's undo stack.
+						delete(c.drafts, r.chat)
+						d = c.draft(r.chat)
+						c.editorWasLaid = false
+					} else {
+						d.editor.SetText("")
+					}
 					d.text = ""
 					d.entities = nil
 					d.restoreInlineDraft()
@@ -791,7 +842,7 @@ drained:
 		return
 	}
 	c.updateEdit(chat, p, l)
-	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	inlineAllowed := p.secret == nil && !c.textOnly() && permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
 	if jump := c.audioReturn; jump != nil && jump.chat == chat {
 		c.audioReturn = nil
 		if inlineAllowed && permissions.Allows(model.SendInline) && d.editing == nil && !d.sending {
@@ -840,6 +891,9 @@ drained:
 				continue
 			}
 			c.form = i + 1
+			if i == attachContact || i == attachPlace {
+				c.title, c.path = widget.Editor{SingleLine: true}, widget.Editor{SingleLine: true}
+			}
 			gtx.Execute(key.FocusCmd{Tag: &c.title})
 		}
 	}
@@ -849,7 +903,9 @@ drained:
 	if !d.sending && permissions.Allows(model.SendText) {
 		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
-		c.editKeys(gtx, chat, d, p)
+		if !c.textOnly() {
+			c.editKeys(gtx, chat, d, p)
+		}
 		if updateCopy(gtx, &d.editor, d.entities) {
 			c.textChanged(d)
 		}
@@ -893,7 +949,7 @@ drained:
 		}
 	}
 	c.updatePickerSearch(gtx)
-	pickerAllowed := permissions.Any(model.SendText | model.SendSticker | model.SendGIF)
+	pickerAllowed := !c.textOnly() && permissions.Any(model.SendText|model.SendSticker|model.SendGIF)
 	if p.scheduled.toggle.Clicked(gtx) && p.scheduled.offered(chat, d) {
 		c.pickerOpen, c.attachOpen, c.fieldMenu.open = false, false, false
 		gtx.Execute(key.FocusCmd{})
@@ -1231,7 +1287,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	}
 	d := c.draft(chat)
 	if d.err != nil && d.err != d.told {
-		p.toast.Show(composerErrorText(d.err, l))
+		if p.secret != nil {
+			// Files and texts wait for the connection: only an item of the
+			// picker, which may have to be downloaded, needs one.
+			item := d.pending != nil && d.pending.Item != nil
+			p.toast.Show(secretSendErrorText(d.err, item && !p.secret.online, l))
+		} else {
+			p.toast.Show(composerErrorText(d.err, l))
+		}
 	}
 	d.told = d.err
 	if m := c.askDelete; m != nil {
@@ -1398,7 +1461,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(iconWidth, row.Min.Y, max(iconWidth, s.X-iconWidth), s.Y), c.layoutRecording)
 			return layout.Dimensions{Size: s}
 		}
-		button(0, &c.attach, iconAttach, l.T("composer.attach"))
+		if !c.textOnly() {
+			button(0, &c.attach, iconAttach, l.T("composer.attach"))
+		}
 		far := c.farSlotOf(p, chat, d)
 		fieldLeft, fieldRight := c.fieldSides(gtx, p, chat, d, s.X, iconWidth)
 		// A bot's menu button, which opens its Mini App, is beside the
@@ -1438,7 +1503,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			c.forgetFar()
 			smileAt = s.X - iconWidth
 		}
-		button(smileAt, &c.smile, iconEmoji, l.T("composer.emoji"))
+		if !c.textOnly() {
+			button(smileAt, &c.smile, iconEmoji, l.T("composer.emoji"))
+		}
 		if p.bot.offered {
 			icon, label := p.toggleKeyboard(gtx, chat, l)
 			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
@@ -1481,7 +1548,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			if filter, ok := c.source.(model.LocalEmojiFilter); ok {
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
-			dims := formattedEditor(inner, &d.editor, l.T("composer.message"), d.entities, field)
+			hint := l.T("composer.message")
+			if p.secret != nil {
+				hint = l.T("secret_chat.message")
+			}
+			dims := formattedEditor(inner, &d.editor, hint, d.entities, field)
 			c.inline.placeholder(inner, d, dims.Size)
 			call := record.Stop()
 			transform := op.Offset(image.Pt(0, max(0, size.Y-(c.bar.margin-c.bar.margin/2)-dims.Size.Y))).Push(gtx.Ops)
@@ -1534,7 +1605,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			// Without this clip the menu's input region covers the surrounding chat
 			// and prevents the outside-click handler from closing the menu.
 			event.Op(gtx.Ops, &c.attachmentActions)
-			icons := [...]wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks, iconSend}
+			icons := [...]wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks, iconSend, iconPhone, iconPlace}
 			for position, i := range order {
 				title := l.T("composer." + attachActionID[i])
 				if i == attachGram {
@@ -1582,7 +1653,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Keep the form off the window's edge, where the capsule would start.
 		bar.Min.X, bar.Max.X = pad, max(pad, size.X-pad)
 	}
-	c.formLayout(gtx, bar, l)
+	c.formLayout(gtx, bar, l, p)
 	c.layoutFieldMenu(gtx, d, p, l)
 	return layout.Dimensions{Size: size}
 }
@@ -1600,13 +1671,16 @@ func (c *messageComposer) sendTasks(l localization.Catalog, choice delivery) {
 	c.submit(c.chat, msg)
 }
 
-func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog) {
+func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog, p *chatPage) {
 	if c.form != 0 {
 		c.formShown = c.form
 	}
 	form := c.formShown
 	w := min(gtx.Dp(420), bar.Dx())
 	h := min(gtx.Dp(330), max(0, bar.Min.Y-gtx.Dp(8)))
+	if form == attachContact+1 || form == attachPlace+1 {
+		h = min(h, gtx.Dp(224))
+	}
 	area := image.Rect(bar.Min.X, bar.Min.Y-gtx.Dp(8)-h, bar.Min.X+w, bar.Min.Y-gtx.Dp(8))
 	// A form opens from the attachment menu, at the composer's start.
 	c.formMenu.Layout(gtx, c.form != 0, area, menuFromBottomLeft, gtx.Dp(16), func(gtx layout.Context) layout.Dimensions {
@@ -1616,6 +1690,9 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 		event.Op(gtx.Ops, c)
 		if c.cancelForm.Clicked(gtx) {
 			c.form = 0
+		}
+		if p.secret != nil && (form == attachContact+1 || form == attachPlace+1) {
+			return c.privateForm(gtx, l, p.secret, form-1)
 		}
 		if c.browse.Clicked(gtx) && !c.choosing {
 			c.choosing = true
@@ -1690,9 +1767,23 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 	})
 }
 
+const (
+	attachGram    = 3
+	attachContact = 4
+	attachPlace   = 5
+)
+
+var attachActionID = [...]string{"photo", "file", "tasks", "wallet", "contact", "place"}
+
 func (c *messageComposer) attachmentOrder() []int {
+	if c.textOnly() {
+		return nil
+	}
 	var actions []int
 	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if model.IsSecretDialog(c.chat) {
+			return []int{0, 1, attachContact, attachPlace}
+		}
 		actions = append(actions, 0, 1, 2)
 	}
 	if c.walletSender(c.chat) != nil {

@@ -79,6 +79,11 @@ func messageParts(m model.Message) []model.Message {
 
 // selectionRights tells what may be done with the selected messages.
 func (p *chatPage) selectionRights() model.MessageRights {
+	if p.secret != nil {
+		// The same restriction applies to every private message. Only
+		// collect and sort the selected parts when deletion is requested.
+		return model.MessageRights{Delete: len(p.selection.selected) > 0 && !p.frozen.Frozen(), Everyone: true}
+	}
 	return p.rightsFor(p.selectedParts())
 }
 

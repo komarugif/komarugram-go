@@ -157,9 +157,9 @@ func TestCoverStreaks(t *testing.T) {
 		gtx.Now = now
 		gtx.Source = router.Source()
 		images.BeginFrame()
-		p.renderer.media.BeginFrame()
+		// It begins the frame of its media itself: begun on another clock
+		// before, a picture could be drawn over while the cover reads it.
 		p.Layout(gtx, localization.For("en"), true)
-		p.renderer.media.EndFrame()
 		images.EndFrame()
 		router.Frame(ops)
 		now = now.Add(time.Second / 60)

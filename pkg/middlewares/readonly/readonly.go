@@ -83,6 +83,26 @@ func Middleware() telegram.Middleware {
 				quiet.Increment = false
 				in = &quiet
 			}
+			// A positive input qts acknowledges the secret queue, even
+			// without an explicit messages.receivedQueue.
+			if diff, ok := in.(*tg.UpdatesGetDifferenceRequest); ok {
+				quiet := *diff
+				quiet.Qts = 0
+				if err := next.Invoke(ctx, &quiet, out); err != nil {
+					return err
+				}
+				// Continuing a slice that advances only qts would issue
+				// the same request forever with the acknowledgement removed.
+				if box, ok := out.(*tg.UpdatesDifferenceBox); ok {
+					if slice, ok := box.Difference.(*tg.UpdatesDifferenceSlice); ok {
+						st := slice.IntermediateState
+						if st.Pts == quiet.Pts && st.Date == quiet.Date && st.Qts > 0 {
+							return fmt.Errorf("continuing the secret queue: %w", Err)
+						}
+					}
+				}
+				return nil
+			}
 			return next.Invoke(ctx, in, out)
 		}
 	})

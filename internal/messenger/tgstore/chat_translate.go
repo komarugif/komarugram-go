@@ -41,6 +41,9 @@ var errUnknownPeer = errors.New("unknown chat")
 // chatPeer is the peer of chat, its thread's chat for a topic, and the
 // client to ask.
 func (s *Store) chatPeer(chat int64) (*tg.Client, peerRecord, int64) {
+	if model.IsSecretDialog(chat) {
+		return nil, peerRecord{}, 0
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()

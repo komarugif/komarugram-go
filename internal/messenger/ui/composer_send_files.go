@@ -57,6 +57,7 @@ type filesBox struct {
 	areaSize image.Point
 	// convert asks what to do with videos Telegram would not show as videos.
 	convert boxConvert
+	timer   *attachmentTimer
 	// results bring what the reading of files found out; generation tells
 	// which box opening they are for.
 	results    chan boxResult
@@ -103,12 +104,12 @@ type boxFile struct {
 	sendfiles.File
 	// thumb is the picture the file shows, nil for a file without one or
 	// until it is read; ready is set once the file has been looked at.
-	thumb           *image.RGBA
-	ready           bool
-	restrictionTold bool
-	remove          surface
-	// spoiler hides the photo or video under a spoiler, which hide toggles;
-	// blurred is its picture as shown then, made of blurredOf.
+	thumb              *image.RGBA
+	ready              bool
+	restrictionTold    bool
+	remove             surface
+	clock              surface
+	ttl                int
 	spoiler            bool
 	hide               surface
 	blurred, blurredOf *image.RGBA
@@ -168,7 +169,7 @@ func (b *filesBox) start(c *messageComposer, documents bool) {
 	b.generation++
 	// A clipboard reply belongs to this opening of the box.
 	b.paste = new(byte)
-	b.files, b.gif = nil, nil
+	b.files, b.gif, b.timer = nil, nil, nil
 	b.sendMenu = sendMenu{}
 	b.way = sendfiles.Way{Group: true, Documents: documents}
 	b.mode = tabRow{}
@@ -339,6 +340,8 @@ func boxThumbnail(ctx context.Context, ffmpeg string, f sendfiles.File) *image.R
 func (b *filesBox) close() {
 	b.generation++
 	b.files = nil
+	b.timer = nil
+	b.setCaption("", nil)
 	b.sendMenu = sendMenu{}
 	b.modal.Hide()
 	if b.convert.job != nil {
@@ -417,7 +420,7 @@ func (c *messageComposer) sendFiles(l localization.Catalog) {
 
 func (c *messageComposer) sendFilesWith(l localization.Catalog, choice delivery) {
 	b := &c.files
-	if !b.ready() || b.modal.closing {
+	if !b.ready() || b.modal.closing || b.timer != nil {
 		return
 	}
 	caption := strings.TrimSpace(b.caption.Text())
@@ -453,13 +456,26 @@ func (c *messageComposer) submitFiles(l localization.Catalog, choice delivery) {
 	}
 	b.syncCaption()
 	caption := (model.RichText{Text: b.captionText, Entities: b.captionEntities}).Trimmed()
-	paths := make([]string, len(b.files))
-	for i, f := range b.files {
-		paths[i] = f.Path
-	}
 	way := b.way
-	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: caption.Text, Entities: caption.Entities, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
-	for _, path := range paths {
+	files := &model.OutgoingFiles{
+		Paths: make([]string, len(b.files)), Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality,
+		Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way),
+		SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo(),
+	}
+	for i, f := range b.files {
+		files.Paths[i] = f.Path
+		if f.ttl != 0 {
+			if files.TTLs == nil {
+				files.TTLs = make([]int, len(b.files))
+				if !model.IsSecretDialog(c.chat) {
+					files.Group = false
+				}
+			}
+			files.TTLs[i] = f.ttl
+		}
+	}
+	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: caption.Text, Entities: caption.Entities, Files: files})
+	for _, path := range files.Paths {
 		if _, temporary := c.pasted[path]; temporary {
 			c.uploading[path] = true
 		}
@@ -511,10 +527,10 @@ func (c *messageComposer) replaceBoxPath(old, path string) {
 func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l localization.Catalog) {
 	b := &c.files
 	top := gtx
-	if b.viewing || b.convert.modal.Shown() {
+	if b.viewing || b.convert.modal.Shown() || b.timer != nil {
 		// Under the viewer, it takes no input: an event goes to who asks for
 		// it first, and this comes first, Escape closing the box. So under the
-		// dialog that asks about converting.
+		// conversion and timer dialogs.
 		gtx = gtx.Disabled()
 	}
 	b.take(l)
@@ -528,8 +544,10 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		b.tips = tooltips{}
 		return
 	}
-	if b.edit == nil && !b.modal.closing && !b.viewing && !b.convert.modal.Shown() {
+	if b.edit == nil && !b.modal.closing && !b.viewing && !b.convert.modal.Shown() && b.timer == nil {
 		target := c.targetFor(p, b.ready() && !c.draft(c.chat).sending, len(b.files) == 1 || b.gif != nil)
+		// What disappears once opened cannot wait for its date.
+		target.undated = target.undated || b.hasTimer()
 		if b.sendMenu.update(gtx, target, l, &b.send, func(choice delivery) { c.sendFilesWith(l, choice) }) {
 			gtx = gtx.Disabled()
 			if !b.sendMenu.open && !b.sendMenu.dialog.modal.Shown() {
@@ -556,9 +574,13 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	}
 	if tabbed && !b.modal.closing {
 		if next, ok := b.mode.Clicked(gtx, active, 2); ok {
-			active, b.way.Documents = next, next == filesDocumentTab
-			b.drag = boxDrag{}
-			b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
+			if next == filesDocumentTab && p.secret == nil && b.hasTimer() {
+				b.modal.Toast(l.T("files.timer_documents"))
+			} else {
+				active, b.way.Documents = next, next == filesDocumentTab
+				b.drag = boxDrag{}
+				b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
+			}
 		}
 	}
 	for _, f := range b.files {
@@ -576,7 +598,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	// What the buttons over the files do shows over all of the box.
 	tipArea := b.tips.begin(top)
 	defer func() {
-		if b.modal.Shown() {
+		if b.modal.Shown() && b.timer == nil {
 			b.tips.layout(top)
 		}
 		tipArea.Pop()
@@ -609,8 +631,15 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		// A picture dragged and let go where it was is not a click on it.
 		dragged := b.drag.active
 		for _, f := range b.files {
-			if f.hide.Clicked(gtx) && !dragged {
+			if f.hide.Clicked(gtx) && !dragged && p.secret == nil {
 				f.spoiler = !f.spoiler
+			}
+			if f.clock.Clicked(gtx) && !dragged && (p.canTimeAttachment(f) || f.ttl != 0) {
+				if g, ok := p.source.(model.GhostStore); p.secret == nil && ok && g.Ghost().SendLater && f.ttl == 0 {
+					b.modal.Toast(l.T("files.timer_scheduled"))
+				} else {
+					b.timer = newAttachmentTimer(f, p.secret != nil)
+				}
 			}
 		}
 		for i, f := range b.files {
@@ -675,7 +704,9 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 	if !b.modal.closing || b.emoji.drawn {
 		c.layoutBoxEmoji(top, p, l)
 	}
-	if !b.viewing {
+	if b.timer != nil {
+		b.layoutTimer(top, p.secret, l)
+	} else if !b.viewing {
 		b.sendMenu.over(top, l, &b.modal)
 		c.layoutConvert(top, l)
 	}
@@ -772,7 +803,13 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 		}))
 	}
 	if b.edit == nil && sendfiles.HasGroupOption(all) {
-		option(b.group, "group", l.T("files.group"))
+		if p.secret == nil && b.hasTimer() {
+			options = append(options, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.T("files.timer_separate"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+			}))
+		} else {
+			option(b.group, "group", l.T("files.group"))
+		}
 	}
 	if sendfiles.HasHighQualityOption(all, b.way) {
 		option(b.quality, "quality", l.T("files.quality"))
@@ -1151,12 +1188,28 @@ func (c *messageComposer) layoutTile(gtx layout.Context, p *chatPage, f *boxFile
 	offset(gtx, image.Pt(size.X-d-gtx.Dp(6), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
 		return removeButton(gtx, &c.files.tips, &f.remove, d, l.T("files.remove"))
 	})
-	// Beside it, the one that hides it under a spoiler, or shows it again.
-	hide, name := iconBlurOn, l.T("files.spoiler")
-	if f.spoiler {
-		hide, name = iconBlurOff, l.T("files.spoiler_off")
+	if p.secret == nil && (p.canTimeAttachment(f) || f.ttl != 0) {
+		// Leave room for both the spoiler and remove buttons on narrow tiles.
+		at := image.Pt(gtx.Dp(6), gtx.Dp(6))
+		if size.X < 3*d+gtx.Dp(20) {
+			at.Y = size.Y - d - gtx.Dp(6)
+		}
+		offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+			return f.timerButton(gtx, &c.files.tips, d, l)
+		})
 	}
+	// Beside remove, the secret chat timer or the spoiler toggle.
 	offset(gtx, image.Pt(size.X-2*d-gtx.Dp(10), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
+		if p.secret != nil {
+			if !f.ready {
+				return layout.Dimensions{}
+			}
+			return f.timerButton(gtx, &c.files.tips, d, l)
+		}
+		hide, name := iconBlurOn, l.T("files.spoiler")
+		if f.spoiler {
+			hide, name = iconBlurOff, l.T("files.spoiler_off")
+		}
 		return boxIconButton(gtx, &c.files.tips, &f.hide, d, name, hide)
 	})
 	return layout.Dimensions{Size: size}
@@ -1257,6 +1310,12 @@ func (c *messageComposer) layoutFileRow(gtx layout.Context, p *chatPage, f *boxF
 					return label(gtx, details, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 				}),
 			)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if (p.secret == nil && f.ttl == 0) || !f.ready {
+				return layout.Dimensions{}
+			}
+			return f.timerButton(gtx, &c.files.tips, gtx.Dp(32), l)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			d := gtx.Dp(32)

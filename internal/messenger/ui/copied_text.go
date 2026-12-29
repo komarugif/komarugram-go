@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"crypto/sha256"
 	"io"
 	"slices"
 	"strings"
@@ -19,20 +20,23 @@ import (
 // copied is the formatted text the client put on the clipboard last. The
 // clipboard takes plain text, so its formatting is kept here for the fields of
 // every window and account, and is that of what is pasted while the clipboard
-// has the same text.
+// has the same text. Of the text there is only a digest: one of a secret chat
+// does not stay in memory after it.
 var copied struct {
 	sync.Mutex
-	model.RichText
+	sum      [sha256.Size]byte
+	entities []model.Entity
 }
 
 // copyRich puts t on the clipboard, with html beside it when there is some, and
 // keeps its formatting for pasting.
 func copyRich(gtx layout.Context, t model.RichText, html []byte) {
 	copied.Lock()
-	copied.RichText = model.RichText{Text: pastedText(t.Text), Entities: slices.Clone(t.Entities)}
-	if copied.Text != t.Text {
+	text := pastedText(t.Text)
+	copied.sum, copied.entities = sha256.Sum256([]byte(text)), slices.Clone(t.Entities)
+	if text != t.Text {
 		// The offsets are those of the text as it was.
-		copied.Entities = nil
+		copied.entities = nil
 	}
 	copied.Unlock()
 	gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(t.Text)), HTML: html})
@@ -43,10 +47,10 @@ func copyRich(gtx layout.Context, t model.RichText, html []byte) {
 func copiedEntities(text string) []model.Entity {
 	copied.Lock()
 	defer copied.Unlock()
-	if text == "" || copied.Text != text {
+	if text == "" || copied.sum != sha256.Sum256([]byte(text)) {
 		return nil
 	}
-	return slices.Clone(copied.Entities)
+	return slices.Clone(copied.entities)
 }
 
 // pastedText is text of the clipboard with the line ends of a message, as a

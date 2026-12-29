@@ -90,8 +90,10 @@ type pickerEdit struct {
 // that is recent when it is the recent stickers'.
 func (c *messageComposer) itemActions(p *chatPage, item model.PickerItem, recent bool) []pickerAction {
 	var out []pickerAction
-	if (c.tab == model.PickerGIF || c.tab == model.PickerStickers) && c.canScheduleMedia(p, model.OutgoingMessage{Item: &item}) {
-		out = append(out, pickerSchedule)
+	if (c.tab == model.PickerGIF || c.tab == model.PickerStickers) && c.canDeliverMedia(p, model.OutgoingMessage{Item: &item}) {
+		if c.schedules() {
+			out = append(out, pickerSchedule)
+		}
 		if c.canSendOnline(p) {
 			out = append(out, pickerOnline)
 		}
@@ -165,7 +167,7 @@ func (c *messageComposer) itemMenuUpdate(gtx layout.Context, p *chatPage, l loca
 				item := m.item
 				c.scheduleMedia(gtx, p, l, model.OutgoingMessage{Item: &item})
 			case pickerOnline, pickerSilent:
-				if c.canScheduleMedia(p, model.OutgoingMessage{Item: &m.item}) && (a == pickerSilent || c.canSendOnline(p)) {
+				if c.canDeliverMedia(p, model.OutgoingMessage{Item: &m.item}) && (a == pickerSilent || c.canSendOnline(p)) {
 					c.chooseWith(gtx, m.tab, m.item, delivery{when: model.Schedule{WhenOnline: a == pickerOnline}, silent: a == pickerSilent})
 				}
 			case pickerCaption:

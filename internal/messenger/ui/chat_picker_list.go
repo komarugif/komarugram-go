@@ -156,7 +156,10 @@ func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, 
 				detail = "@" + name
 			}
 		}
-		return f.row(gtx, c, l.ChatTitle(c), detail, avatar, f.selection[c.ID], false)
+		if isSecret(c) {
+			detail = l.T("secret_chat.title")
+		}
+		return f.row(gtx, c, recipientTitle(l, c), detail, avatar, f.selection[c.ID], false)
 	}
 	return f.keys.Field(gtx, &f.search, func(gtx layout.Context) layout.Dimensions {
 		return f.list.Layout(gtx, len(targets), row)
@@ -191,10 +194,10 @@ func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights 
 	match := f.filterChats(gtx)
 	var saved, out []model.Chat
 	for _, c := range chats {
-		if (match != nil && !match(c)) || (rights != nil && !rights.CanSend(c.ID)) {
+		if (match != nil && !match(c)) || (rights != nil && !isSecret(c) && !rights.CanSend(c.ID)) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(l.ChatTitle(c)), query) {
+		if query != "" && !strings.Contains(strings.ToLower(recipientTitle(l, c)), query) {
 			if f.usernames == nil || handle == "" || !strings.Contains(strings.ToLower(f.usernames.Username(c.ID)), handle) {
 				continue
 			}
@@ -214,8 +217,9 @@ func pickerAvatar(gtx layout.Context, c model.Chat, title string, draw avatarLay
 	if draw == nil {
 		draw = avatar
 	}
+	id, kind := recipientAvatar(c)
 	if progress == 0 {
-		return draw(gtx, c.ID, c.Kind, title, 40)
+		return draw(gtx, id, kind, title, 40)
 	}
 	sc := scheme(gtx)
 	tone, on := sc.Primary.Color, sc.Primary.OnColor
@@ -233,7 +237,7 @@ func pickerAvatar(gtx layout.Context, c model.Chat, title string, draw avatarLay
 	side := unit.Dp(40 - 6*progress)
 	inset := (d - gtx.Dp(side)) / 2
 	photo := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
-	draw(gtx, c.ID, c.Kind, title, side)
+	draw(gtx, id, kind, title, side)
 	photo.Pop()
 	badge, border := gtx.Dp(18), gtx.Dp(2)
 	corner := d - badge
@@ -266,8 +270,13 @@ func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail s
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
 	// A check box to accessibility, named by the chat's title.
+	name := title
+	if isSecret(c) {
+		// The peer has an ordinary chat of the same name.
+		name = detail + ", " + title
+	}
 	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor,
-		button: title, role: semantic.CheckBox, checkable: true, selected: checked}
+		button: name, role: semantic.CheckBox, checkable: true, selected: checked}
 	content := func(gtx layout.Context) layout.Dimensions {
 		avatarPx := gtx.Dp(40)
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
@@ -292,7 +301,20 @@ func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail s
 		text.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-right, 0), size.Y)}
 		macro := op.Record(gtx.Ops)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(text, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			if !isSecret(c) {
+				return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			}
+			// The lock is right after the name, however short it is.
+			px, gap := gtx.Dp(16), gtx.Dp(6)
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-px-gap)
+				return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				offset(gtx, image.Pt(gap, 0), func(gtx layout.Context) layout.Dimensions {
+					return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, secretAccent(gtx)) })
+				})
+				return layout.Dimensions{Size: image.Pt(px+gap, px)}
+			}))
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if detail == "" {
 				return layout.Dimensions{}

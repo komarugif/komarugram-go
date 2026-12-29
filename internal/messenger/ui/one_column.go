@@ -39,6 +39,9 @@ func clickedAway(gtx layout.Context, c interface{ Clicked(layout.Context) bool }
 // chatOpen reports whether the page is a chat's, or of the comments or the
 // topic open over it.
 func (a *App) chatOpen() bool {
+	if a.secrets.inChat() {
+		return true
+	}
 	if !a.section.showsChats() {
 		return false
 	}
@@ -52,6 +55,14 @@ func (a *App) chatOpen() bool {
 // leaveChat goes from the open chat to the list of chats. The chat keeps its
 // draft and its place in the history, as when another one is opened.
 func (a *App) leaveChat() {
+	if a.secrets.inChat() {
+		a.secrets.leave()
+		return
+	}
+	a.leaveCloudChat()
+}
+
+func (a *App) leaveCloudChat() {
 	a.cancelRecordings()
 	if a.info != nil && a.info.visible {
 		a.info.Close()

@@ -35,7 +35,7 @@ const (
 
 // saveWayOf is what saving m's file does, saveNone when it cannot be saved.
 func (p *chatPage) saveWayOf(m model.Message) saveWay {
-	if m.Media == nil || m.Media.ID == "" || m.NoForwards || len(m.Attachments) > 1 {
+	if m.Media == nil || m.Media.ID == "" || !mayKeep(m) || len(m.Attachments) > 1 {
 		return saveNone
 	}
 	_, downloads := p.source.(model.Downloader)

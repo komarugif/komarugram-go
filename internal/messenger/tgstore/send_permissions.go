@@ -65,6 +65,9 @@ func channelChangesInfo(ch *tg.Channel) bool {
 	return !ch.BannedRights.ChangeInfo
 }
 func (s *Store) SendPermissions(chat int64) model.SendPermissions {
+	if model.IsSecretDialog(chat) {
+		return model.SendPermissions{Unavailable: true}
+	}
 	thread := isThread(chat)
 	chat = s.realChat(chat)
 	s.history.mu.Lock()

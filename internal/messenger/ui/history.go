@@ -198,6 +198,7 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
+	secret             *secretPage
 	reactNews          func(model.Message, model.Reaction)
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
@@ -286,8 +287,9 @@ type chatPage struct {
 	prefs   *preferences.Store
 	account func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
-	chatSearch chatSearch
-	chatMenu   chatMenu
+	chatSearch   chatSearch
+	chatMenu     chatMenu
+	historyTimer historyTimerDialog
 	// glide is the history's way to a message, nil when it is on none, and
 	// tint what tells the message it went to; infoAsked, set when the menu
 	// asks for the chat's info.
@@ -385,13 +387,14 @@ type chatPage struct {
 	// sender's name.
 	statusSet chan emojiSetResult
 	// readOutbox is the newest of the account's messages the chat read.
-	readOutbox model.MessageID
-	direct     bool // the chat of a channel's direct messages
-	linkModal  modal
-	source     model.ConversationStore
-	media      *chatmedia.Manager
-	animate    bool
-	chat       int64
+	readOutbox  model.MessageID
+	direct      bool // the chat of a channel's direct messages
+	previewLink surface
+	linkModal   modal
+	source      model.ConversationStore
+	media       *chatmedia.Manager
+	animate     bool
+	chat        int64
 	// forgot is the chat forget dropped, to be loaded again, not left;
 	// jumping, that it is loaded again so, until its messages come: the
 	// ring of the load is the one over the buttons, not the empty page's.
@@ -1091,7 +1094,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
-		if p.restored && !p.newerBelow && !history.HasNewer {
+		if p.secret == nil && p.restored && !p.newerBelow && !history.HasNewer {
 			p.announceNew(history.Messages, known, l)
 		}
 	} else {
@@ -1295,6 +1298,14 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			}
 		}
 		if len(p.messages) == 0 {
+			if p.secret != nil && len(p.leavings) > 0 {
+				// Let the last bubbles leave before showing the key button.
+				p.moves = nil
+				p.layoutLeaving(gtx, l)
+				if len(p.leavings) > 0 {
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				}
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
 				if p.jumping {
@@ -1320,6 +1331,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 						p.overlayTold = p.overlayFailed
 					}
 					return pill(gtx, l.T(p.overlayTold))
+				}
+				if p.secret != nil {
+					return textIconButton(gtx, &p.secret.compare, l.T("secret_chat.key"), sc.Primary.Color, iconSecretKey)
 				}
 				return pill(gtx, l.T("history.empty"))
 			})
@@ -1550,6 +1564,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.composer.layoutConfirm(gtx, p, l)
 		p.composer.layoutLinkDialog(gtx, l)
 		p.composer.layoutFilesBox(gtx, p, l)
+		p.composer.consent.layout(gtx, p.composer, l)
 		if d := &p.composer.sendMenu.dialog; d.modal.Shown() {
 			d.layout(gtx, l)
 		}
@@ -2097,6 +2112,13 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 	if p.cancel.Clicked(gtx) {
 		p.linkModal.Close()
 	}
+	offer := p.secret != nil && p.composer != nil && p.composer.previewSource() != nil
+	if offer && p.previewLink.Clicked(gtx) {
+		p.composer.consent.open(p.chat, p.link, nil)
+		p.linkModal.Hide()
+		p.link = ""
+		return
+	}
 	p.linkSite.Update(gtx)
 	if p.open.Clicked(gtx) {
 		target := p.link
@@ -2115,6 +2137,11 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, p.link, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 8)
 				}),
+			}
+			if offer {
+				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return textButton(gtx, &p.previewLink, l.T("preview.title"))
+				}))
 			}
 			if p.siteBrowser != nil && p.siteBrowser() {
 				children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

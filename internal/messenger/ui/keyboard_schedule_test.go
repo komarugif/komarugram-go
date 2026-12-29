@@ -163,7 +163,7 @@ func TestKeyboardScheduledPage(t *testing.T) {
 func TestKeyboardCaptionEmoji(t *testing.T) {
 	w, p, d := newChatKeys(t)
 	c := p.composer
-	page, err := c.source.Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
+	page, err := c.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
 	if err != nil {
 		t.Fatal(err)
 	}

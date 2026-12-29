@@ -12,6 +12,9 @@ import (
 )
 
 func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.MessageID, revoke bool) error {
+	if model.IsSecretDialog(chat) {
+		return errUnknownPeer
+	}
 	chat = s.realChat(chat)
 	c := s.history
 	c.mu.Lock()

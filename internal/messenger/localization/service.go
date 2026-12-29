@@ -461,8 +461,10 @@ func (c Catalog) callDuration(seconds int64) string {
 func (c Catalog) ttl(seconds int64) string {
 	const day = 86400
 	switch {
-	case seconds == 5:
-		return c.Count("duration.seconds", 5, nil)
+	case seconds < 60 || seconds%60 != 0:
+		return c.Count("duration.seconds", int(seconds), nil)
+	case seconds < 3600 || seconds%3600 != 0:
+		return c.Count("duration.minutes", int(seconds/60), nil)
 	case seconds < day:
 		return c.Count("duration.hours", int(seconds/3600), nil)
 	case seconds < 7*day:

@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/ui"
 	"komarugram/internal/notify"
 )
@@ -52,7 +53,7 @@ func viewOf(app *ui.App, locked bool) noticeView {
 // for one; a click opens it.
 func showNotice(notifier notify.Notifier, g preferences.Global, account string, view noticeView, n model.MessageNotice, avatar func() image.Image, open func(token string)) {
 	if note, ok := noticeFor(g, account, view, n, localization.For(g.Language)); ok {
-		if runtime.GOOS == "windows" && !view.locked && g.Notify.Name {
+		if n.Chat.Kind != model.KindSecret && runtime.GOOS == "windows" && !view.locked && g.Notify.Name {
 			note.Icon = avatar()
 		}
 		note.Open = open
@@ -159,6 +160,7 @@ func standing(g preferences.Global, runs bool) *notify.Standing {
 // the notifications: it reads the chats of an account once.
 func (h *accountWindows) noticeReader() func(tag string) bool {
 	chats := map[string][]model.Chat{}
+	private := map[string]map[int]bool{}
 	return func(tag string) bool {
 		id, chat, ok := readNoticeTag(tag)
 		if !ok {
@@ -169,6 +171,22 @@ func (h *accountWindows) noticeReader() func(tag string) bool {
 		h.mu.Unlock()
 		if gone || session == nil {
 			return gone
+		}
+		if wire := model.SecretChatID(chat); wire != 0 {
+			// FolderDialogs deliberately excludes these. Keep only the
+			// read flags for this pass, and leave notices up while locked
+			// storage is unavailable.
+			if private[id] == nil && session.store.SecretHasInbox() {
+				rows, err := session.store.SecretAction(session.ctx, secretchat.List, 0, 0)
+				if err != nil {
+					return false
+				}
+				private[id] = make(map[int]bool, len(rows))
+				for _, c := range rows {
+					private[id][c.ID] = c.Unread == 0
+				}
+			}
+			return private[id][wire]
 		}
 		if chats[id] == nil {
 			chats[id] = session.store.FolderDialogs()
@@ -198,7 +216,7 @@ func noticeKind(p preferences.Notify, kind model.ChatKind) (string, bool) {
 // noticeText is what a notification says: as much as the settings let it
 // show, and nothing of the message while the window is locked.
 func noticeText(n model.MessageNotice, p preferences.Notify, locked bool, l localization.Catalog) (title, body string) {
-	if locked || !p.Name {
+	if n.Chat.Kind == model.KindSecret || locked || !p.Name {
 		return l.T("app.title"), l.T("notify.new_message")
 	}
 	title = l.ChatTitle(n.Chat)

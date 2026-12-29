@@ -148,8 +148,14 @@ func (c *messageComposer) pickerRows(width, cell int, l localization.Catalog) []
 			}
 		}
 	}
-	for _, pack := range c.page.Packs {
+	for i := range c.page.Packs {
+		pack := &c.page.Packs[i]
 		if c.selectedPack == 0 || c.selectedPack == pack.ID {
+			if model.IsSecretDialog(c.chat) && pack.Ref.Type != "" && c.tab == model.PickerStickers {
+				rows = append(rows, pickerRow{title: pack.Title, featured: pack, pack: pack.ID})
+				addItems(pack.Items, nil, 0, pack.ID)
+				continue
+			}
 			add(pack.Title, pack.Items, 0, pack.ID)
 		}
 	}

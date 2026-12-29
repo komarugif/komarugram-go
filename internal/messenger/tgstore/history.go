@@ -20,6 +20,7 @@ import (
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/pkg/dcpool"
 	"komarugram/pkg/middlewares/readonly"
@@ -297,6 +298,9 @@ func (s *Store) Configure(ctx context.Context, account, path string, p *security
 	if err := s.configureCache(ctx, account, path, p); err != nil {
 		return err
 	}
+	if err := s.restoreMediaTimers(ctx); err != nil {
+		return err
+	}
 	if err := s.restoreOutgoing(ctx); err != nil {
 		return err
 	}
@@ -335,6 +339,9 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		s.inline.recent.data = rating
 		s.inline.recent.mu.Unlock()
 		c.cache = cache
+		if k := s.keepSettings.Load(); k != nil {
+			cache.SetKeep(k.Deleted, k.Edits)
+		}
 		j := &s.journal
 		j.mu.Lock()
 		j.wake, j.stop = make(chan struct{}, 1), make(chan struct{})
@@ -429,6 +436,9 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	if s.mediaTimers.stop != nil {
+		close(s.mediaTimers.stop)
+	}
 	s.money.disconnect()
 	s.stopChecks()
 	langpack.Unwatch(s)
@@ -496,9 +506,31 @@ func (s *Store) Attach(client *telegram.Client) {
 }
 
 func (s *Store) Updates() *updates.Manager {
+	return updates.New(s.updateConfig())
+}
+
+// UpdatesWithInbox is the account's update path once a protected secret
+// inbox is available. The host must create a fresh manager on reconnect.
+func (s *Store) UpdatesWithInbox(inbox *secretchat.Inbox) *secretchat.Manager {
+	s.ghost.mu.Lock()
+	readOnly := s.ghost.silent
+	s.ghost.mu.Unlock()
+	m := secretchat.NewManager(s.updateConfig(), inbox, readOnly)
+	m.OnTyping = s.secretTyping
+	return m
+}
+
+func (s *Store) RunSecrets(ctx context.Context, api secretchat.ExchangeAPI, inbox *secretchat.Inbox) error {
+	s.secretConnected.Store(true)
+	s.secretChanged()
+	defer func() { s.secretConnected.Store(false); s.secretChanged() }()
+	return s.Secrets.Run(ctx, api, inbox, s.secretChanged)
+}
+
+func (s *Store) updateConfig() updates.Config {
 	// It starts from the state kept, and brings what was missed since.
 	s.history.held.Store(false)
-	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
+	return updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
 			s.refreshScheduledQueues()
@@ -513,7 +545,7 @@ func (s *Store) Updates() *updates.Manager {
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
-		}})
+		}}
 }
 
 // endLive ends the live span of chat, or of every chat for 0: updates were
@@ -954,6 +986,9 @@ func (s *Store) reveal(chat int64, id model.MessageID, atEnd bool) {
 }
 
 func (s *Store) History(chat int64) model.History {
+	if model.IsSecretDialog(chat) {
+		return model.History{}
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1014,6 +1049,9 @@ func (s *Store) Layouts(chat int64, env model.RenderEnvironment) []model.Message
 	return ls
 }
 func (s *Store) LoadOlder(chat int64) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		s.loadOlderComments(chat)
 		return
@@ -1021,6 +1059,9 @@ func (s *Store) LoadOlder(chat int64) {
 	s.page(chat, -1)
 }
 func (s *Store) LoadNewer(chat int64) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		s.loadNewerComments(chat)
 		return
@@ -1811,6 +1852,15 @@ func (s *Store) finishPageAt(epoch uint64, chat int64, dir int, msgs []model.Mes
 // ingest serializes persistence with incoming updates. A response started before
 // an edit cannot overwrite that edit, even when the network response arrives last.
 func (s *Store) ingest(ctx context.Context, raw []tg.MessageClass, live bool, start uint64) ([]model.Message, error) {
+	// A spent attachment can arrive as an edit or in a history page.
+	// Never overwrite the original with the empty constructor.
+	for _, one := range raw {
+		if m, ok := one.(*tg.Message); ok && expiredAttachment(m) {
+			if err := s.expireCloudMedia(ctx, peerID(m.PeerID), m.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	c := s.history
 	c.apply.Lock()
 	defer c.apply.Unlock()
@@ -1933,6 +1983,9 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 			continue
 		}
 		m, ref := convertMessage(account, r, names)
+		if m.MediaTTL > 0 && m.Media == nil {
+			continue
+		}
 		if m.ViaBotID != 0 {
 			if u := usernames[m.ViaBotID]; u != "" {
 				m.ViaBot = u
@@ -2022,6 +2075,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateEncryption:
+			// A provisioned account routes these to the inbox instead.
+			s.Secrets.Observe(u.Chat, s.Me().ID)
+			s.secretChanged()
 		case *tg.UpdateNewScheduledMessage, *tg.UpdateDeleteScheduledMessages:
 			if err := s.spare("update scheduled messages", s.applyScheduledUpdate(ctx, u)); err != nil {
 				return err
@@ -2162,9 +2219,9 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdatePinnedChannelMessages:
 			s.applyPinned(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.Messages, u.Pinned)
 		case *tg.UpdateReadMessagesContents:
-			s.contentsRead(0, u.Messages)
+			s.contentsRead(0, u.Messages, u.Date)
 		case *tg.UpdateChannelReadMessagesContents:
-			s.contentsRead(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.Messages)
+			s.contentsRead(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.Messages, 0)
 		case *tg.UpdateChannelMessageViews:
 			s.changeMessage(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.ID, func(m *model.Message) { m.Views = max(m.Views, u.Views) })
 		case *tg.UpdateUserTyping:
@@ -2809,6 +2866,9 @@ func (s *Store) Disconnect() {
 // HistorySince avoids copying the entire loaded history on animation frames.
 // Status flags are always returned; message snapshots change only on mutation.
 func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) {
+	if model.IsSecretDialog(chat) {
+		return model.History{}, false
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()

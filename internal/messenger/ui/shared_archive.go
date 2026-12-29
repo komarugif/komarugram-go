@@ -75,7 +75,7 @@ func (j *archiveJob) state() model.ArchiveProgress {
 
 // messagesShown tells whether the info has the row of the chat's messages.
 func (p *chatInfo) messagesShown() bool {
-	return p.archiver != nil && p.chat.ID != 0 && !p.closed && p.chat.Kind != model.KindCommunity
+	return p.private.id == 0 && p.archiver != nil && p.chat.ID != 0 && !p.closed && p.chat.Kind != model.KindCommunity
 }
 
 // askMessageCounts has the counts of the chat's messages read: the cache's at

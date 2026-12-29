@@ -567,7 +567,7 @@ func keyboardRender(t *testing.T) {
 		save("calendar")
 		w.press(key.NameEscape)
 		w.frames(30)
-		gifs, err := c.source.Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
+		gifs, err := c.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -35,6 +35,7 @@ import (
 	"komarugram/internal/messenger/peerbadges"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/storage"
 	"komarugram/internal/messenger/tgstore"
@@ -1143,6 +1144,7 @@ var _ model.Accounts = (*accountWindows)(nil)
 // stops is told by the account's window, which offers to make it again,
 // unless Telegram ended the session: that has a dialog of its own.
 func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, store *tgstore.Store) {
+	defer store.UseSecretInbox(nil)
 	keepConnected(ctx, func(ctx context.Context) error {
 		err := h.runStore(ctx, a, store)
 		if err != nil && ctx.Err() == nil {
@@ -1221,7 +1223,26 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 		store.Remember(model.Profile{ID: a.UserID, FirstName: card.FirstName, LastName: card.LastName,
 			Username: card.Username, Phone: card.Phone, Badges: model.Badges{Premium: card.Premium}, DC: a.DC})
 	}
-	err := h.runClient(ctx, a, store)
+	var err error
+	defer func() { store.Secrets.Stop(errors.Join(err, context.Canceled)) }()
+	for {
+		err = h.runClient(ctx, a, store)
+		if !errors.Is(err, secretchat.ErrSwitch) || ctx.Err() != nil {
+			break
+		}
+		if err = store.UseSecretInbox(nil); err != nil {
+			break
+		}
+		store.Secrets.Switch(ctx, func(ctx context.Context) error {
+			i, err := h.manager.SecretInbox(ctx, a, true)
+			if err != nil {
+				return err
+			}
+			return i.Close()
+		}, func(ctx context.Context) error {
+			return h.manager.RetireSecretInbox(ctx, a)
+		})
+	}
 	if why := tgstore.SessionEnd(err); why != model.SessionAlive {
 		// The window asks whether to log out; the account stays until then.
 		store.EndSession(why)
@@ -1232,6 +1253,8 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
+	keep := h.preferences.VisibilityOf(a.ID).Keep
+	store.SetKeep(model.Keep{Deleted: keep.Deleted, Edits: keep.Edits})
 	store.SetAutoPolicy(storage.AutoPolicy(h.preferences.Global().AutoDownload))
 	unlock := h.storageLocks.Lock(a.ID)
 	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
@@ -1241,13 +1264,57 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 	}
 	defer store.Disconnect()
 	store.SetLocalPremium(model.LocalPremium(h.preferences.LocalPremiumOf(a.ID)))
-	manager := store.Updates()
+	// A missing or locked provisioned inbox must stop the connection
+	// before an ordinary getDifference can acknowledge its queue.
+	// One opened before stays: two on one database would each write the
+	// state of a chat over the other's.
+	inbox := store.SecretInbox()
+	if inbox == nil {
+		var err error
+		if inbox, err = h.manager.SecretInbox(ctx, a, false); err != nil {
+			return err
+		}
+	}
+	var manager interface {
+		telegram.UpdateHandler
+		hook.AffectedHandler
+	}
+	var runUpdates func(context.Context, *telegram.Client) error
+	ready := make(chan struct{})
+	options := updates.AuthOptions{OnStart: func(context.Context) { close(ready) }}
+	if inbox == nil {
+		m := store.Updates()
+		manager = m
+		runUpdates = func(ctx context.Context, client *telegram.Client) error {
+			return m.Run(ctx, client.API(), a.UserID, options)
+		}
+	} else {
+		if err := store.UseSecretInbox(inbox); err != nil {
+			return err
+		}
+		m := store.UpdatesWithInbox(inbox)
+		manager = m
+		runUpdates = func(ctx context.Context, client *telegram.Client) error {
+			return m.Run(ctx, client.API(), a.UserID, options)
+		}
+	}
 	return h.manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
 		store.Attach(client)
 		group, runCtx := errgroup.WithContext(ctx)
 		group.Go(func() error {
-			return manager.Run(runCtx, client.API(), a.UserID, updates.AuthOptions{OnStart: func(context.Context) {}})
+			return runUpdates(runCtx, client)
 		})
+		if !h.readOnly {
+			group.Go(func() (err error) {
+				defer crash.Recover("secret chat exchanges", func(p *crash.Panic) { err = p })
+				select {
+				case <-runCtx.Done():
+					return runCtx.Err()
+				case <-ready:
+					return store.RunSecrets(runCtx, client.API(), inbox)
+				}
+			})
+		}
 		group.Go(func() error {
 			if err := store.Load(runCtx, client.API()); err != nil {
 				return err

@@ -1029,6 +1029,12 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 			}), layout.Rigid(layout.Spacer{Width: 3}.Layout))
 		}
 	}
+	if !m.ExpiresAt.IsZero() {
+		items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return secretCountdown{until: m.ExpiresAt, ttl: m.LifeTime}.line(gtx, l, col)
+		}))
+		text(" · ")
+	}
 	text(footerText(gtx, m, l))
 	if state != model.SendNone {
 		items = append(items, layout.Rigid(layout.Spacer{Width: 3}.Layout), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1041,6 +1047,9 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 // footerText is the line of a message's time: who signed it, whether it
 // was edited or deleted, with the look's marks, and the time.
 func footerText(gtx layout.Context, m model.Message, l localization.Catalog) string {
+	if m.LocalStatus != "" {
+		return m.LocalStatus + " · " + m.Date.Local().Format(timeFormat(gtx))
+	}
 	look := lookOf(gtx)
 	key := footerKey{date: m.Date.Unix(), format: timeFormat(gtx), author: m.PostAuthor}
 	_, key.zone = m.Date.Local().Zone()
@@ -1611,6 +1620,9 @@ const replyTextMost = 144
 // name: its sender, or in a chat with one person that person, whom
 // Telegram does not name in the messages they send there.
 func (p *chatPage) quotedSender(replied model.Message) (int64, string) {
+	if p.kind == model.KindSecret && !replied.Outgoing {
+		return replied.SenderID, p.title
+	}
 	if replied.SenderID == 0 && !replied.Outgoing && (p.kind == model.KindUser || p.kind == model.KindBot) {
 		return replied.Key.ChatID, p.title
 	}

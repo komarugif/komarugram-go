@@ -55,6 +55,7 @@ import (
 // the rest downloads ahead. A format none of them takes opens in the
 // external player.
 type audioPlayer struct {
+	timed      cloudView
 	plainBar   atomic.Bool
 	lyricsFile *audioFile
 	changed    func(music bool) // Update the music window after a transport change.
@@ -179,7 +180,8 @@ type audioState struct {
 	progress float32
 	elapsed  time.Duration
 	duration time.Duration
-	// uploading says the file is on its way to Telegram, uploaded how far it
+	// uploading says the file is on its way to Telegram, or that a timed one
+	// is on its way from it (chatPage.transferring), uploaded how far it
 	// went: a ring of it takes the button, whose cross cancels it.
 	uploading bool
 	uploaded  float32
@@ -232,7 +234,12 @@ func openFile(ctx context.Context, source model.ConversationStore, m model.Messa
 	if s, ok := source.(interface {
 		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
 	}); ok && m.Media.Size > 0 && !strings.HasPrefix(m.Media.ID, "inline/") {
-		r, size, closeStream, err := s.MediaStream(context.Background(), m)
+		streamCtx := context.Background()
+		if m.TimedMedia() || model.IsSecretDialog(m.Key.ChatID) {
+			// Nothing of a secret chat goes on loading once it is left.
+			streamCtx = ctx
+		}
+		r, size, closeStream, err := s.MediaStream(streamCtx, m)
 		if err != nil {
 			return nil, err
 		}
@@ -504,6 +511,19 @@ type audioStep struct {
 // start is toggleIn moving to seek, unless it is nil; externalAt is the
 // time the external player is to start at when no decoder here takes m.
 func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, step audioStep) {
+	if p.secret != nil && p.secret.pauseMusic != nil {
+		// Its player is not the window's: the two would play at once.
+		p.secret.pauseMusic()
+	}
+	if p.secret != nil && timedSecretMedia(m) {
+		if step.from == (model.MessageKey{}) {
+			p.secret.requestOpen(m, func() {
+				v.mu.Lock()
+				v.startLocked(p, list, m, seek, externalAt, step)
+			})
+		}
+		return
+	}
 	v.mu.Lock()
 	v.startLocked(p, list, m, seek, externalAt, step)
 }
@@ -674,6 +694,9 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	release := func() {
 		releaseDecoder()
 		f.close()
+		if p.secret != nil {
+			clear(f.data)
+		}
 		if video != nil {
 			video.close()
 		}
@@ -702,9 +725,14 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 			})
 		}
 	}
+	var timed cloudView
+	if err == nil && ctx.Err() == nil && m.TimedMedia() && !timed.begin(p.source, m) {
+		err = context.Canceled
+	}
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil || v.key != m.Key {
 		v.mu.Unlock()
+		timed.close()
 		if playback != nil {
 			playback.Close()
 		}
@@ -712,6 +740,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 		release()
 		return err
 	}
+	v.timed = timed
 	v.loading, v.playback, v.source, v.release, v.samples = false, playback, source, release, samples
 	v.lyricsFile = f
 	v.stretch, v.video = stretch, video
@@ -726,7 +755,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	// A skipped voice or video message was never listened to.
-	if listenable(m) && m.MediaUnread && !m.Outgoing {
+	if listenable(m) && m.MediaUnread && !m.Outgoing && !m.TimedMedia() && !m.Deleted {
 		if r, ok := p.source.(model.ContentReader); ok {
 			r.ReadContents(m)
 		}
@@ -806,7 +835,9 @@ func (v *audioPlayer) workOutWaveform(ctx context.Context, source model.Conversa
 // waveformOf decodes voice message m through and makes its waveform, as
 // Telegram Desktop does for a voice message that came without one.
 func waveformOf(ctx context.Context, m model.Message, f *audioFile) ([]byte, error) {
-	reader, samples, release, err := openAudio(ctx, m, f)
+	// The file is shown as it plays: its rate is of the decoder that plays it.
+	own := *f
+	reader, samples, release, err := openAudio(ctx, m, &own)
 	if err != nil {
 		return nil, err
 	}
@@ -838,7 +869,7 @@ const waveformMax = 3 << 20
 // m shown without one, as Telegram Desktop does once it has the file: one
 // at a time, each once.
 func (v *audioPlayer) showWaveform(p *chatPage, m model.Message) {
-	if m.Kind != model.MessageVoice || !internalAudio(m) || len(m.Media.Waveform) > 0 || m.Media.Size > waveformMax {
+	if m.Kind != model.MessageVoice || !internalAudio(m) || len(m.Media.Waveform) > 0 || m.Media.Size > waveformMax || timedSecretMedia(m) || m.TimedMedia() {
 		return
 	}
 	v.mu.Lock()
@@ -887,7 +918,7 @@ func (v *audioPlayer) fail(ctx context.Context, m model.Message, p *chatPage, de
 	}
 	v.stopLocked()
 	v.notifyMusicWindowLocked()
-	external = external && !inlineAudioMessage(m)
+	external = external && !inlineAudioMessage(m) && !timedSecretMedia(m) && !m.TimedMedia()
 	if external {
 		v.external = &m
 	}
@@ -974,6 +1005,7 @@ func (v *audioPlayer) stop() {
 }
 
 func (v *audioPlayer) stopLocked() {
+	v.timed.close()
 	if v.pages != nil && v.pages.cancel != nil {
 		v.pages.cancel()
 	}
@@ -1150,10 +1182,10 @@ func (vr *audioRow) updateSeek(gtx layout.Context, p *chatPage, list int64, m mo
 
 func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (audioState, float32) {
 	vr.updateSeek(gtx, p, p.chat, m)
-	upload, uploading := p.uploading(gtx, m)
+	upload, uploading := p.transferring(gtx, m)
 	if vr.button.Clicked(gtx) {
 		if uploading {
-			p.cancelUpload(m)
+			p.cancelTransfer(m)
 		} else if p.audio.state(m).loading {
 			// The cross in the ring cancels it, as a file's download.
 			p.audio.stop()
@@ -1314,7 +1346,7 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, audioTime(state, m.Media.Duration), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+							return label(gtx, p.recordingTime(gtx, m, audioTime(state, m.Media.Duration), l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if !m.MediaUnread {

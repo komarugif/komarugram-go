@@ -554,21 +554,23 @@ func composerRender(t *testing.T) {
 		if os.Getenv("COMPOSER_VIEW") == "media-schedule" {
 			b.sendMenu.later.click.Click()
 		}
-	case "files", "files-one", "files-documents", "files-many", "files-caption", "files-music", "files-spoiler", "files-drag":
+	case "files", "files-one", "files-documents", "files-many", "files-caption", "files-music", "files-spoiler", "files-drag", "files-timer", "files-timer-menu":
 		// The box for sending files, with what it shows for each way.
 		h.p.composer.pickerOpen = false
 		h.chat = 2
 		// The composer moves to the chat before files are put in its box.
 		h.frame()
 		kinds := map[string][]string{
-			"files":           {"photo", "photo", "photo", "video", "file"},
-			"files-one":       {"photo"},
-			"files-documents": {"photo", "photo", "video", "file"},
-			"files-many":      {"photo", "photo", "photo", "photo", "photo", "photo", "photo"},
-			"files-caption":   {"photo", "photo"},
-			"files-music":     {"song", "track", "file"},
-			"files-spoiler":   {"pattern", "pattern", "photo"},
-			"files-drag":      {"photo", "photo", "photo", "photo", "photo"},
+			"files":            {"photo", "photo", "photo", "video", "file"},
+			"files-one":        {"photo"},
+			"files-documents":  {"photo", "photo", "video", "file"},
+			"files-many":       {"photo", "photo", "photo", "photo", "photo", "photo", "photo"},
+			"files-caption":    {"photo", "photo"},
+			"files-music":      {"song", "track", "file"},
+			"files-spoiler":    {"pattern", "pattern", "photo"},
+			"files-timer":      {"photo", "photo", "photo"},
+			"files-timer-menu": {"photo", "photo", "photo"},
+			"files-drag":       {"photo", "photo", "photo", "photo", "photo"},
 		}[os.Getenv("COMPOSER_VIEW")]
 		h.p.composer.files.addPaths(h.p.composer, boxPaths(t, kinds...), os.Getenv("COMPOSER_VIEW") == "files-documents")
 		if os.Getenv("COMPOSER_VIEW") == "files-caption" {
@@ -583,6 +585,11 @@ func composerRender(t *testing.T) {
 		}
 		b := &h.p.composer.files
 		switch os.Getenv("COMPOSER_VIEW") {
+		case "files-timer", "files-timer-menu":
+			b.files[0].ttl, b.files[1].ttl = model.ViewOnce, 10
+			if os.Getenv("COMPOSER_VIEW") == "files-timer-menu" {
+				b.timer = newAttachmentTimer(b.files[1], false)
+			}
 		case "files-spoiler":
 			// The first and the last hidden under a spoiler; the pointer rests on
 			// the first's spoiler button below.
@@ -620,7 +627,7 @@ func composerRender(t *testing.T) {
 		h.p.composer.tasks.SetText("Проверить интерфейс\nОтправить обновление")
 	}
 	if h.p.composer.tab != model.PickerEmoji && !strings.HasPrefix(os.Getenv("COMPOSER_VIEW"), "featured-") {
-		h.p.composer.page, _ = h.p.composer.source.Picker(context.Background(), model.PickerRequest{Tab: h.p.composer.tab})
+		h.p.composer.page, _ = h.p.composer.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: h.p.composer.tab})
 	}
 	// Let asynchronous media decoders produce their first frame for visual QA.
 	for i := 0; i < 20; i++ {
@@ -633,6 +640,16 @@ func composerRender(t *testing.T) {
 			h.frame()
 			time.Sleep(15 * time.Millisecond)
 		}
+	}
+	if view := os.Getenv("COMPOSER_VIEW"); view == "files-timer" || view == "files-timer-menu" {
+		key := "secret_chat.file_timer"
+		if view == "files-timer-menu" {
+			key = "files.timer_once"
+		}
+		hoverLabel(t, &h.router, localization.For("ru").T(key))
+		h.frame()
+		h.now = h.now.Add(600 * time.Millisecond)
+		h.frame()
 	}
 	if os.Getenv("COMPOSER_VIEW") == "files-spoiler" {
 		// The tooltip of the first picture's spoiler button, once the box has

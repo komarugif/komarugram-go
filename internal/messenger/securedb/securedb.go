@@ -128,7 +128,7 @@ func Open(protection *security.Manager, path, accountID string) (*sql.DB, error)
 	if accountID == "" {
 		return nil, errors.New("securedb: empty account id")
 	}
-	return open(protection, path, "sqlite/"+accountID, false)
+	return open(protection, path, "sqlite/"+accountID, "")
 }
 
 // OpenShared opens a database that belongs to no single account, such as the
@@ -138,10 +138,19 @@ func OpenShared(protection *security.Manager, path, name string) (*sql.DB, error
 	if name == "" {
 		return nil, errors.New("securedb: empty database name")
 	}
-	return open(protection, path, "sqlite-shared/"+name, false)
+	return open(protection, path, "sqlite-shared/"+name, "")
 }
 
-func open(protection *security.Manager, path, purpose string, readOnly bool) (*sql.DB, error) {
+// OpenSecret binds the database to this authorization as well as the
+// account. A reconnect must never recreate a missing database.
+func OpenSecret(p *security.Manager, path, accountID, authorization string) (*sql.DB, error) {
+	if accountID == "" || authorization == "" {
+		return nil, errors.New("securedb: missing secret chat identity")
+	}
+	return open(p, path, "sqlite-secret/"+accountID+"/"+authorization, "rw")
+}
+
+func open(protection *security.Manager, path, purpose, mode string) (*sql.DB, error) {
 	if protection == nil {
 		return nil, security.ErrNotProtected
 	}
@@ -152,8 +161,15 @@ func open(protection *security.Manager, path, purpose string, readOnly bool) (*s
 	defer clear(key)
 	hexKey := hex.EncodeToString(key)
 	q := url.Values{"vfs": {"adiantum"}, "hexkey": {hexKey}}
-	if readOnly {
-		q.Set("mode", "ro")
+	if mode != "" {
+		q.Set("mode", mode)
+	}
+	if strings.HasPrefix(purpose, "sqlite-secret/") {
+		// Apply on every physical connection, including after an interrupt.
+		// Supplying a pragma replaces the driver's default busy timeout.
+		q.Add("_pragma", "busy_timeout(60000)")
+		q.Add("_pragma", "temp_store(memory)")
+		q.Add("_pragma", "secure_delete(ON)")
 	}
 	uri, err := FileURI(path, q)
 	if err != nil {
@@ -203,5 +219,5 @@ func OpenReadOnly(p *security.Manager, path, accountID string) (*sql.DB, error) 
 	if accountID == "" {
 		return nil, errors.New("securedb: empty account id")
 	}
-	return open(p, path, "sqlite/"+accountID, true)
+	return open(p, path, "sqlite/"+accountID, "ro")
 }

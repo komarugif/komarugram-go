@@ -83,6 +83,9 @@ func (s *Store) draft(chat int64) *model.Draft {
 // draft for nil, becomes chat's on all of the account's devices. It asks
 // nothing of Telegram when chat has that draft already.
 func (s *Store) SaveDraft(chat int64, d *model.Draft) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		return
 	}

@@ -29,6 +29,7 @@ type sendMenu struct {
 	hold                      menuPress
 	menu                      contextMenu
 	open, saved, online       bool
+	undated                   bool
 	hit, dismiss              byte
 	later, whenOnline, silent surface
 	dialog                    scheduleDialog
@@ -42,9 +43,20 @@ type sendMenu struct {
 	ready, want bool
 }
 
-func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
+// schedules tells whether messages of the chat may wait for a date.
+func (c *messageComposer) schedules() bool {
 	_, ok := c.source.(model.ScheduledMessagesStore)
-	if !ok || c.form != 0 || c.recording != nil || d.sending || c.farSlotOf(p, c.chat, d) != farWrite {
+	return ok
+}
+
+// delivers tells whether Send has a menu: a secret chat keeps nothing for
+// later, and still sends without sound.
+func (c *messageComposer) delivers() bool {
+	return c.schedules() || c.source != nil && model.IsSecretDialog(c.chat)
+}
+
+func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
+	if !c.delivers() || c.form != 0 || c.recording != nil || d.sending || c.farSlotOf(p, c.chat, d) != farWrite {
 		return false
 	}
 	if d.pending != nil {
@@ -75,11 +87,12 @@ type sendTarget struct {
 	allowed, repeat bool
 	// asks is set where Send always asks for the date.
 	asks bool
+	// undated leaves only the sound to choose, no date.
+	undated bool
 }
 
 func (c *messageComposer) targetFor(p *chatPage, allowed, repeat bool) sendTarget {
-	_, ok := c.source.(model.ScheduledMessagesStore)
-	return sendTarget{source: c.source, chat: c.chat, kind: p.kind, thread: p.threadRoot != 0, touch: c.touch, allowed: ok && allowed && !p.frozen.Frozen(), repeat: repeat, asks: c.queue != nil}
+	return sendTarget{source: c.source, chat: c.chat, kind: p.kind, thread: p.threadRoot != 0, touch: c.touch, allowed: c.delivers() && allowed && !p.frozen.Frozen(), repeat: repeat, asks: c.queue != nil, undated: !c.schedules()}
 }
 
 func (c *messageComposer) canSendOnline(p *chatPage) bool {
@@ -89,7 +102,7 @@ func (c *messageComposer) canSendOnline(p *chatPage) bool {
 // Telegram Desktop's CanScheduleUntilOnline requires a visible last seen
 // and excludes bots, Saved Messages, paid chats and service notifications.
 func (t sendTarget) canSendOnline() bool {
-	if t.chat == 0 || t.kind != model.KindUser || t.thread || t.chat == 777000 {
+	if t.undated || t.chat == 0 || t.kind != model.KindUser || t.thread || t.chat == 777000 {
 		return false
 	}
 	if source, ok := t.source.(model.GiftSender); ok && source.GiftTaker(t.chat).NoMessage {
@@ -146,6 +159,13 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 		target.asks = false
 		return m.update(gtx, target, l, &c.confirm, func(choice delivery) { c.sendTasks(l, choice) })
 	}
+	if c.form == attachContact+1 || c.form == attachPlace+1 {
+		if p.secret == nil {
+			return false
+		}
+		target := c.targetFor(p, c.privateCardReady(p.secret), false)
+		return m.update(gtx, target, l, &c.confirm, func(choice delivery) { c.sendPrivateCard(p.secret, choice.silent) })
+	}
 	target := c.targetFor(p, c.canScheduleText(p, d), d.repeats())
 	target.asks = false
 	handled := m.update(gtx, target, l, &c.send, func(choice delivery) {
@@ -164,8 +184,12 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 }
 
 func (c *messageComposer) canScheduleMedia(p *chatPage, msg model.OutgoingMessage) bool {
-	_, ok := c.source.(model.ScheduledMessagesStore)
-	if !ok || c.pick != nil || c.chat == 0 || p.frozen.Frozen() {
+	return c.schedules() && c.canDeliverMedia(p, msg)
+}
+
+// canDeliverMedia tells whether msg may go without sound.
+func (c *messageComposer) canDeliverMedia(p *chatPage, msg model.OutgoingMessage) bool {
+	if !c.delivers() || c.pick != nil || c.chat == 0 || p.frozen.Frozen() {
 		return false
 	}
 	d := c.draft(c.chat)
@@ -207,6 +231,7 @@ func scheduleAction(kind model.ChatKind) string {
 
 func (m *sendMenu) show(gtx layout.Context, t sendTarget) {
 	m.open, m.saved, m.online = true, t.kind == model.KindSaved, t.canSendOnline()
+	m.undated = t.undated
 	gtx.Execute(key.FocusCmd{})
 	gtx.Execute(op.InvalidateCmd{})
 }
@@ -256,7 +281,7 @@ func (m *sendMenu) update(gtx layout.Context, t sendTarget, l localization.Catal
 		return true
 	}
 	switch {
-	case m.later.Clicked(gtx):
+	case !m.undated && m.later.Clicked(gtx):
 		m.date(gtx, t, l, false)
 	case m.online && m.whenOnline.Clicked(gtx):
 		if t.canSendOnline() {
@@ -321,6 +346,9 @@ func (m *sendMenu) layout(gtx layout.Context, backdrop *blurBackdrop, anchor ima
 	if m.online {
 		rows++
 	}
+	if m.undated {
+		rows = 1
+	}
 	pad := gtx.Dp(menuPadding)
 	h := min(gtx.Dp(menuItemHeight), max(0, (size.Y-2*pad)/rows))
 	w := min(gtx.Dp(320), max(0, size.X-gtx.Dp(16)))
@@ -340,7 +368,9 @@ func (m *sendMenu) layout(gtx layout.Context, backdrop *blurBackdrop, anchor ima
 			})
 			pad += h
 		}
-		row(&m.later, iconCalendar, title)
+		if !m.undated {
+			row(&m.later, iconCalendar, title)
+		}
 		if m.online {
 			row(&m.whenOnline, iconPersonal, "schedule.online")
 		}

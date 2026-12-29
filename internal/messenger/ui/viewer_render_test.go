@@ -68,6 +68,11 @@ func mediaViewerRender(t *testing.T) {
 	var images imageOps
 	changed := make(chan struct{}, 64)
 	var source model.ConversationStore = store
+	if os.Getenv("VIEWER_TIMED") != "" {
+		start.MediaTTL, start.Outgoing, start.MediaSpoiler, start.NoForwards = 10, false, true, true
+		start.Text = ""
+		source = &cloudViewerStore{ConversationStore: store, until: time.Now().Add(10 * time.Second)}
+	}
 	var boxItems []model.Message
 	if os.Getenv("VIEWER_BOX") != "" {
 		files := boxFixture(t)

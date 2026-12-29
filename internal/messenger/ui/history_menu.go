@@ -149,7 +149,7 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
+	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.secret == nil && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
 		return
 	}
 	msg := p.messages[i]
@@ -232,6 +232,9 @@ func (p *chatPage) menuSelectedRow(m model.Message) *messageRow {
 
 // canReply reports whether what is sent to the open chat may reply to m.
 func (p *chatPage) canReply(m model.Message) bool {
+	if p.secret != nil {
+		return p.composer != nil && !p.frozen.Frozen() && m.Key.ChatID == p.chat && m.Key.MessageID != 0 && !m.Sending && !m.Deleted && m.Kind != model.MessageService
+	}
 	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || m.Key.MessageID <= 0 || m.Deleted {
 		return false
 	}
@@ -247,9 +250,47 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 	return "", false, false
 }
 
+// secretMenuActions are those of a message of a secret chat: as in Telegram
+// for Android, it can be copied and saved, unless a timer covers it, and not
+// forwarded.
+func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
+	var out []menuAction
+	if p.canReply(m) && p.secret.state.Ready {
+		out = append(out, actionReply)
+	}
+	if m.Sending && p.secret.state.Ready {
+		out = append(out, actionRetryOutgoing)
+	}
+	if p.menuSelectedText(m) != "" {
+		out = append(out, actionCopySelected)
+	} else if m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		out = append(out, actionCopyText)
+	}
+	if !m.Sending && p.canSave(m) {
+		out = append(out, actionSave)
+	}
+	out = append(out, actionDelete)
+	if p.canReply(m) {
+		out = append(out, actionSelect)
+	}
+	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
+		out = append(out, actionEmojiPacks)
+	}
+	return out
+}
+
 // menuActions are the actions the menu of m shows, as Telegram Desktop's
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
+	if p.secret != nil {
+		if p.selection.selected[m.Key.MessageID] {
+			if p.selectionRights().Delete {
+				return []menuAction{actionDeleteSelected, actionClearSelection}
+			}
+			return []menuAction{actionClearSelection}
+		}
+		return p.secretMenuActions(m)
+	}
 	if p.queue != nil {
 		return p.queue.actions(m)
 	}
@@ -495,6 +536,21 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 }
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
+	if p.secret != nil {
+		switch a {
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks:
+			// The same as in cloud chats, and on this device: of the sets of its
+			// emoji Telegram is asked by their names alone.
+		case actionReply:
+			if p.canReply(m) {
+				p.composer.replyTo(gtx, p.chat, m)
+			}
+			return
+		default:
+			p.secret.messageAction(gtx, a, m)
+			return
+		}
+	}
 	parts := messageParts(m)
 	if p.attachDo(gtx, a, m) {
 		return

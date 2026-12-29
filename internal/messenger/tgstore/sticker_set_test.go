@@ -45,7 +45,7 @@ func TestStickerSetReferenceSurvivesHistoryCache(t *testing.T) {
 
 func TestStickerSetFetchAndInstallRequests(t *testing.T) {
 	s := testStore(t)
-	set := tg.StickerSet{ID: 123, AccessHash: 456, Title: "Cats", Count: 1}
+	set := tg.StickerSet{ID: 123, AccessHash: 456, Title: "Cats", ShortName: "TestCats", Count: 1}
 	set.Emojis = true
 	set.SetInstalledDate(1)
 	doc := &tg.Document{ID: 42, MimeType: "image/webp", Attributes: []tg.DocumentAttributeClass{
@@ -82,7 +82,7 @@ func TestStickerSetFetchAndInstallRequests(t *testing.T) {
 	})
 	ref := model.StickerSetRef{Type: "id", ID: 123, AccessHash: 456}
 	pack, err := s.StickerSet(context.Background(), ref)
-	if err != nil || pack.Title != "Cats" || pack.Count != 1 || len(pack.Items) != 1 || pack.Items[0].Media.Media.StickerSet.ID != 123 || !pack.Installed || !pack.Emoji {
+	if err != nil || pack.Title != "Cats" || pack.Ref.ShortName != "TestCats" || pack.Count != 1 || len(pack.Items) != 1 || pack.Items[0].Media.Media.StickerSet.ID != 123 || !pack.Installed || !pack.Emoji {
 		t.Fatalf("fetched set: %+v, %v", pack, err)
 	}
 	if err = s.SetStickerSetInstalled(context.Background(), pack.Ref, true); err != nil {

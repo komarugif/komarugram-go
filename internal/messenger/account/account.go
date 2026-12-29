@@ -226,6 +226,7 @@ func newManager(identity Identity, protection *security.Manager, dir, lockDir st
 	if protection != nil {
 		protection.SetMigration(m.protectSessions)
 		protection.SetUnmigration(m.unprotectSessions)
+		protection.SetSecretCheck(m.checkSecretStores)
 		protection.SetRoomCheck(m.switchRoom)
 	}
 	return m, nil
@@ -429,6 +430,11 @@ func (m *Manager) commitLocked(pending string, rec record) (*Account, error) {
 		}
 	}
 	dir := filepath.Join(m.accountsDir, rec.ID)
+	if present, err := hasSecretStore(dir); err != nil {
+		return nil, err
+	} else if present {
+		return nil, security.ErrSecretChats
+	}
 	// A directory left by an account that was never listed — a crash while
 	// adding it — holds nothing anyone can use.
 	if err := os.RemoveAll(dir); err != nil {
@@ -654,6 +660,9 @@ func (m *Manager) Remove(a *Account) error {
 		return ErrInUse
 	}
 	defer a.busy.Store(false)
+	if m.security != nil {
+		defer m.security.CheckSecretChats()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.registry.remove(a.ID); err != nil {

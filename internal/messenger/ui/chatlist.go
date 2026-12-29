@@ -5,6 +5,7 @@ package ui
 import (
 	"image"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,7 @@ const (
 
 // chatList is the list of chats of a section.
 type chatList struct {
+	secrets *secretPage
 	tags    *folderTagSettings
 	tagRows []chatFolderTag
 	// The store replaces snapshots on change. Reuse the ordered folder view
@@ -380,7 +382,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	l.bd = nil
 	rows := func(gtx layout.Context) layout.Dimensions {
 		now := time.Now()
-		l.shown = l.shown[:0]
+		l.shown, l.menu.secretShown = l.shown[:0], l.menu.secretShown[:0]
 		// Stories keep their place above either list. Keep chat rows anchored
 		// when one of the leading rows comes or goes while scrolled.
 		peers := l.storyPeers(sec, narrow)
@@ -410,12 +412,23 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		} else if !canSwitch {
 			l.archiveSwitch.snapshot, l.archiveSwitch.summary = nil, ""
 		}
+		// Merge only the displayed positions. Cloud menus, pins and filters
+		// keep their original snapshot, even for a very long list.
+		var private []*secretDialog
+		if sec.kind == sectionAll && l.secrets != nil {
+			private = l.secrets.dialogs
+			for i, d := range private {
+				d.slot = i + sort.Search(len(visible), func(j int) bool {
+					return !visible[j].Pinned && (d.Pinned || visible[j].SortTime().Before(d.LastTime))
+				})
+			}
+		}
 		first := len(leading)
 		if first != l.leadingRows && (l.list.Position.First > 0 || l.list.Position.Offset > 0) {
 			l.list.Position.First = max(l.list.Position.First+first-l.leadingRows, 0)
 		}
 		l.leadingRows = first
-		if len(visible) == 0 && (!l.storiesShown || sec.kind == sectionArchive) {
+		if len(visible) == 0 && len(private) == 0 && (!l.storiesShown || sec.kind == sectionArchive) {
 			message := "chat.not_found"
 			if sec.kind == sectionArchive {
 				message = "chat_archive.empty"
@@ -434,11 +447,25 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			leading = append(leading, empty)
 			first++
 		}
-		dims := l.list.Layout(gtx, len(visible)+first, func(gtx layout.Context, i int) layout.Dimensions {
-			if i < first {
+		dims := l.list.Layout(gtx, len(visible)+len(private)+first, func(gtx layout.Context, i int) layout.Dimensions {
+			if i < len(leading) {
 				return leading[i](gtx)
 			}
-			c := visible[i-first]
+			i -= first
+			if len(private) > 0 {
+				before := sort.Search(len(private), func(j int) bool { return private[j].slot >= i })
+				if before < len(private) && private[before].slot == i {
+					d := private[before]
+					dims := l.secrets.layoutRow(gtx, catalog, narrow, l, d)
+					if d.ID != 0 && l.menu.secret != nil {
+						l.menu.secretShown = append(l.menu.secretShown, d.ID)
+						l.menu.rowOp(gtx, d.ID, dims.Size)
+					}
+					return dims
+				}
+				i -= before
+			}
+			c := visible[i]
 			if sec.kind == sectionAll && c.Pinned && c.ID == l.reorder.lifted {
 				// The lifted row is drawn over the others, after them.
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))}
@@ -549,6 +576,13 @@ func withMembersLine(c model.Chat, catalog localization.Catalog) model.Chat {
 // layoutResults draws the results of the search panel.
 func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog localization.Catalog) layout.Dimensions {
 	l.items = l.panel.items(catalog)
+	var private []*secretDialog
+	if l.secrets != nil && l.panel.section == model.SearchChats {
+		private = l.secrets.matching(l.search.Text())
+		if len(private) > 0 && len(l.items) == 1 && l.items[0].status && !l.panel.results.Loading && l.panel.results.Err == nil {
+			l.items = nil
+		}
+	}
 	l.shown = l.shown[:0]
 	now := time.Now()
 	recent := &l.panel.recent
@@ -558,8 +592,11 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 	if overlays.menus {
 		record = op.Record(gtx.Ops)
 	}
-	dims := l.list.Layout(gtx, len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
-		it := l.items[i]
+	dims := l.list.Layout(gtx, len(private)+len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
+		if i < len(private) {
+			return l.secrets.layoutRow(gtx, catalog, false, l, private[i])
+		}
+		it := l.items[i-len(private)]
 		switch {
 		case it.recentHeading:
 			return recent.layoutHeading(gtx, catalog)
@@ -579,7 +616,7 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 		}
 		return l.panel.layoutStatus(gtx, catalog)
 	})
-	l.panel.moreNear(l.list.Position, len(l.items))
+	l.panel.moreNear(l.list.Position, len(l.items)+len(private))
 	if overlays.menus {
 		call := record.Stop()
 		call.Add(gtx.Ops)
@@ -633,17 +670,32 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		selected:   selected,
 		current:    selected,
 	}
+	if c.Kind == model.KindSecret && c.SecretPeer != 0 {
+		// The same peer can also have a story and an ordinary dialog.
+		style.button = catalog.T("secret_chat.title") + ", " + style.button
+	}
 	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(chatRowPadding)
 		avatarPx := gtx.Dp(chatAvatarSize)
 		avatarY := (size.Y - avatarPx) / 2
 		avatarX := gtx.Dp(chatAvatarInset)
 		offset(gtx, image.Pt(avatarX, avatarY), func(gtx layout.Context) layout.Dimensions {
-			if l.avatar != nil {
-				return l.avatar(gtx, c.ID, c.Kind, catalog.ChatTitle(c), chatAvatarSize)
+			id, kind := c.ID, c.Kind
+			if c.Kind == model.KindSecret && c.SecretPeer != 0 {
+				id, kind = c.SecretPeer, model.KindUser
 			}
-			return avatar(gtx, c.ID, c.Kind, catalog.ChatTitle(c), chatAvatarSize)
+			if l.avatar != nil {
+				return l.avatar(gtx, id, kind, catalog.ChatTitle(c), chatAvatarSize)
+			}
+			return avatar(gtx, id, kind, catalog.ChatTitle(c), chatAvatarSize)
 		})
+		if narrow && c.Kind == model.KindSecret {
+			px := gtx.Dp(18)
+			offset(gtx, image.Pt(avatarX, avatarY), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, sc.Surface.Color, image.Pt(px, px), px/2)
+				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, secretAccent(gtx)) })
+			})
+		}
 		if chatOnline(gtx, c, l.presence) {
 			ring := sc.Surface.Color
 			if selected {
@@ -672,7 +724,7 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			textWidth := size.X - margin - pad - textX
 			drafted := sc.Error.Color
 			top := gtx.Dp(11)
-			if len(l.tagRows) > 0 {
+			if len(l.tagRows) > 0 && c.Kind != model.KindSecret {
 				stack := op.Offset(image.Pt(textX, size.Y-gtx.Dp(20))).Push(gtx.Ops)
 				tagged := layoutFolderTags(gtx, l.tagRows, c, textWidth)
 				stack.Pop()
@@ -728,7 +780,11 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return exact(gtx, image.Pt(gtx.Dp(16), gtx.Dp(16)), func(gtx layout.Context) layout.Dimensions {
-						return kind(gtx, titleColor)
+						col := titleColor
+						if c.Kind == model.KindSecret {
+							col = secretAccent(gtx)
+						}
+						return kind(gtx, col)
 					})
 				}),
 				layout.Rigid(layout.Spacer{Width: 4}.Layout),
@@ -798,7 +854,7 @@ func (l *chatList) layoutLine(gtx layout.Context, line *previewLine, c model.Cha
 // privateChat reports whether c is a chat with one person, where what they
 // do is told without their name.
 func privateChat(c model.Chat) bool {
-	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved
+	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved || c.Kind == model.KindSecret
 }
 
 // chatOnline reports whether c marks its user online, and has the
@@ -818,6 +874,8 @@ func chatOnline(gtx layout.Context, c model.Chat, presence model.PresenceSource)
 // chatKindIcon is the mark of a chat's kind, nil for private chats.
 func chatKindIcon(kind model.ChatKind) wdk.IconWidget {
 	switch kind {
+	case model.KindSecret:
+		return iconPrivacy
 	case model.KindGroup:
 		return iconKindGroup
 	case model.KindChannel:

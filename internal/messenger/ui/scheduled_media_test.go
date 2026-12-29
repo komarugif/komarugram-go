@@ -14,6 +14,7 @@ import (
 	"gioui.org/op"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
 	"komarugram/pkg/roundvideo"
 )
 
@@ -54,6 +55,38 @@ func (h *composerHarness) scheduledFiles(t *testing.T, touch bool, kinds ...stri
 		t.Fatal("file gesture sent or missed the menu")
 	}
 	return b
+}
+
+// What disappears once opened is not scheduled: Send offers no date for it,
+// and the queue no timer.
+func TestTimedFilesNotScheduled(t *testing.T) {
+	h := newComposerHarness(t)
+	b := h.scheduledFiles(t, false, "photo")
+	l := localization.For("ru")
+	later := func() int { return len(semanticsOf(&h.router).labeled(l.T("schedule.message"))) }
+	if later() == 0 {
+		t.Fatal("no date for a photo")
+	}
+	b.sendMenu = sendMenu{}
+	b.files[0].ttl = 5
+	h.frame()
+	h.deliveryMenu(t, "composer.send", false)
+	if !b.sendMenu.open || later() != 0 {
+		t.Fatal("a date is offered for a photo with a timer")
+	}
+	clickLabel(t, &h.router, l.T("schedule.silent"), 0)
+	h.frame()
+	if m := h.p.composer.draft(h.chat).pending; m == nil || !m.Silent || !m.Schedule.IsZero() || m.Files.TTL(0) != 5 {
+		t.Fatalf("sent %+v", m)
+	}
+	timed := &boxFile{File: sendfiles.File{Kind: sendfiles.KindPhoto}, ready: true}
+	if !h.p.canTimeAttachment(timed) {
+		t.Fatal("no timer for a photo")
+	}
+	h.p.queue = &scheduledView{}
+	if h.p.canTimeAttachment(timed) {
+		t.Fatal("a timer is offered in the queue")
+	}
 }
 
 func TestScheduledFiles(t *testing.T) {
@@ -337,7 +370,7 @@ func TestScheduledStickerConfirmation(t *testing.T) {
 	h.still = true
 	c := h.p.composer
 	c.confirmations = func() (bool, bool) { return true, true }
-	page, err := c.source.Picker(t.Context(), model.PickerRequest{Tab: model.PickerStickers})
+	page, err := c.source.(model.ComposerStore).Picker(t.Context(), model.PickerRequest{Tab: model.PickerStickers})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -225,9 +225,10 @@ func (s *Store) reapplyLocalEmoji(ctx context.Context) {
 // HidesCustomEmoji implements model.LocalEmojiFilter: without Local Premium's
 // media or a subscription, the field shows the ordinary emoji in place of a paid
 // one. It is asked in frames: what is known is kept, and what is not asked again
-// after a while, and counts as paid, as localEmojiKinds does.
+// after a while, and counts as paid, as localEmojiKinds does. In a secret chat
+// Local Premium has no part: the message is what the other side gets.
 func (s *Store) HidesCustomEmoji(chat, id int64) bool {
-	if s.local().Media || s.Premium().Active || s.savedChat(chat) {
+	if s.localMediaIn(chat) || s.Premium().Active || s.savedChat(chat) {
 		return false
 	}
 	if kept, ok := s.emojiPaid.Load(id); ok {
@@ -249,7 +250,12 @@ func (s *Store) HidesCustomEmoji(chat, id int64) bool {
 // CannotSendPaid implements model.LocalEmojiFilter: a subscription and Local
 // Premium's media send them, and paid emoji go to Saved Messages from anyone.
 func (s *Store) CannotSendPaid(chat int64, emoji bool) bool {
-	return !s.local().Media && !s.Premium().Active && !(emoji && s.savedChat(chat))
+	return !s.localMediaIn(chat) && !s.Premium().Active && !(emoji && s.savedChat(chat))
+}
+
+// localMediaIn tells whether Local Premium shows paid media sent to chat.
+func (s *Store) localMediaIn(chat int64) bool {
+	return s.local().Media && !model.IsSecretDialog(chat)
 }
 
 // emojiPaid is what HidesCustomEmoji keeps of a custom emoji.

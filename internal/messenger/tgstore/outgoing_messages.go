@@ -25,12 +25,16 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 	c := s.history
 	c.mu.Lock()
 	real, _ := c.threadChat(chat)
-	if real != 0 && (real == me.ID || c.peers[real].Rights.Self) {
+	peer := c.peers[real]
+	if real != 0 && (real == me.ID || peer.Rights.Self) {
 		base.Outgoing = false
 		base.SenderID = 0
 		base.SenderName = ""
 	}
 	c.mu.Unlock()
+	if err := s.checkTimers(msg, peer); err != nil {
+		return nil, err
+	}
 	var messages []model.Message
 	if msg.Item != nil {
 		base.Kind, base.Media = msg.Item.Media.Kind, msg.Item.Media.Media
@@ -57,7 +61,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 	if len(paths) > 0 {
 		way := sendfiles.Way{Documents: !msg.AsMedia}
 		if msg.Files != nil {
-			way = sendfiles.Way{Documents: msg.Files.Documents, Group: msg.Files.Group, HighQuality: msg.Files.HighQuality}
+			way = sendfiles.Way{Documents: msg.Files.Documents, Group: msg.Files.Group && len(msg.Files.TTLs) == 0, HighQuality: msg.Files.HighQuality}
 		}
 		files := make([]sendfiles.File, 0, len(paths))
 		wentAsFile := false
@@ -69,6 +73,9 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 			wentAsFile = wentAsFile || asFile
 			if msg.Files.IsAnimated(i) {
 				f = f.AsAnimation()
+			}
+			if msg.Files.TTL(i) != 0 && !timedMedia(f) {
+				return nil, model.ErrAttachmentTimer
 			}
 			files = append(files, f)
 		}
@@ -137,7 +144,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 				}
 				m.Media = media
 				// index is the file's place: the groups keep the files' order.
-				m.MediaSpoiler = msg.Files.IsSpoiler(index) && spoilerable(f, way)
+				m.MediaSpoiler = msg.Files.TTL(index) != 0 || msg.Files.IsSpoiler(index) && spoilerable(f, way)
 				if len(g.Files) > 1 {
 					m.GroupedID = msg.RandomID + int64(gi)
 					if m.GroupedID == 0 {

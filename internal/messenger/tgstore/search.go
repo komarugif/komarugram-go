@@ -549,6 +549,9 @@ func (s *Store) searchGlobal(ctx context.Context, api *tg.Client, q model.Search
 // messages were read. The messages found are not saved, as no found message
 // is: see foundPage.
 func (s *Store) SearchChat(ctx context.Context, chat int64, text string, next string, limit int) (model.ChatSearchPage, error) {
+	if model.IsSecretDialog(chat) {
+		return model.ChatSearchPage{}, errUnknownPeer
+	}
 	// A thread, a topic or a post's comments, is searched in its group,
 	// as Telegram Desktop searches it: under its root (top_msg_id).
 	thread := isThread(chat)
