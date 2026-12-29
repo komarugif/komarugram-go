@@ -2464,8 +2464,8 @@
 "secret_chat.choose" = "Choose a chat";
 "secret_chat.start_new" = "Start a new chat";
 "secret_chat.timer_value" = "Timer · {time}";
-"secret_chat.experimental" = "Experimental";
-"secret_chat.notice" = "Use test accounts and sample data only. Logging out erases this device’s history. After a week offline some messages may be missing. Compare encryption keys before sending.";
+"secret_chat.about" = "End-to-end encrypted, on this device only";
+"secret_chat.notice" = "The chat stays on this device only. Logging out erases its history. After a week offline some messages may be missing. Compare encryption keys before sending.";
 "secret_chat.decline_hint" = "Decline the invitation and close this request for both participants?";
 "secret_chat.device" = "Only on this device. Logging out deletes the chat.";
 "secret_chat.user" = "User {id}";

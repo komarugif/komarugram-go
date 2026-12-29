@@ -267,7 +267,7 @@ An account with [secret chat storage](SECRET_CHATS.md) requires local
 protection. While any such store exists the client blocks the switch to
 plaintext across all accounts. Logging out removes the store with its
 account. Signing in again cannot restore the local secret history.
-For the [experimental Android interoperability check](SECRET_CHATS.md#5-integrate-the-desktop-ui-and-verify-on-android),
+For the [Android interoperability check](SECRET_CHATS.md#5-integrate-the-desktop-ui-and-verify-on-android),
 open a user's profile and choose **Start secret chat**. Invitations and
 local conversations appear with a green lock in All Chats. The standard
 chat screen can search protected history and reopen cached media offline.

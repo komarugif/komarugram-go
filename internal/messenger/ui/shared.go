@@ -1115,7 +1115,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 									return p.secretTimer.Layout(gtx, iconHistory, l.T("secret_chat.timer"), secretDuration(l, p.secretView.state.TTL))
 								}))
 						}
-						return p.secretButton.Layout(gtx, iconPrivacy, l.T("secret_chat.start"), l.T("secret_chat.experimental"))
+						return p.secretButton.Layout(gtx, iconPrivacy, l.T("secret_chat.start"), l.T("secret_chat.about"))
 					}, 6)
 				})
 			}),

@@ -7,9 +7,10 @@ exposes the feature through `use_secret_chats_`. Each authorization uses
 its existing gotd client.
 
 The maintainer confirmed connections with Telegram for Android and between
-two KomaruGram accounts, and verified the chat timer on devices. The latest
-attachment timers, everyday controls and resumable transfers still need the
-live checks below. The [map picker](#map-picker-decision) is deferred.
+two KomaruGram accounts, and on 30 December 2026 found the chats ready for
+everyday use after live checks of attachments, timers and the controls. The
+client no longer calls them experimental. What was not checked live yet is in
+`docs/TECH_DEBT.md`. The [map picker](#map-picker-decision) is deferred.
 
 ## What the user gets
 
@@ -163,8 +164,9 @@ to the native UI.
   `IdenticonDrawable` and `IdenticonActivity`. Compare it over an
   independent channel. The view takes no raw keys and hides on lock.
 
-**Experimental builds only.** Go's `math/big.Int.Exp` does not guarantee
-constant-time execution. Review or replace it for private exponents.
+**Known limits.** Go's `math/big.Int.Exp` does not guarantee
+constant-time execution. The private exponents are of one use, but review
+or replace it for them.
 Clearing byte slices cannot guarantee erasure of compiler, heap or SQLite
 copies. These tests establish neither live interoperability nor a security
 audit. Keep decrypted content out of cloud dialogs, FTS, edit archives,
