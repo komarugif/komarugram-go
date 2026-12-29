@@ -190,6 +190,14 @@ History reads never mark messages as read. The UI requests a separate receipt.
   reconnect to reuse the same random ID, sequence numbers and ciphertext.
   A successful RPC gives the message a server date. The peer's acknowledgement
   determines which packets can be retired.
+* **Failures of the database.** One (`faults.go`) stops only what cannot do without
+  it. The counters, the packet and the key of its file are written before
+  anything goes out, as the peer closes a chat where a number comes twice:
+  they are tried again, and then the user is told why. The draft, the renewal
+  of the key and what is overdue are `optional`: they fail alone, within the
+  transaction. A queue or an update left by such a failure is tried again
+  with a growing delay, without waiting for a connection. A row that cannot
+  be read costs its own content, not the other messages and chats.
 * **[Ordering](https://core.telegram.org/api/end-to-end/seq_no).** Text
   and service actions share both counters. History preserves each direction's
   sequence and places replies after the sends they acknowledge. For messages

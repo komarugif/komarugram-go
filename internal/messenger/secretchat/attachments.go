@@ -3,6 +3,7 @@
 package secretchat
 
 import (
+	"bytes"
 	"math"
 	"path"
 	"strings"
@@ -32,7 +33,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	if u.Contact != nil {
 		c := u.Contact
 		if len(c.Phone)+len(c.FirstName)+len(c.LastName) > 1024 {
-			return ErrOperation
+			return refused("the contact is too long")
 		}
 		msg.SetMedia(&e2e.DecryptedMessageMediaContact{PhoneNumber: c.Phone, FirstName: c.FirstName, LastName: c.LastName, UserID: int(c.UserID)})
 		if err := m.storeAttachment(msg.RandomID, u.Attachment, fileRef{}, nil); err != nil {
@@ -42,7 +43,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	}
 	if p := u.Place; p != nil {
 		if !(math.Abs(p.Lat) <= 90 && math.Abs(p.Long) <= 180) || len(p.Title)+len(p.Address) > 1024 {
-			return ErrOperation
+			return refused("invalid place")
 		}
 		if p.Title != "" {
 			msg.SetMedia(&e2e.DecryptedMessageMediaVenue{Lat: p.Lat, Long: p.Long, Title: p.Title, Address: p.Address})
@@ -56,12 +57,12 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	}
 	f := u.Media
 	if f == nil || f.Size <= 0 || f.Size > MaxFileSize || u.sealed == nil && int64(len(u.Data)) != f.Size || len(f.Preview) > 20000 || len(f.Waveform) > 1024 || len(f.FileName)+len(f.MIMEType)+len(f.Title)+len(f.Performer)+len(f.Emoji) > 4096 {
-		return ErrOperation
+		return refused("the file or its description is too large")
 	}
 	if s := u.Sticker; s != nil {
 		ref := fileRef{Sticker: s}
 		if u.Kind != model.MessageSticker || !ref.valid(f.Size) {
-			return ErrOperation
+			return refused("invalid sticker")
 		}
 		msg.SetMedia(&e2e.DecryptedMessageMediaExternalDocument{ID: s.ID, AccessHash: s.AccessHash, DCID: s.DC, Date: int(m.now), Size: int(f.Size), MimeType: f.MIMEType, Thumb: &e2e.PhotoSizeEmpty{Type: "s"}, Attributes: stickerAttributes(f)})
 		if err := m.storeAttachment(msg.RandomID, u.Attachment, ref, u.Data); err != nil {
@@ -73,7 +74,9 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	var body []byte
 	var err error
 	if u.sealed != nil {
+		// Copies: the message may have to be written again.
 		r = *u.sealed
+		r.Key, r.IV = bytes.Clone(r.Key), bytes.Clone(r.IV)
 	} else {
 		r, body, err = sealFile(u.Data)
 	}
@@ -108,7 +111,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 			attrs = append(attrs, stickerAttributes(f)...)
 		case model.MessageFile:
 		default:
-			return ErrOperation
+			return refused("this kind of file is not supported")
 		}
 		msg.SetMedia(&e2e.DecryptedMessageMediaDocument46{Thumb: f.Preview, ThumbW: u.ThumbW, ThumbH: u.ThumbH, MimeType: f.MIMEType, Size: int(f.Size), Key: r.Key, Iv: r.IV, Attributes: attrs})
 	}

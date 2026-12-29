@@ -137,3 +137,35 @@ func TestOfflineQueueDraftAndPin(t *testing.T) {
 		t.Fatal("late editor revived draft")
 	}
 }
+
+// A draft typed and erased is kept as nothing, which is no JSON to look
+// into: files without a caption could not be sent after it.
+func TestSendAfterErasedDraft(t *testing.T) {
+	ctx := t.Context()
+	a, _, id := conversationAt(t, int(time.Now().Unix()))
+	photo := func() Operation {
+		return Operation{Kind: SendFiles, Files: []Upload{{Attachment: Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{FileName: "photo.jpg", MIMEType: "image/jpeg", Size: 3}}, Data: []byte("abc")}}}
+	}
+	for _, d := range []*model.Draft{{Text: "typed"}, nil} {
+		if err := a.local.SaveDraft(ctx, id, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kept bool
+	if err := a.local.db.QueryRowContext(ctx, "SELECT draft IS NOT NULL FROM secret_local WHERE chat=?", id).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept {
+		t.Error("an erased draft is kept")
+	}
+	if _, err := a.local.Perform(ctx, id, photo()); err != nil {
+		t.Error("after an erased draft:", err)
+	}
+	// What builds of before have left in the database.
+	if _, err := a.local.db.ExecContext(ctx, "UPDATE secret_local SET draft=x'' WHERE chat=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.local.Perform(ctx, id, photo()); err != nil {
+		t.Error("after an empty draft of an older build:", err)
+	}
+}

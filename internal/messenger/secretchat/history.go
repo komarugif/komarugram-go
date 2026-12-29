@@ -40,7 +40,7 @@ var openTimerSQL = func() string {
 	}
 	return fmt.Sprintf(`(ttl BETWEEN 1 AND %d AND media=1 AND EXISTS (
  SELECT 1 FROM secret_media a WHERE a.chat=secret_messages.chat AND a.random=secret_messages.random
- AND json_extract(CAST(a.metadata AS TEXT), '$.Kind') IN (%s)))`, maxOpenTTL, strings.Join(kinds, ","))
+ AND CASE WHEN json_valid(CAST(a.metadata AS TEXT)) THEN json_extract(CAST(a.metadata AS TEXT), '$.Kind') END IN (%s)))`, maxOpenTTL, strings.Join(kinds, ","))
 }()
 
 // Message is private to this authorization. Date is zero while a send is
@@ -92,6 +92,14 @@ type Operation struct {
 
 var ErrOperation = errors.New("secret chat: invalid operation")
 
+// refused is an ErrOperation that tells why, for the user to read.
+func refused(why string) error { return refusal(why) }
+
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+func (refusal) Unwrap() error   { return ErrOperation }
+
 // Messages is the only private history path. A read of the local snapshot
 // works without a connection and does not issue receipts. A committed send
 // returns its original ID even on an ambiguous RPC result. Retry by chat.
@@ -115,32 +123,39 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 	}
 	h.inbox.exchanges.Lock()
 	defer h.inbox.exchanges.Unlock()
-	x, err := h.load(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer x.erase()
-	if err := x.allows(op); err != nil {
-		return nil, err
-	}
-	if err := h.expire(ctx, &x); err != nil {
+	var x exchange
+	defer func() { x.erase() }()
+	if err := persist(ctx, func() (err error) {
+		// An attempt that failed has changed what it loaded.
+		x.erase()
+		if x, err = h.load(ctx, id); err != nil {
+			return err
+		}
+		if err := x.allows(op); err != nil {
+			return err
+		}
+		// The history leaves out what is overdue by itself, and watchExpiry
+		// removes it later.
+		_ = h.expire(ctx, &x)
+		if op.Kind == History {
+			return nil
+		}
+		return h.edit(ctx, &x, 0, func(m *mutation) error {
+			if err := m.perform(op); err != nil {
+				return err
+			}
+			if op.Kind == SendText || op.Kind == SendFiles {
+				if err := m.optional(func() error { return m.sentDraft(op) }); err != nil {
+					return err
+				}
+			}
+			return m.optional(m.maybeRenew)
+		})
+	}); err != nil {
 		return nil, err
 	}
 	if op.Kind == History {
 		return h.history(ctx, &x)
-	}
-	if err := h.edit(ctx, &x, 0, func(m *mutation) error {
-		if op.Kind == SendText || op.Kind == SendFiles {
-			if err := m.sentDraft(op); err != nil {
-				return err
-			}
-		}
-		if err := m.perform(op); err != nil {
-			return err
-		}
-		return m.maybeRenew()
-	}); err != nil {
-		return nil, err
 	}
 	if !flush {
 		signal(h.inbox.queued)
@@ -152,9 +167,7 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 		return h.history(ctx, &x)
 	}
 	sendErr := h.flush(ctx, &x)
-	if err := h.expire(ctx, &x); err != nil {
-		return nil, errors.Join(sendErr, err)
-	}
+	_ = h.expire(ctx, &x)
 	messages, err := h.history(ctx, &x)
 	return messages, errors.Join(sendErr, err)
 }
@@ -194,7 +207,7 @@ func (h *Handshake) check(ctx context.Context, id int, op Operation) error {
 	}
 	defer x.erase()
 	if len(op.Files) == 0 || len(op.Files) > 100 {
-		return ErrOperation
+		return refused("a message takes 1 to 100 files")
 	}
 	return x.allows(op)
 }
@@ -203,7 +216,7 @@ func (m *mutation) perform(op Operation) error {
 	switch op.Kind {
 	case SendFiles:
 		if len(op.Files) == 0 || len(op.Files) > 100 {
-			return ErrOperation
+			return refused("a message takes 1 to 100 files")
 		}
 		for i := range op.Files {
 			one := op
@@ -219,7 +232,7 @@ func (m *mutation) perform(op Operation) error {
 		return nil
 	case SendText:
 		if !validText(op.Text) || op.Text == "" && len(op.Files) == 0 || len(op.Files) > 1 {
-			return ErrOperation
+			return refused("the text is empty, too long or not valid UTF-8")
 		}
 		if op.Silent && m.PeerLayer < 73 {
 			return ErrUnsupported
@@ -234,7 +247,7 @@ func (m *mutation) perform(op Operation) error {
 		if len(op.Files) == 1 {
 			file := op.Files[0]
 			if file.TTL < 0 || file.TTL > maxTTL {
-				return ErrOperation
+				return refused("invalid attachment timer")
 			}
 			if file.TTL > 0 {
 				msg.TTL = file.TTL
@@ -250,7 +263,7 @@ func (m *mutation) perform(op Operation) error {
 			if seq <= 0 || m.tx.QueryRowContext(m.ctx, `SELECT random FROM secret_messages
  WHERE chat=? AND outgoing=? AND seq=? AND date>0 AND (expires=0 OR expires>?)`,
 				m.ID, op.ReplyTo > 0, seq-1, m.now).Scan(&target) != nil {
-				return ErrOperation
+				return refused("the message replied to is not sent yet, or is gone")
 			}
 			msg.SetReplyToRandomID(target)
 		}
@@ -259,7 +272,7 @@ func (m *mutation) perform(op Operation) error {
 		}
 		if w := op.WebPage; w != nil {
 			if len(op.Files) > 0 || w.URL == "" || len(w.URL) > 2048 || w.Photo != nil || w.Video != nil {
-				return ErrOperation
+				return refused("invalid link preview")
 			}
 			msg.SetMedia(&e2e.DecryptedMessageMediaWebPage{URL: w.URL})
 			if err := m.storeAttachment(msg.RandomID, Attachment{WebPage: w}, fileRef{}, nil); err != nil {
@@ -380,7 +393,7 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 	now := x.clock(h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
  COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities,
- CASE WHEN length(a.location)>0 THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END, e.seconds
+ CASE WHEN json_valid(CAST(a.location AS TEXT)) THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END, e.seconds
  FROM secret_messages m LEFT JOIN secret_timers e ON e.chat=m.chat AND e.random=m.random LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
  LEFT JOIN secret_media a ON a.chat=m.chat AND a.random=m.random
  LEFT JOIN secret_format f ON f.chat=m.chat AND f.random=m.random
@@ -403,21 +416,22 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities, &v.StickerID, &v.Timer); err != nil {
 			return nil, err
 		}
+		// One message that cannot be read must not hide the others.
 		if len(entities) > 0 {
 			if json.Unmarshal(entities, &v.Entities) != nil {
-				return nil, ErrExchange
+				v.Entities = nil
 			}
 			clear(entities)
 		}
 		if len(metadata) > 0 {
-			if err := json.Unmarshal(metadata, &v.Attachment); err != nil {
-				return nil, ErrExchange
+			if json.Unmarshal(metadata, &v.Attachment) != nil {
+				v.Attachment = nil
 			}
 			v.UnsupportedMedia = v.Attachment == nil
 			clear(metadata)
 		}
 		if json.Unmarshal(payload, &v.Text) != nil {
-			return nil, ErrExchange
+			v.Text, v.Entities, v.UnsupportedMedia = "", nil, true
 		}
 		clear(payload)
 		v.Delivered = !v.Outgoing || seq < x.Stream.Ack || v.Read || v.Opened

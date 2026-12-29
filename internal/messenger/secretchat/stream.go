@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ func (i *Inbox) stage(ctx context.Context, chat int, files []Upload) (out []Uplo
 		}
 		size := u.Media.Size
 		if size <= 0 || size > MaxFileSize || u.Open == nil && int64(len(u.Data)) != size {
-			return out, drop, ErrOperation
+			return out, drop, refused(fmt.Sprintf("invalid file size: %d bytes, %d read", size, len(u.Data)))
 		}
 		var src io.ReadCloser = io.NopCloser(bytes.NewReader(u.Data))
 		if u.Open != nil {
@@ -103,14 +104,17 @@ func (i *Inbox) sealParts(ctx context.Context, chat int, id int64, ref fileRef, 
 		}
 		rand.Read(plain[n:padded])
 		ige.EncryptBlocks(block, iv, body[:padded], plain[:padded])
-		if _, err := i.db.ExecContext(ctx, "INSERT INTO secret_parts(chat,random,part,iv,body) VALUES(?,?,?,?,?)", chat, id, part, iv, body[:padded]); err != nil {
+		if err := persist(ctx, func() error {
+			_, err := i.db.ExecContext(ctx, "INSERT INTO secret_parts(chat,random,part,iv,body) VALUES(?,?,?,?,?)", chat, id, part, iv, body[:padded])
+			return err
+		}); err != nil {
 			return err
 		}
 		iv = continuation(body[:padded], plain[:padded])
 		size -= int64(n)
 	}
 	if n, err := src.Read(plain[:1]); n != 0 || err != io.EOF {
-		return ErrOperation
+		return refused("the file changed while it was read")
 	}
 	return nil
 }

@@ -106,9 +106,25 @@ func forwardErrorText(err error, l localization.Catalog) string {
 	case errors.Is(err, secretchat.ErrUnsupported):
 		return l.T("secret_chat.format_unsupported")
 	case errors.Is(err, secretchat.ErrOperation), errors.Is(err, secretchat.ErrNotReady):
-		return l.T("secret_chat.failed")
+		return secretSendErrorText(err, false, l)
 	}
 	return composerErrorText(err, l)
+}
+
+// secretSendErrorText tells why a message did not go to a secret chat: what
+// the user can act on in words, anything else as it is.
+func secretSendErrorText(err error, offline bool, l localization.Catalog) string {
+	switch {
+	case offline:
+		return l.T("secret_chat.offline")
+	case errors.Is(err, model.ErrMediaTooLarge):
+		return l.T("secret_chat.too_large")
+	case errors.Is(err, secretchat.ErrUnsupported):
+		return l.T("secret_chat.format_unsupported")
+	case errors.Is(err, secretchat.ErrNotReady):
+		return l.T("secret_chat.negotiating")
+	}
+	return l.Format("secret_chat.send_failed", map[string]string{"error": composerErrorText(err, l)})
 }
 
 // drawSecretMark draws the lock over the lower right of an avatar of size.

@@ -174,16 +174,20 @@ func (h *Handshake) request(ctx context.Context, x *exchange, f func() error) er
 func (h *Handshake) transmit(ctx context.Context, x *exchange) error {
 	peer := tg.InputEncryptedChat{ChatID: x.ID, AccessHash: x.AccessHash}
 	for x.State == Established {
-		if err := h.expire(ctx, x); err != nil {
-			return err
-		}
+		// If it fails, the query below still sends nothing overdue.
+		_ = h.expire(ctx, x)
+		now := x.clock(h.now().Unix())
 		var seq int
 		var id int64
-		var service, silent bool
-		var data, location []byte
-		err := h.inbox.db.QueryRowContext(ctx, `SELECT o.seq,o.random,o.service,o.data,a.location,EXISTS(SELECT 1 FROM secret_silent WHERE chat=o.chat AND random=o.random) FROM secret_outbox o
+		var service, silent, overdue bool
+		var data, replacement, location []byte
+		err := h.inbox.db.QueryRowContext(ctx, `SELECT o.seq,o.random,o.service,o.data,a.location,EXISTS(SELECT 1 FROM secret_silent WHERE chat=o.chat AND random=o.random),
+ o.replacement,EXISTS(SELECT 1 FROM secret_messages WHERE chat=o.chat AND random=o.random AND expires>0 AND expires<=?) FROM secret_outbox o
  LEFT JOIN secret_media a ON a.chat=o.chat AND a.random=o.random
- WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, x.ID).Scan(&seq, &id, &service, &data, &location, &silent)
+ WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, now, x.ID).Scan(&seq, &id, &service, &data, &location, &silent, &replacement, &overdue)
+		if overdue && replacement != nil {
+			service, data = true, replacement
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			through := x.Stream.ReadThrough
 			if through == 0 {

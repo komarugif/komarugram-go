@@ -46,7 +46,7 @@ func (h *Handshake) waiting(ctx context.Context) ([]int, error) {
 	h.inbox.exchanges.Lock()
 	defer h.inbox.exchanges.Unlock()
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT DISTINCT chat FROM secret_outbox WHERE pending=1
- UNION SELECT chat FROM secret_exchanges WHERE json_extract(CAST(payload AS TEXT),'$.Stream.ReadThrough')>0 ORDER BY chat`)
+ UNION SELECT chat FROM secret_exchanges WHERE CASE WHEN json_valid(CAST(payload AS TEXT)) THEN json_extract(CAST(payload AS TEXT),'$.Stream.ReadThrough')>0 END ORDER BY chat`)
 	if err != nil {
 		return nil, err
 	}
@@ -81,17 +81,19 @@ func (i *Inbox) SetPinned(ctx context.Context, id int, pinned bool) error {
 }
 
 func (i *Inbox) SaveDraft(ctx context.Context, id int, d *model.Draft) error {
-	var payload []byte
+	// Not a []byte that is nil: the driver writes one as an empty blob, not
+	// as NULL.
+	var value any
 	if d != nil && (d.Text != "" || d.ReplyTo != 0) {
-		var err error
-		payload, err = json.Marshal(d)
+		payload, err := json.Marshal(d)
 		if err != nil {
 			return err
 		}
 		defer clear(payload)
+		value = payload
 	}
 	return i.writeLocal(ctx, id, `INSERT INTO secret_local(chat,draft) VALUES(?,?)
- ON CONFLICT(chat) DO UPDATE SET draft=excluded.draft`, payload)
+ ON CONFLICT(chat) DO UPDATE SET draft=excluded.draft`, value)
 }
 
 // Check the lifecycle in the write itself. A closing editor must never
@@ -127,17 +129,19 @@ func (i *Inbox) Draft(ctx context.Context, id int) (*model.Draft, error) {
 	defer clear(payload)
 	var d model.Draft
 	if json.Unmarshal(payload, &d) != nil {
-		return nil, ErrExchange
+		return nil, nil // the next one replaces it
 	}
 	return &d, nil
 }
 
 // Only the draft that was sent may disappear. A newer edit or a field
-// left behind while sending a separate file is still a draft.
+// left behind while sending a separate file is still a draft. An empty blob,
+// left by older builds for a draft erased, is no JSON, and SQLite promises no
+// order of the conditions: NULLIF keeps it from json_extract.
 func (m *mutation) sentDraft(op Operation) error {
-	return m.exec(`UPDATE secret_local SET draft=NULL WHERE chat=? AND draft IS NOT NULL
- AND json_extract(CAST(draft AS TEXT),'$.Text')=?
- AND COALESCE(json_extract(CAST(draft AS TEXT),'$.ReplyTo'),0)=?`, m.ID, op.Text, op.ReplyTo)
+	return m.exec(`UPDATE secret_local SET draft=NULL WHERE chat=?
+ AND json_extract(CAST(NULLIF(draft,x'') AS TEXT),'$.Text')=?
+ AND COALESCE(json_extract(CAST(NULLIF(draft,x'') AS TEXT),'$.ReplyTo'),0)=?`, m.ID, op.Text, op.ReplyTo)
 }
 
 func (i *Inbox) SendTyping(ctx context.Context, id int, api interface {

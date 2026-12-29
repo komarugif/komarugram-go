@@ -160,8 +160,9 @@ func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
 					var readErr error
 					r.messages, readErr = store.SecretMessages(ctx, r.dialog, secretchat.Operation{})
 					if drafts, ok := store.(privateDraftStore); ok && loadDraft && readErr == nil {
-						r.draft, readErr = drafts.SecretDraft(ctx, r.dialog)
-						r.loadedDraft = readErr == nil
+						var draftErr error
+						r.draft, draftErr = drafts.SecretDraft(ctx, r.dialog)
+						r.loadedDraft = draftErr == nil
 					}
 					r.readFailed = readErr != nil
 					if r.err == nil {

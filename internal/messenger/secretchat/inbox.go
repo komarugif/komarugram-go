@@ -352,6 +352,10 @@ type Event struct {
 // keep is called before the cloud handler. One transaction covers all
 // durable secret updates in this dispatch. Typing is transient.
 func (i *Inbox) keep(ctx context.Context, all []tg.UpdateClass) error {
+	return persist(ctx, func() error { return i.keepOnce(ctx, all) })
+}
+
+func (i *Inbox) keepOnce(ctx context.Context, all []tg.UpdateClass) error {
 	var tx *sql.Tx
 	for _, u := range all {
 		var chat int

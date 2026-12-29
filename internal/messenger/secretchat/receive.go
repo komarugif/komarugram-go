@@ -186,7 +186,7 @@ func (m *mutation) accept(p buffered) error {
 		bit := parity(!m.Initiator)
 		return m.service(&e2e.DecryptedMessageActionResend{StartSeqNo: 2*s.In + bit, EndSeqNo: 2*(end-1) + bit})
 	}
-	return m.maybeRenew()
+	return m.optional(m.maybeRenew)
 }
 
 // acknowledged is how many of our slots the packet says it has received.

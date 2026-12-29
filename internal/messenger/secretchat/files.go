@@ -264,9 +264,11 @@ func (h *Handshake) sendFile(ctx context.Context, peer tg.InputEncryptedChat, se
 		return nil, err
 	}
 	defer clear(updated)
-	_, err = h.inbox.db.ExecContext(ctx, "UPDATE secret_media SET location=? WHERE chat=? AND random=?", updated, peer.ChatID, id)
-	if err == nil {
+	// The message has gone: at worst its file is uploaded once more, should
+	// the peer ask for it again.
+	ctx = context.WithoutCancel(ctx)
+	if _, err := h.inbox.db.ExecContext(ctx, "UPDATE secret_media SET location=? WHERE chat=? AND random=?", updated, peer.ChatID, id); err == nil {
 		h.forgetUpload(ctx, peer.ChatID, id, nil)
 	}
-	return sent, err
+	return sent, nil
 }

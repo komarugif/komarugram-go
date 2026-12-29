@@ -192,11 +192,8 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 	}
 	// After local commit the outbox owns the message. Retry its stored
 	// packet via the message menu, never submit the same text a second time.
-	if err != nil && len(messages) == 0 {
-		if err == model.ErrMediaTooLarge || err == secretchat.ErrUnsupported {
-			return err
-		}
-		return secretchat.ErrOperation
+	if len(messages) == 0 {
+		return err
 	}
 	return nil
 }

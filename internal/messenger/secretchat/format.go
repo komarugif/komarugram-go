@@ -18,7 +18,7 @@ func (m *mutation) storeFormatting(id int64, text string, wire []e2e.MessageEnti
 	}
 	if len(wire) > 256 {
 		if outgoing {
-			return ErrOperation
+			return refused("invalid formatting of the text")
 		}
 		return nil
 	}
@@ -29,7 +29,7 @@ func (m *mutation) storeFormatting(id int64, text string, wire []e2e.MessageEnti
 		e := model.Entity{Offset: item.GetOffset(), Length: item.GetLength()}
 		if e.Offset < 0 || e.Length <= 0 || e.Offset > len(encoded)-e.Length || !boundary(e.Offset) || !boundary(e.Offset+e.Length) {
 			if outgoing {
-				return ErrOperation
+				return refused("invalid formatting of the text")
 			}
 			continue
 		}
@@ -61,7 +61,7 @@ func (m *mutation) storeFormatting(id int64, text string, wire []e2e.MessageEnti
 		}
 		if len(e.URL) > 2048 || len(e.Language) > 128 {
 			if outgoing {
-				return ErrOperation
+				return refused("invalid formatting of the text")
 			}
 			continue
 		}
@@ -83,7 +83,7 @@ func (m *mutation) formatMessage(msg *e2e.DecryptedMessage, entities []model.Ent
 		return nil
 	}
 	if len(entities) > 256 {
-		return ErrOperation
+		return refused("invalid formatting of the text")
 	}
 	var wire []e2e.MessageEntityClass
 	for _, e := range model.SortEntities(entities) {
@@ -119,7 +119,7 @@ func (m *mutation) formatMessage(msg *e2e.DecryptedMessage, entities []model.Ent
 			case model.EntitySpoiler:
 				wire = append(wire, &e2e.MessageEntitySpoiler{Offset: o, Length: n})
 			default:
-				return ErrOperation
+				return refused("invalid formatting of the text")
 			}
 		}
 	}

@@ -17,7 +17,6 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/messenger/secretchat"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -1288,14 +1287,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	}
 	d := c.draft(chat)
 	if d.err != nil && d.err != d.told {
-		if p.secret != nil && !p.secret.online {
-			p.toast.Show(l.T("secret_chat.offline"))
-		} else if p.secret != nil && errors.Is(d.err, model.ErrMediaTooLarge) {
-			p.toast.Show(l.T("secret_chat.too_large"))
-		} else if p.secret != nil && d.err == secretchat.ErrUnsupported {
-			p.toast.Show(l.T("secret_chat.format_unsupported"))
-		} else if p.secret != nil && d.err == secretchat.ErrOperation {
-			p.toast.Show(l.T("secret_chat.failed"))
+		if p.secret != nil {
+			// Files and texts wait for the connection: only an item of the
+			// picker, which may have to be downloaded, needs one.
+			item := d.pending != nil && d.pending.Item != nil
+			p.toast.Show(secretSendErrorText(d.err, item && !p.secret.online, l))
 		} else {
 			p.toast.Show(composerErrorText(d.err, l))
 		}

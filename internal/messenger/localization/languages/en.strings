@@ -2506,6 +2506,7 @@
 "chat_menu.auto_delete_done" = "Auto-delete timer updated.";
 "secret_chat.offline" = "Offline. Reconnect to continue.";
 "secret_chat.failed" = "Could not complete the action. Check the connection and retry.";
+"secret_chat.send_failed" = "Not sent: {error}";
 "secret_chat.key" = "Compare encryption key";
 "secret_chat.timer" = "Self-destruct timer";
 "secret_chat.file_timer" = "Attachment timer";

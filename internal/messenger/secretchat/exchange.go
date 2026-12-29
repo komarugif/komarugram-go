@@ -273,6 +273,7 @@ func (h *Handshake) all(ctx context.Context) ([]Chat, error) {
 	}
 	defer rows.Close()
 	var chats []Chat
+	var problem error
 	for rows.Next() {
 		var b []byte
 		var unread int
@@ -290,7 +291,9 @@ func (h *Handshake) all(ctx context.Context) ([]Chat, error) {
 		err := json.Unmarshal(b, &c)
 		clear(b)
 		if err != nil {
-			return nil, ErrExchange
+			// The others are still to be shown and served.
+			problem = ErrExchange
+			continue
 		}
 		c.Pinned = pinned
 		c.Unread = unread
@@ -306,7 +309,7 @@ func (h *Handshake) all(ctx context.Context) ([]Chat, error) {
 		_, c.Stuck = h.inbox.stuck.Load(c.ID)
 		chats = append(chats, c.Chat)
 	}
-	return chats, rows.Err()
+	return chats, errors.Join(problem, rows.Err())
 }
 
 func (h *Handshake) offer(ctx context.Context) (offer, error) {

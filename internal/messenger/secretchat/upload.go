@@ -76,8 +76,11 @@ func (h *Handshake) upload(ctx context.Context, api fileAPI, chat, seq int, id i
 		var fileID, stamp int64
 		var next int
 		err := db.QueryRowContext(work, "SELECT file,next,updated FROM secret_uploads WHERE chat=? AND random=?", chat, id).Scan(&fileID, &next, &stamp)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
+		if err != nil {
+			if err := work.Err(); err != nil {
+				return nil, err
+			}
+			fileID = 0 // from the start
 		}
 		if fileID == 0 || time.Since(time.Unix(stamp, 0)) > time.Hour || next > parts || next < 0 {
 			fileID = randomID()
@@ -117,9 +120,10 @@ func (h *Handshake) upload(ctx context.Context, api fileAPI, chat, seq int, id i
 			if !ok {
 				return nil, ErrExchange
 			}
-			_, err = db.ExecContext(work, `INSERT INTO secret_uploads(chat,random,file,next,updated) VALUES(?,?,?,?,?)
+			// Where to go on from after a restart: the upload does without it.
+			_, _ = db.ExecContext(work, `INSERT INTO secret_uploads(chat,random,file,next,updated) VALUES(?,?,?,?,?)
  ON CONFLICT(chat,random) DO UPDATE SET file=excluded.file,next=excluded.next,updated=excluded.updated`, chat, id, fileID, j+1, time.Now().Unix())
-			if err != nil {
+			if err := work.Err(); err != nil {
 				return nil, err
 			}
 			u.done.Store(min(total, int64(j+1)*PartSize))

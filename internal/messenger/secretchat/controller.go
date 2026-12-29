@@ -20,6 +20,31 @@ func (h *Handshake) runSenders(ctx context.Context, changed func()) {
 	sender.background = false
 	var group sync.WaitGroup
 	defer group.Wait()
+	var mu sync.Mutex
+	retrying := map[int]bool{}
+	// send goes on trying while the database fails: nothing else would, until
+	// the next message or connection. One of them waits for a chat, and those
+	// called meanwhile try once.
+	send := func(id int) {
+		var delay backoff
+		for {
+			err := sender.sendWaiting(ctx, id)
+			changed()
+			mu.Lock()
+			again := databaseFault(err) && ctx.Err() == nil && (delay != 0 || !retrying[id])
+			if again {
+				retrying[id] = true
+			} else if delay != 0 {
+				delete(retrying, id)
+			}
+			mu.Unlock()
+			if !again {
+				return
+			}
+			wait(ctx, delay.next())
+		}
+	}
+	var failed backoff
 	for {
 		select {
 		case <-ctx.Done():
@@ -28,15 +53,22 @@ func (h *Handshake) runSenders(ctx context.Context, changed func()) {
 		}
 		ids, err := h.waiting(ctx)
 		if err != nil {
+			time.AfterFunc(failed.next(), func() { signal(h.inbox.queued) })
 			continue
 		}
+		failed = 0
 		for _, id := range ids {
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				defer changed()
-				defer crash.Recover("send secret messages", func(*crash.Panic) { h.inbox.stuck.Store(id, true) })
-				_ = sender.sendWaiting(ctx, id)
+				defer crash.Recover("send secret messages", func(*crash.Panic) {
+					h.inbox.stuck.Store(id, true)
+					mu.Lock()
+					delete(retrying, id)
+					mu.Unlock()
+					changed()
+				})
+				send(id)
 			}()
 		}
 	}
@@ -233,17 +265,26 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 	// A rejected exchange must not disconnect cloud dialogs. Report any
 	// failure to the secret view with the next snapshot, never to a log.
 	var problem error
-	if inbox != nil {
-		if err := c.transfer(ctx, inbox); err != nil {
-			return err
+	// A failure of the database is no reason to end the connection, which the
+	// cloud chats use too: what waits is tried again.
+	var again <-chan time.Time
+	var delay backoff
+	drained := func(err error) {
+		problem, again = err, nil
+		if databaseFault(err) {
+			again = time.After(delay.next())
+		} else {
+			delay = 0
 		}
+		changed()
+	}
+	resume := func() { drained(errors.Join(c.transfer(ctx, inbox), h.resume(ctx))) }
+	if inbox != nil {
 		h = inbox.Handshake(api)
 		h.notice = c.Notice
 		h.background = true
 		wake = inbox.wake
-		if _, err := h.expireThrough(ctx, h.now().Unix()); err != nil {
-			return errors.Join(ctx.Err(), err)
-		}
+		_, _ = h.expireThrough(ctx, h.now().Unix()) // watchExpiry goes on with it
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
 		done := make(chan error, 1)
@@ -257,8 +298,7 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			cancel()
 			runErr = errors.Join(runErr, <-done)
 		}()
-		problem = h.resume(ctx)
-		changed()
+		resume()
 	} else if c.pending != nil {
 		return ErrExchange
 	}
@@ -269,8 +309,14 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-wake:
-				problem = h.Sync(ctx)
-				changed()
+				if again != nil {
+					resume() // owes more than what has just come
+				} else {
+					drained(h.Sync(ctx))
+				}
+				continue
+			case <-again:
+				resume()
 				continue
 			case cmd = <-c.commands:
 				c.pending = cmd

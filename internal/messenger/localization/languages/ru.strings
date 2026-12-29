@@ -2650,6 +2650,7 @@
 "chat_menu.auto_delete_done" = "Таймер автоудаления изменён.";
 "secret_chat.offline" = "Нет соединения. Подключитесь, чтобы продолжить.";
 "secret_chat.failed" = "Не удалось выполнить действие. Проверьте соединение и повторите попытку.";
+"secret_chat.send_failed" = "Не отправлено: {error}";
 "secret_chat.key" = "Сверить ключ шифрования";
 "secret_chat.timer" = "Таймер самоуничтожения";
 "secret_chat.file_timer" = "Таймер вложения";

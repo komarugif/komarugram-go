@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
@@ -109,7 +110,10 @@ func (s *Store) secretItem(ctx context.Context, item model.PickerItem) (u secret
 // None of the paths or cloud upload handles enter the private history.
 func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessage) ([]secretchat.Message, error) {
 	enabled, _, _ := s.SecretStatus()
-	if !enabled || !s.SecretHasInbox() || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) > 0 {
+	if !enabled || !s.SecretHasInbox() {
+		return nil, errNotConnected
+	}
+	if model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) > 0 {
 		return nil, secretchat.ErrOperation
 	}
 	op := secretchat.Operation{Kind: secretchat.SendFiles, Silent: m.Silent, ReplyTo: int(m.ReplyTo), Text: m.Text, Entities: m.Entities}
@@ -124,8 +128,11 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 		if files == nil {
 			files = &model.OutgoingFiles{Paths: []string{m.Path}, Documents: !m.AsMedia}
 		}
-		if len(files.Paths) == 0 || len(files.Paths) > 100 || len(files.Spoilers) > 0 {
-			return nil, secretchat.ErrOperation
+		if len(files.Paths) == 0 || len(files.Paths) > 100 {
+			return nil, fmt.Errorf("%w: %d files", secretchat.ErrOperation, len(files.Paths))
+		}
+		if len(files.Spoilers) > 0 {
+			return nil, fmt.Errorf("%w: a file under a spoiler", secretchat.ErrOperation)
 		}
 		// Prepare one file at a time inside the atomic enqueue. In particular
 		// a selection never keeps a hundred converted JPEGs in memory.
@@ -137,7 +144,8 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 				}
 				u, err := secretUpload(ctx, path, m, files, index, secretchat.MaxFileSize)
 				if err != nil {
-					return u, err
+					// One file stops the whole album: tell which.
+					return u, fmt.Errorf("%s: %w", filepath.Base(path), err)
 				}
 				if files.Group && len(files.Paths) > 1 && (u.Kind == model.MessagePhoto || u.Kind == model.MessageVideo) {
 					if index%10 == 0 || group == 0 {
@@ -159,7 +167,7 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, files *model.OutgoingFiles, index int, left int64) (secretchat.Upload, error) {
 	var u secretchat.Upload
 	if len(files.TTLs) != 0 && len(files.TTLs) != len(files.Paths) {
-		return u, secretchat.ErrOperation
+		return u, fmt.Errorf("%w: attachment timers do not match the files", secretchat.ErrOperation)
 	}
 	u.TTL = files.TTL(index)
 	if stat, err := os.Stat(path); err != nil {
@@ -237,8 +245,8 @@ func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, fil
 			if _, err := file.ReadAt(head[:], 0); err == nil && string(head[4:]) == "ftyp" {
 				patches, err := mp4.MetadataPatches(file, f.Size)
 				if err != nil {
-					file.Close()
-					return nil, err
+					// One it cannot read through goes as it is, like uploadScrubbed.
+					return file, nil
 				}
 				return struct {
 					io.Reader
@@ -259,7 +267,7 @@ func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, fil
 	defer reader.Close()
 	u.Data, err = io.ReadAll(io.LimitReader(reader, f.Size+1))
 	if err == nil && int64(len(u.Data)) != f.Size {
-		err = secretchat.ErrOperation
+		err = fmt.Errorf("%w: the file changed while it was read", secretchat.ErrOperation)
 	}
 	return u, err
 }

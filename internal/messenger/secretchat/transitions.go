@@ -130,7 +130,7 @@ func (h *Handshake) drain(ctx context.Context, reconnect bool) error {
 		// never prevent recovery or retries in another.
 		chats, err := h.Chats(ctx)
 		if err != nil {
-			return err
+			problems = append(problems, err)
 		}
 		pending := make(map[int]bool, len(ids))
 		for _, id := range ids {
@@ -140,14 +140,14 @@ func (h *Handshake) drain(ctx context.Context, reconnect bool) error {
 			if c.Unsupported {
 				// This build may read what stopped an earlier one.
 				x, err := h.load(ctx, c.ID)
-				if err != nil {
-					return err
+				if err == nil {
+					x.Unsupported = false
+					err = h.save(ctx, &x, 0)
+					x.erase()
 				}
-				x.Unsupported = false
-				err = h.save(ctx, &x, 0)
-				x.erase()
 				if err != nil {
-					return err
+					problems = append(problems, err)
+					continue
 				}
 			}
 			if !pending[c.ID] && (c.State == Closing || c.State == Established) {

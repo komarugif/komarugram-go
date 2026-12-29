@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -192,6 +193,9 @@ func (s *Store) secretCopy(ctx context.Context, m model.Message, options model.F
 		op.Kind = secretchat.SendFiles
 		op.Files = []secretchat.Upload{{Prepare: func() (secretchat.Upload, error) {
 			u, err := s.secretCopyFile(ctx, m)
+			if err != nil && u.Media != nil && u.Media.FileName != "" {
+				err = fmt.Errorf("%s: %w", u.Media.FileName, err)
+			}
 			if u.Kind == model.MessagePhoto || u.Kind == model.MessageVideo {
 				u.Group = group
 			}
