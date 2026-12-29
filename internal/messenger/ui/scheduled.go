@@ -25,6 +25,25 @@ type scheduledView struct {
 	items    []model.ScheduledMessage
 	read     <-chan scheduledResult
 	action   scheduledAction
+	// rows are the display IDs of the messages (publish), and erased those
+	// the user deletes, which leave the page with the effect of a deletion;
+	// what is sent only goes.
+	rows   map[model.ScheduledID]model.MessageID
+	erased map[model.ScheduledID]bool
+}
+
+// erase notes that the user deletes ids, or that it failed.
+func (v *scheduledView) erase(erased bool, ids ...model.ScheduledID) {
+	if v.erased == nil {
+		v.erased = map[model.ScheduledID]bool{}
+	}
+	for _, id := range ids {
+		if erased {
+			v.erased[id] = true
+		} else {
+			delete(v.erased, id)
+		}
+	}
 }
 
 type scheduledResult struct {
@@ -64,7 +83,7 @@ func (v *scheduledView) sync(p *chatPage, chat int64, l localization.Catalog) {
 	revision := store.ScheduledRevision()
 	if chat != v.chat || revision != v.revision {
 		if chat != v.chat {
-			v.items = nil
+			v.items, v.rows, v.erased = nil, nil, nil
 		}
 		v.chat, v.revision = chat, revision
 		result := make(chan scheduledResult, 1)
@@ -141,7 +160,18 @@ func (p *chatPage) layoutScheduled(gtx layout.Context, c model.Chat, l localizat
 	return true
 }
 
-type scheduledHistory struct{ overlayHistory }
+type scheduledHistory struct {
+	overlayHistory
+	// gone are the rows erased since the messages before.
+	gone map[model.MessageID]bool
+}
+
+// MessageErased implements model.ErasedMessages, for the page's own IDs.
+func (h *scheduledHistory) MessageErased(key model.MessageKey) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.gone[key.MessageID]
+}
 
 func (h *scheduledHistory) LoadOlder(int64) {}
 func (h *scheduledHistory) clear() {
@@ -150,21 +180,78 @@ func (h *scheduledHistory) clear() {
 	h.h = model.History{Revision: h.h.Revision + 1}
 }
 
-// The list needs increasing IDs in date order. These negative positions
+// Display IDs start from scheduledRowBase, scheduledRowStep apart, for what
+// comes between two messages to find room.
+const (
+	scheduledRowBase = -1 << 30
+	scheduledRowStep = 1 << 16
+)
+
+// rowIDs are the display IDs of the items: a message keeps its own while the
+// others come and go around it. Out of order, as after a message was given
+// another date, or out of room, all get new ones, and kept is false.
+func (v *scheduledView) rowIDs() (ids []model.MessageID, kept bool) {
+	ids = make([]model.MessageID, len(v.items))
+	before, from := model.MessageID(scheduledRowBase), 0
+	fits := func(to int, step model.MessageID) bool {
+		for i := from; i < to; i++ {
+			before += step
+			ids[i] = before
+		}
+		return step > 0 && before < 0
+	}
+	kept = true
+	for i, item := range v.items {
+		id, ok := v.rows[item.ID]
+		if !ok {
+			continue
+		}
+		if id <= before || !fits(i, (id-before)/model.MessageID(i-from+1)) {
+			kept = false
+			break
+		}
+		ids[i], before, from = id, id, i+1
+	}
+	if kept && fits(len(ids), scheduledRowStep) {
+		return ids, true
+	}
+	before, from = scheduledRowBase, 0
+	fits(len(ids), scheduledRowStep)
+	return ids, false
+}
+
+// The list needs increasing IDs in date order. These negative IDs
 // exist only in the overlay. Each display copy points back to its immutable
-// queue entry, so commands never have to derive an ID from a position.
+// queue entry, so commands never have to derive an ID from a row's.
 func (v *scheduledView) publish(root model.MessageID) {
 	h := &v.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	revision := h.h.Revision + 1
 	messages := make([]model.Message, len(v.items))
+	ids, kept := v.rowIDs()
+	rows := make(map[model.ScheduledID]model.MessageID, len(ids))
+	for i, item := range v.items {
+		rows[item.ID] = ids[i]
+	}
+	h.gone = map[model.MessageID]bool{}
+	for id, row := range v.rows {
+		if _, ok := rows[id]; !ok && v.erased[id] {
+			h.gone[row] = kept
+			delete(v.erased, id)
+		}
+	}
+	v.rows = rows
 	for i := range v.items {
 		item := &v.items[i]
 		m := item.Message
-		m.Key.ChatID, m.Key.MessageID = v.chat, model.MessageID(i-len(messages))
+		m.Key.ChatID, m.Key.MessageID = v.chat, ids[i]
 		m.Date, m.Scheduled = item.Schedule.At, item
-		m.ContentRevision = revision
+		// The row shows the date and the repeat too.
+		for _, shown := range []int64{int64(item.ID), item.Schedule.At.Unix(), int64(item.Schedule.Repeat)} {
+			m.ContentRevision = (m.ContentRevision ^ uint64(shown)) * 1099511628211
+		}
+		m.ContentRevision |= 1
 		messages[i] = m
 	}
 	h.h = model.History{Revision: revision, ThreadRoot: root, Messages: messages}

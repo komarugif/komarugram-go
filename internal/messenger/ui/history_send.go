@@ -223,7 +223,8 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 // with no composer there, from the bottom of the page. The versions read as
 // the history opens are in their places at once.
 func (p *chatPage) flyVersions(gtx layout.Context, prev []model.Message) {
-	if len(prev) == 0 {
+	if len(prev) == 0 || p.queue != nil {
+		// A scheduled message Telegram took is another row in its place.
 		return
 	}
 	last := prev[len(prev)-1].Key.MessageID

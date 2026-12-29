@@ -487,6 +487,11 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 					p.cancelUpload(part)
 				}
 			} else if m.Scheduled != nil && m.Scheduled.ID < 0 {
+				if a == actionCancelOutgoing {
+					for _, part := range parts {
+						p.queue.erase(true, part.Scheduled.ID)
+					}
+				}
 				m.Key.MessageID = model.MessageID(m.Scheduled.ID)
 				p.overChat.menuDo(gtx, a, m, l)
 			}

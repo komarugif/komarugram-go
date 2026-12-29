@@ -1276,6 +1276,14 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	p.tail = tail + noticeHeight
 	offset(body, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+		if len(p.messages) == 0 && len(p.leavings) > 0 {
+			// The last message goes before the history tells it is empty.
+			p.list.Position, p.moves = layout.Position{}, nil
+			p.layoutLeaving(gtx, l)
+			if len(p.leavings) > 0 {
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			}
+		}
 		if len(p.messages) == 0 {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}

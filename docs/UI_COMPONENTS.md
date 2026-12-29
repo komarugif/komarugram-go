@@ -1932,7 +1932,10 @@ Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder`,
 
 The calendar button in an empty composer opens `scheduledView` for the
 chat or topic. It uses `overlayView` for the list, message bubbles and
-selection bar. The list assigns negative row numbers in delivery order.
+selection bar. The list assigns negative row numbers in delivery order, and
+a message keeps its own while others come and go. What the user deletes
+(`scheduledView.erase`) leaves with the effect of a deleted message in a
+chat, and what is sent only goes.
 Use the `ScheduledID` from the attached queue entry for every operation.
 A negative queue ID identifies a local request Telegram has not taken. On
 its way it shows the sending mark and how far its file went, and can be

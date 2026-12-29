@@ -81,6 +81,9 @@ func (p *chatPage) cancelUpload(m model.Message) {
 	if !ok {
 		return
 	}
+	if p.queue != nil && m.Scheduled != nil {
+		p.queue.erase(true, m.Scheduled.ID)
+	}
 	go func() {
 		defer crash.Recover("cancel upload", nil)
 		source.CancelUpload(key)

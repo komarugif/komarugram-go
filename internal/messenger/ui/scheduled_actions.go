@@ -130,6 +130,9 @@ func (v *scheduledView) submit(edit model.ScheduledEdit) {
 	done := make(chan error, 1)
 	v.action.done = done
 	chat, ids, kind := v.chat, v.action.ids, v.action.kind
+	if kind == actionDelete {
+		v.erase(true, ids...)
+	}
 	ctx, cancel := context.WithTimeout(p.composer.ctx, 30*time.Second)
 	go func() {
 		defer cancel()
@@ -152,6 +155,9 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 	case err := <-d.done:
 		d.done = nil
 		if err != nil {
+			if d.kind == actionDelete {
+				v.erase(false, d.ids...)
+			}
 			text := editErrorText(err, l)
 			if text == "" {
 				text = l.T("schedule.failed")
