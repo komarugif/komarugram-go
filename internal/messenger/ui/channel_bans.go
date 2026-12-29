@@ -94,6 +94,7 @@ const banPause = 200 * time.Millisecond
 
 type banProgress struct {
 	total, succeeded, failed int
+	restricted               int
 	completed, demoted       []int64
 	current                  string
 	until                    time.Time
@@ -164,6 +165,9 @@ func runBans(ctx context.Context, store model.ChannelPeople, id int64, people []
 		}
 		if err == nil {
 			state.succeeded++
+			if a.Restricted && !unblock {
+				state.restricted++
+			}
 			state.completed = append(state.completed, a.Chat.ID)
 		} else if ctx.Err() != nil {
 			return
@@ -231,6 +235,8 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 	} else {
 		b.Members = max(0, b.Members-state.succeeded)
 		b.Kicked += state.succeeded
+		b.Restricted = max(0, b.Restricted-state.restricted)
+		m.original.Restricted = b.Restricted
 		b.Admins = max(0, b.Admins-len(state.demoted))
 	}
 	m.original.Members, m.original.Kicked, m.original.Admins = b.Members, b.Kicked, b.Admins

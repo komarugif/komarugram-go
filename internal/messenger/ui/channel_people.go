@@ -7,7 +7,6 @@ import (
 	"errors"
 	"image"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -119,12 +118,17 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	if b.Can(model.AdminAdd) {
 		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
 	}
-	rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
-	if b.Creator || b.CanViewMembers {
-		rows = append(rows, v.row("members", iconGroups, l.T("manage.subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
+	if !b.Group() {
+		rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
+		if b.Creator || b.CanViewMembers {
+			rows = append(rows, v.row("members", iconGroups, l.T("manage.subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
+		}
 	}
 	if b.Can(model.AdminAdd) && b.Requests > 0 {
-		rows = append(rows, v.row("requests", iconRequests, l.T("manage.requests"), groupDigits(b.Requests), func() { m.importers(nil, true) }))
+		rows = append(rows, v.row("requests", iconRequests, m.text(l, "requests"), groupDigits(b.Requests), func() { m.importers(nil, true) }))
+	}
+	if b.Group() {
+		return rows
 	}
 	return append(rows, v.row("blacklist", iconBlock, l.T("manage.blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
 }
@@ -346,6 +350,12 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		}
 		detail = l.Format("manage."+key, map[string]string{"user": a.By})
 	}
+	if m.draft.Group() && a.Rank != "" {
+		if detail != "" {
+			detail += " · "
+		}
+		detail += a.Rank
+	}
 	if p.picking() {
 		return p.bans.row(gtx, m, a, detail, l)
 	}
@@ -526,12 +536,16 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 			b.Members++
 		case model.BanSubscriber:
 			b.Kicked++
+			if a.Restricted {
+				b.Restricted = max(0, b.Restricted-1)
+			}
 			if a.Member {
 				b.Members = max(0, b.Members-1)
 			}
 		case model.UnbanSubscriber:
 			b.Kicked = max(0, b.Kicked-1)
 		}
+		m.original.Restricted = b.Restricted
 		m.original.Admins, m.original.Members, m.original.Kicked = b.Admins, b.Members, b.Kicked
 		if after != nil {
 			after()
@@ -548,12 +562,21 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 	})
 }
 
+var adminRightKey = map[model.AdminRights]string{
+	model.AdminInfo: "right0", model.AdminWelcome: "right1", model.AdminPost: "right2",
+	model.AdminEditPosts: "right3", model.AdminDeletePosts: "right4",
+	model.AdminPostStories: "right5", model.AdminEditStories: "right6", model.AdminDeleteStories: "right7",
+	model.AdminAdd: "right8", model.AdminCalls: "right9", model.AdminDirect: "right10",
+	model.AdminGrant: "right11", model.AdminBlock: "right12",
+	model.AdminPinPosts: "pin", model.AdminAnonymous: "anonymous", model.AdminTopics: "topics", model.AdminRanks: "ranks",
+}
+
 func (p *peoplePage) rights(a model.ChannelPerson) {
 	m := p.m
 	v := m.push("rights")
 	r := a.Rights
 	if !a.Admin {
-		r = model.AdminVisible &^ model.AdminGrant
+		r = m.draft.AdminMask() &^ (model.AdminGrant | model.AdminAnonymous)
 		if !m.draft.Creator {
 			r &= m.draft.Rights
 		}
@@ -572,12 +595,10 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 	}
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 		cards := []layout.Widget{manageHint(a.Chat.Title)}
-		start := 0
-		for group, end := range []int{2, 5, 8, 13} {
+		for group, section := range m.draft.AdminSections() {
 			var rows []layout.Widget
-			for i := start; i < end; i++ {
-				flag := model.AdminRights(1) << i
-				key := "right" + strconv.Itoa(i)
+			for _, flag := range section {
+				key := adminRightKey[flag]
 				var set func(bool)
 				if edit && m.draft.Can(flag) {
 					set = func(on bool) {
@@ -588,10 +609,9 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 						}
 					}
 				}
-				rows = append(rows, v.toggle(key, l.T("manage."+key), r&flag != 0, set))
+				rows = append(rows, v.toggle(key, m.text(l, key), r&flag != 0, set))
 			}
 			cards = append(cards, v.card(group, rows...))
-			start = end
 		}
 		if m.draft.Allows(a, model.RemoveAdmin) {
 			cards = append(cards, v.card(4, v.row("remove", iconDelete, l.T("manage.removeAdmin"), "", func() { p.demote(a, l) })))

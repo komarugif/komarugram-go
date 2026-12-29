@@ -1338,7 +1338,14 @@ settings with it off are read with the three off
   `drawPin` where its counter would be.
 - **Channel management** (`channel_manage.go`, `channel_save.go` and the
   other `channel_*.go` pages) lives in the chat info dialog. A pencil and
-  the chat menu open the same `managePage` for broadcast administrators.
+  the chat menu open the same `managePage` for channel and supergroup
+  administrators and for supergroup members allowed to edit the group's
+  information. `ChannelManage.CanEdit` gates each step of the draft in the
+  store. `CanEditInfo` includes a member's permission to edit the title
+  and description. Reactions still require the admin right. Groups use
+  All, Some or None, with the same reaction grid for Some. `manageText`
+  picks the group wording for the entry points, section headers, rows and
+  confirmations, falling back to the common text.
   Each `manageSection` owns its scroll position, controls and pending
   request. Back pops a section. Opening a member profile keeps the list
   in an `infoStep`. The home page saves a draft one change at a time.
@@ -1349,6 +1356,9 @@ settings with it off are read with the three off
   The dialog uses `modal.canClose` to ask about unsaved changes.
   `CHANNEL_MANAGE_PNG_DIR` saves light and dark views, narrow Russian and
   English views, pointer states and frames during card transitions.
+  `GROUP_MANAGE_PNG_DIR` covers the owner, an invite administrator and
+  a member, the type editor, reaction modes, links, requests and prompts.
+  Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for
   actions. The blocked list, channel participants and join requests use it.

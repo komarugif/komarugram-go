@@ -100,7 +100,7 @@ func (c ChannelManage) CanApprove(public bool) bool {
 }
 
 type ChannelManager interface {
-	CanManage(int64) bool
+	ManageKind(int64) (ChatKind, bool)
 	ChannelManage(context.Context, int64) (ChannelManage, error)
 	ManageRevision(int64) uint64
 	SaveChannel(context.Context, int64, ChannelEdit, ChannelManage) error

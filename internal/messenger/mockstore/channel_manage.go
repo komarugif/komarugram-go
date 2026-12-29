@@ -5,31 +5,79 @@ package mockstore
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"komarugram/internal/messenger/model"
 )
 
-func (s *Store) CanManage(id int64) bool     { return id == 8 }
+type managedChat struct {
+	model.ChannelManage
+	linksDemo    []model.ChannelInvite
+	requestsDemo []model.ChannelPerson
+	nextInvite   int
+	roster       []model.ChannelPerson
+}
+
+func (s *Store) ManageKind(id int64) (model.ChatKind, bool) {
+	switch id {
+	case 8:
+		return model.KindChannel, true
+	case 3, DemoForum:
+		return model.KindGroup, true
+	}
+	return 0, false
+}
+
+func (s *Store) CanManage(id int64) bool {
+	_, ok := s.ManageKind(id)
+	return ok
+}
+
 func (s *Store) ManageRevision(int64) uint64 { return 0 }
 func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManage, error) {
-	if id != 8 {
+	if !s.CanManage(id) {
 		return model.ChannelManage{}, model.ErrChatInaccessible
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.managed == nil {
-		s.managed = &model.ChannelManage{
-			Style: model.ChannelStyle{Reply: model.ChannelColor{Index: 3},
-				Profile: model.ChannelColor{Index: 2}},
-			Reactions: model.AllowedReactions{All: true, Enabled: true, Limit: 11},
-			Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(),
-			Title: "Material Design", About: "Design systems, components and motion.",
-			Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2,
-			Requests: 2, Kicked: 18, Links: 4, CanViewMembers: true, Signatures: true,
-		}
+		s.managed = make(map[int64]*managedChat)
 	}
-	s.initInvites()
-	m := *s.managed
+	state := s.managed[id]
+	if state == nil {
+		state = new(managedChat)
+		if id == 8 {
+			state.ChannelManage = model.ChannelManage{
+				Style: model.ChannelStyle{Reply: model.ChannelColor{Index: 3},
+					Profile: model.ChannelColor{Index: 2}},
+				Reactions: model.AllowedReactions{All: true, Enabled: true, Limit: 11},
+				Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(),
+				Title: "Material Design", About: "Design systems, components and motion.",
+				Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2,
+				Requests: 2, Kicked: 18, Links: 4, CanViewMembers: true, Signatures: true,
+			}
+		} else {
+			for _, c := range s.chats {
+				if c.ID == id {
+					state.ChannelManage = model.ChannelManage{
+						Kind: model.Supergroup, Creator: true, Admin: true, Title: c.Title, Members: c.Members, Admins: 2, Requests: 2,
+						Forum: c.Forum, CanViewMembers: true, Limits: model.DefaultChannelLimits(),
+						About:     "Здесь обсуждаем задачи, делимся идеями и планируем релизы.",
+						Reactions: model.AllowedReactions{All: true, Enabled: true},
+						Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
+					}
+					state.Rights = state.AdminMask()
+					break
+				}
+			}
+			if state.Title == "" {
+				return model.ChannelManage{}, model.ErrChatInaccessible
+			}
+		}
+		s.managed[id] = state
+		s.initInvites(state)
+	}
+	m := state.ChannelManage
 	m.Names = slices.Clone(s.channelUsernames(id))
 	for _, n := range m.Names {
 		if !n.Collectible && n.Active {
@@ -45,7 +93,11 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.managed.Accept(k, b)
+	state := s.managed[id]
+	if !state.CanEdit(k) {
+		return model.ErrChatInaccessible
+	}
+	state.Accept(k, b)
 	switch k {
 	case model.ChannelToggleName:
 		for i, n := range s.usernames[id] {
@@ -63,6 +115,7 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		s.usernames[id] = names
 	}
 	if k == model.ChannelTitle {
+		s.chats = slices.Clone(s.chats)
 		for i := range s.chats {
 			if s.chats[i].ID == id {
 				s.chats[i].Title = b.Title
@@ -98,7 +151,7 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (model.AllowedRe
 	m, err := s.ChannelManage(ctx, id)
 	a := m.Reactions
 	a.Standard, _, _ = s.ChatReactions(id)
-	if a.All {
+	if a.All && !m.Group() {
 		a.Selected = slices.Clone(a.Standard)
 	}
 	return a, err
@@ -108,6 +161,10 @@ func (s *Store) SetAllowedReactions(ctx context.Context, id int64, a model.Allow
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a.Selected = slices.Clone(a.Selected)
-	s.managed.Reactions = a
+	state := s.managed[id]
+	if state == nil || !state.Can(model.AdminInfo) || state.Group() && a.Paid {
+		return model.ErrChatInaccessible
+	}
+	state.Reactions = a
 	return ctx.Err()
 }

@@ -51,6 +51,13 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 		out.Cover.Colors = []uint32{0x5a8fd6, 0x82b4ee}
 		out.Cover.DarkColors = []uint32{0x2a4f80, 0x3f6aa3}
 		out.Cover.Pattern = 2
+	case 3, DemoForum:
+		s.mu.Lock()
+		out.Usernames = slices.Clone(s.channelUsernames(chat))
+		if state := s.managed[chat]; state != nil {
+			out.About = state.About
+		}
+		s.mu.Unlock()
 	case 8:
 		// A lone collectible name among the links, which a hint points
 		// to, and one not activated yet, on a channel the account
@@ -58,9 +65,9 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 		out.ManageUsernames = true
 		s.mu.Lock()
 		out.Usernames = slices.Clone(s.channelUsernames(chat))
-		if s.managed != nil {
-			out.About = s.managed.About
-			b := s.managed.Style.Profile
+		if state := s.managed[chat]; state != nil {
+			out.About = state.About
+			b := state.Style.Profile
 			for _, o := range demoChannelPalette().Profile {
 				if o.Color.Index == b.Index {
 					out.Cover.Colors = o.Color.Colors

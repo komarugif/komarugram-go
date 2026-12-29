@@ -160,7 +160,7 @@ func removalText(text string) string { return strings.ReplaceAll(text, "**", "")
 // title names what the dialog does.
 func (d *chatRemoval) title(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.delete")
+		return manageText(l, d.chat.Kind, "delete")
 	}
 	switch {
 	case d.clear:
@@ -172,7 +172,7 @@ func (d *chatRemoval) title(l localization.Catalog) string {
 // question is what the dialog asks.
 func (d *chatRemoval) question(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.sure_delete")
+		return manageText(l, d.chat.Kind, "sure_delete")
 	}
 	title := l.ChatTitle(d.chat)
 	switch d.chat.Kind {
@@ -209,7 +209,7 @@ func (d *chatRemoval) note(l localization.Catalog) string {
 // action is the text of the button that does it.
 func (d *chatRemoval) action(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.delete")
+		return manageText(l, d.chat.Kind, "delete")
 	}
 	if d.clear || privateChat(d.chat) || d.forAll() {
 		return l.T("delete.confirm")

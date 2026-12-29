@@ -14,8 +14,8 @@ func (s *Store) myself() model.Chat {
 	return model.Chat{ID: s.me.ID, Kind: model.KindUser, Title: s.me.Name(), Badges: s.me.Badges}
 }
 
-func (s *Store) initRoster() {
-	if s.roster != nil {
+func (s *Store) initRoster(state *managedChat) {
+	if state.roster != nil {
 		return
 	}
 	for i, name := range []string{"Алексей", "Елена Волкова", "Анна Смирнова", "Дарья Петрова", "Антон Ким", "Леонид", "Sarah Smith", "Максим", "Кирилл", "Ирина", "Яна", "Nicole", "Мария", "Злата", "Алиса", "Макар", "Ангелина", "Тимур", "Артём", "Валерия", "Михаил", "Daniel", "Вика", "Артур", "Иван", "Emma"} {
@@ -39,10 +39,10 @@ func (s *Store) initRoster() {
 		if i == 25 {
 			p.Member = false
 		}
-		s.roster = append(s.roster, p)
+		state.roster = append(state.roster, p)
 	}
 	for i, name := range []string{"Валентин", "Настя Иванова", "Fiona", "Олег Громов", "Mark", "Игорь", "Елизавета", "Mia", "Михаил Петров", "Марина", "Sam", "Марта", "Ксения", "Victor", "Марат", "Ольга", "Max"} {
-		s.roster = append(s.roster, model.ChannelPerson{
+		state.roster = append(state.roster, model.ChannelPerson{
 			Chat: model.Chat{ID: int64(650 + i), Title: name, Kind: model.KindUser},
 			By:   "Елена Волкова", Banned: true,
 		})
@@ -52,9 +52,13 @@ func (s *Store) initRoster() {
 func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q string, offset int) (model.PeoplePage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.initRoster()
+	state := s.managed[id]
+	if state == nil {
+		return model.PeoplePage{}, model.ErrChatInaccessible
+	}
+	s.initRoster(state)
 	var all []model.ChannelPerson
-	for _, p := range s.roster {
+	for _, p := range state.roster {
 		match := p.Member
 		switch k {
 		case model.Administrators:
@@ -80,8 +84,12 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (model.ChannelPerson, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.initRoster()
-	for _, p := range s.roster {
+	state := s.managed[id]
+	if state == nil {
+		return model.ChannelPerson{}, model.ErrChatInaccessible
+	}
+	s.initRoster(state)
+	for _, p := range state.roster {
 		if p.Chat.ID == c.ID {
 			return p, ctx.Err()
 		}
@@ -92,42 +100,47 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (mode
 func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.managed == nil || !s.managed.Allows(p, a) {
+	state := s.managed[id]
+	if state == nil || !state.Allows(p, a) {
 		return model.ErrChatInaccessible
 	}
-	for i, x := range s.roster {
+	for i, x := range state.roster {
 		if x.Chat.ID != p.Chat.ID {
 			continue
 		}
 		switch a {
 		case model.GrantAdmin:
 			if !x.Admin {
-				s.managed.Admins++
+				state.Admins++
 			}
 			if !x.Member {
-				s.managed.Members++
+				state.Members++
 			}
-			x.Admin, x.Member, x.CanEdit, x.By, x.Rights = true, true, true, s.me.Name(), s.managed.AdminGrantFor(p, r)
+			x.Admin, x.Member, x.CanEdit, x.By, x.Rights = true, true, true, s.me.Name(), state.AdminGrantFor(p, r)
 		case model.RemoveAdmin:
-			s.managed.Admins--
+			state.Admins--
 			x.Admin = false
 			x.Rights = 0
 		case model.UnbanSubscriber:
 			x.Banned = false
-			s.managed.Kicked--
+			state.Kicked--
 		case model.BanSubscriber:
 			if x.Member {
-				s.managed.Members--
+				state.Members--
+			}
+			if x.Restricted {
+				state.Restricted = max(0, state.Restricted-1)
+				x.Restricted = false
 			}
 			x.Member = false
 			x.Banned = true
 			x.By = s.me.Name()
-			s.managed.Kicked++
+			state.Kicked++
 		case model.InviteSubscriber:
 			x.Member = true
-			s.managed.Members++
+			state.Members++
 		}
-		s.roster[i] = x
+		state.roster[i] = x
 		return ctx.Err()
 	}
 	return model.ErrChatInaccessible

@@ -201,7 +201,7 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 	case chatMenuJournal:
 		return l.T("journal.menu")
 	case chatMenuManage:
-		return l.T("manage.title")
+		return manageText(l, p.kind, "title")
 	case chatMenuStatistics:
 		return l.T("stats.title")
 	case chatMenuBoosts:

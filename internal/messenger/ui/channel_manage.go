@@ -68,7 +68,26 @@ type manageSection struct {
 
 func canManage(store any, id int64, kind model.ChatKind) bool {
 	s, ok := store.(model.ChannelManager)
-	return ok && kind == model.KindChannel && s.CanManage(id)
+	if !ok || kind != model.KindChannel && kind != model.KindGroup {
+		return false
+	}
+	actual, allowed := s.ManageKind(id)
+	return allowed && kind == actual
+}
+
+// manageText also works before the full peer arrives, in the menu and header.
+func manageText(l localization.Catalog, kind model.ChatKind, key string) string {
+	if kind == model.KindGroup {
+		name := "manage_group." + key
+		if text := l.T(name); text != name {
+			return text
+		}
+	}
+	return l.T("manage." + key)
+}
+
+func (m *managePage) text(l localization.Catalog, key string) string {
+	return manageText(l, m.info.chat.Kind, key)
 }
 
 func (p *chatInfo) canManage() bool {
@@ -224,7 +243,7 @@ func setManageField(f *textField, text string) {
 
 func (m *managePage) failed(err error, l localization.Catalog) {
 	m.top().problem = err
-	m.info.modal.Toast(linksErrorText(err, l))
+	m.toast(err, l)
 }
 
 func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
@@ -352,11 +371,11 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		actions = append([]layout.Widget{m.reactionRow(l)}, actions...)
 	}
 	var remove layout.Widget
-	if s, ok := p.source.(model.AdminLogStore); ok && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
+	if s, ok := p.source.(model.AdminLogStore); ok && (!m.draft.Group() || m.draft.Admin || m.draft.Creator) && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
 		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))
 	}
 	if m.draft.Creator && p.manageDelete != nil {
-		remove = v.card(3, v.row("delete", iconDelete, l.T("manage.delete"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageDelete(c) }) }))
+		remove = v.card(3, v.row("delete", iconDelete, m.text(l, "delete"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageDelete(c) }) }))
 	}
 	var fields layout.Widget
 	var settings []layout.Widget
@@ -368,17 +387,19 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 				key = "restricted"
 			}
 		}
-		settings = append(settings, v.row("type", iconSettings, l.T("manage.type"), l.T("manage."+key), func() { m.openType(nil) }))
+		settings = append(settings, v.row("type", iconSettings, m.text(l, "type"), m.text(l, key), func() { m.openType(nil) }))
 	}
-	if m.draft.Can(model.AdminInfo) || m.draft.Discussion.Chat.ID != 0 {
+	if !m.draft.Group() && (m.draft.Can(model.AdminInfo) || m.draft.Discussion.Chat.ID != 0) {
 		name := m.draft.Discussion.Chat.Title
 		if name == "" {
 			name = l.T("manage.addGroup")
 		}
 		settings = append(settings, v.row("discussion", iconDiscussion, l.T("manage.discussion"), name, m.discussion))
 	}
-	if m.draft.Can(model.AdminInfo) {
+	if m.draft.CanEditInfo() {
 		fields = m.fields(l)
+	}
+	if m.draft.CanEdit(model.ChannelDirect) {
 		settings = append(settings, m.directRow(l))
 		settings = append(settings, v.row("look", iconPalette, l.T("manage.look"), "", func() { m.look() }))
 		settings = append(settings, m.options(l)...)

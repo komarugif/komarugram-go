@@ -907,7 +907,7 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	title := p.sectionTitle(p.section, l)
 	if p.manage != nil {
-		title = l.T("manage." + p.manage.top().key)
+		title = p.manage.text(l, p.manage.top().key)
 	}
 	if total, ok := p.counts[p.section]; ok {
 		title += " · " + groupDigits(total)

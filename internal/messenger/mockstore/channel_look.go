@@ -25,16 +25,20 @@ func (s *Store) ChannelPalette(ctx context.Context, id int64) (model.ChannelPale
 func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart, b model.ChannelStyle, required int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.managed.Level < required {
+	state := s.managed[id]
+	if state == nil || state.Group() {
+		return model.ErrChatInaccessible
+	}
+	if state.Level < required {
 		return model.ChannelLevelRequired(required)
 	}
 	switch k {
 	case model.ReplyStyle:
-		s.managed.Style.Reply = b.Reply
+		state.Style.Reply = b.Reply
 	case model.ProfileStyle:
-		s.managed.Style.Profile = b.Profile
+		state.Style.Profile = b.Profile
 	case model.StatusStyle:
-		s.managed.Style.Status, s.managed.Style.Gift = b.Status, b.Gift
+		state.Style.Status, state.Style.Gift = b.Status, b.Gift
 	}
 	return ctx.Err()
 }
