@@ -3,14 +3,17 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/mockstore"
@@ -19,11 +22,21 @@ import (
 
 func (h *columnHarness) manageGroup() *managePage {
 	h.t.Helper()
-	h.a.open(chatPick{ID: 3})
-	waitFor(h.t, "group", h.frame, func() bool { return h.a.history.chat == 3 })
+	return h.manageSupergroup(3)
+}
+
+func (h *columnHarness) manageSupergroup(id int64) *managePage {
+	h.t.Helper()
+	h.a.open(chatPick{ID: id})
 	title := h.a.catalog().T("manage_group.title")
-	if !slices.Contains(h.a.history.chatMenuActions(), chatMenuManage) || h.a.history.chatMenuLabel(chatMenuManage, h.a.catalog()) != title {
-		h.t.Fatal("no group management in menu")
+	if id == mockstore.DemoForum {
+		// A forum opens its topic list with a profile header.
+		waitFor(h.t, "forum", h.frame, func() bool { return h.a.forum.chat == id })
+	} else {
+		waitFor(h.t, "group", h.frame, func() bool { return h.a.history.chat == id })
+		if !slices.Contains(h.a.history.chatMenuActions(), chatMenuManage) || h.a.history.chatMenuLabel(chatMenuManage, h.a.catalog()) != title {
+			h.t.Fatal("no group management in menu")
+		}
 	}
 	c, _ := h.a.selectedChat()
 	p := h.a.info
@@ -45,15 +58,15 @@ func TestGroupManageHome(t *testing.T) {
 		rights               model.AdminRights
 		rows                 []string
 	}{
-		{true, true, true, 0, []string{"type", "reactions", "links", "requests", "recent", "delete"}},
-		{false, true, false, model.AdminAdd, []string{"links", "requests", "recent"}},
-		{false, true, true, model.AdminInfo, []string{"reactions", "recent"}},
-		{false, false, true, 0, nil},
+		{true, true, true, 0, []string{"type", "reactions", "links", "admins", "members", "requests", "recent", "delete"}},
+		{false, true, false, model.AdminAdd, []string{"links", "admins", "members", "requests", "recent"}},
+		{false, true, true, model.AdminInfo, []string{"reactions", "admins", "members", "recent"}},
+		{false, false, true, 0, []string{"admins", "members"}},
 	} {
 		m.draft.Creator, m.draft.Admin, m.draft.ChangeInfo, m.draft.Rights = role.creator, role.admin, role.info, role.rights
 		clear(m.top().rows)
 		h.frames(2)
-		for _, key := range []string{"type", "reactions", "links", "requests", "recent", "delete", "direct", "discussion", "look"} {
+		for _, key := range []string{"type", "reactions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
 			if (m.top().rows[key] != nil) != slices.Contains(role.rows, key) {
 				t.Errorf("role %+v, row %s", role, key)
 			}
@@ -128,6 +141,103 @@ func TestGroupManageReactions(t *testing.T) {
 	}
 }
 
+type rejectGroupOption struct{ model.ChannelPeople }
+
+func (rejectGroupOption) SetGroupOption(context.Context, int64, model.GroupOption, bool) error {
+	return model.ErrChatInaccessible
+}
+
+func TestGroupManageOptions(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageSupergroup(mockstore.DemoForum)
+	m.title.editor.SetText("Draft")
+	h.frames(2)
+	for _, tc := range []struct {
+		kind  model.PeopleKind
+		title string
+		on    func(model.ChannelManage) bool
+	}{
+		{model.Subscribers, "Скрыть участников", func(b model.ChannelManage) bool { return b.MembersHidden }},
+		{model.Administrators, "Агрессивный антиспам", func(b model.ChannelManage) bool { return b.AntiSpam }},
+	} {
+		p := m.people(tc.kind)
+		waitFor(t, "group list", h.frame, func() bool { return p.job == nil && h.shows(tc.title) })
+		actual := p.store
+		p.store = rejectGroupOption{actual}
+		h.tap(tc.title)
+		waitFor(t, "rejected change", h.frame, func() bool { return p.job == nil && h.shows("Недостаточно прав") })
+		if tc.on(m.draft) || tc.on(m.original) {
+			t.Fatal("failed option took effect")
+		}
+		p.store = actual
+		h.tap(tc.title)
+		waitFor(t, "saved change", h.frame, func() bool { return p.job == nil && tc.on(m.draft) })
+		saved, err := m.store.ChannelManage(t.Context(), m.id)
+		if err != nil || !tc.on(saved) || !tc.on(m.original) || !m.dirty() || m.draft.Title != "Draft" || saved.Title == "Draft" {
+			t.Fatal("list setting changed the draft", err)
+		}
+		m.back()
+	}
+}
+
+func TestGroupManagePeople(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageGroup()
+	p := m.people(model.Administrators)
+	waitFor(t, "admins", h.frame, func() bool { return p.job == nil && len(p.people) == 2 })
+	if !h.shows("Антиспам можно включить, когда в группе будет хотя бы 100 участников.") {
+		t.Fatal("missing minimum")
+	}
+	h.tap("Агрессивный антиспам")
+	if m.draft.AntiSpam || p.job != nil {
+		t.Fatal("locked switch changed")
+	}
+	h.tap("Добавить администратора")
+	waitFor(t, "promote", h.frame, func() bool {
+		return m.top().key == "promote" && m.top().job == nil && h.shows("Анна Смирнова")
+	})
+	h.tap("Анна Смирнова")
+	waitFor(t, "rights", h.frame, func() bool { return m.top().key == "rights" && h.shows("Приглашение по ссылке") })
+	shared := semanticsOf(&h.router).controls(semantic.Switch, "Изменение профиля группы")
+	if len(shared) != 1 || !shared[0].Desc.Disabled || !shared[0].Desc.Selected || !h.shows("Это разрешено всем участникам группы.") {
+		t.Fatal("shared permission not explained or unlocked")
+	}
+	h.tap("Удаление сообщений")
+	h.tap("Сохранить")
+	waitFor(t, "promoted", h.frame, func() bool { return m.top() == p.manageSection && p.job == nil && len(p.people) == 3 })
+	a := p.people[2]
+	if a.Chat.ID != 2 || a.Rank != "Дизайнер" || a.Rights&(model.AdminDeletePosts|model.AdminGrant|model.AdminAnonymous|model.AdminTopics) != 0 ||
+		a.Rights&model.AdminPinPosts == 0 || m.draft.Admins != 3 || m.draft.Members != 12 {
+		t.Fatal(a)
+	}
+	p.demote(a, p.catalog)
+	waitFor(t, "confirm demotion", h.frame, m.question.Entered)
+	h.tap("Снять администратора")
+	waitFor(t, "dismissed", h.frame, func() bool { return p.job == nil && len(p.people) == 2 && m.draft.Admins == 2 })
+	m.back()
+	p = m.people(model.Subscribers)
+	waitFor(t, "members", h.frame, func() bool { return p.job == nil && len(p.people) == 12 })
+	if h.shows("Скрыть участников") || p.people[2].Rank != "" {
+		t.Fatal("small group or dismissed rank")
+	}
+	h.tap("Добавить участников")
+	waitFor(t, "invite", h.frame, func() bool { return m.top().key == "invite" && m.top().job == nil && h.shows("Мария") })
+	h.tap("Мария")
+	waitFor(t, "added", h.frame, func() bool { return m.top() == p.manageSection && p.job == nil && len(p.people) == 13 })
+	if m.draft.Members != 13 {
+		t.Fatal("member count after invitation")
+	}
+	h.pickPeople(p)
+	h.tap("Анна Смирнова")
+	h.tap("Удалить")
+	waitFor(t, "confirm removal", h.frame, m.question.Entered)
+	if !strings.Contains(m.prompt, "участников") {
+		t.Fatal(m.prompt)
+	}
+	h.tap("Удалить")
+	waitFor(t, "removed", h.frame, func() bool { return m.batch == nil && m.draft.Members == 12 && len(p.people) == 12 })
+}
+
 func TestRenderGroupManage(t *testing.T) {
 	dir := os.Getenv("GROUP_MANAGE_PNG_DIR")
 	if dir == "" {
@@ -190,7 +300,16 @@ func TestRenderGroupManage(t *testing.T) {
 				shot("admin")
 				m.draft.Admin, m.draft.ChangeInfo, m.draft.Rights = false, true, 0
 				shot("member")
+				m.draft.MembersHidden = true
+				shot("member-hidden")
 				m.draft = m.original
+				admins := m.people(model.Administrators)
+				loaded()
+				shot("admins-small")
+				admins.rights(admins.people[1])
+				shot("rights-shared")
+				m.back()
+				m.back()
 				e := m.openType(nil)
 				loaded()
 				shot("private")
@@ -247,6 +366,87 @@ func TestRenderGroupManage(t *testing.T) {
 				h.tap(m.text(l, "delete"))
 				waitFor(t, "delete group", h.frame, func() bool { return h.a.removal.ready && h.a.removal.modal.Entered() })
 				shot("delete")
+
+				// The larger forum has topics and enough members for both switches.
+				h = newColumnHarnessLanguage(t, size, lang)
+				h.dark = mode == "dark"
+				m = h.manageSupergroup(mockstore.DemoForum)
+				members := m.people(model.Subscribers)
+				loaded()
+				shot("members")
+				hover("hide-members", m.text(l, "hideMembers"))
+				h.tap(m.text(l, "hideMembers"))
+				loaded()
+				shot("members-hidden")
+				hover("member", "Анна Смирнова")
+				hover("menu", l.T("manage.menu"))
+				m.menu.at = image.Pt(size.X/2, size.Y/2)
+				members.actions(members.people[2], l)
+				h.frames(12)
+				shot("member-menu")
+				m.menu.open = false
+				members.ban(members.people[2], l)
+				waitFor(t, "confirm removal", h.frame, m.question.Entered)
+				shot("remove")
+				m.question.Hide()
+				members.selecting.SetValues([]string{"select"})
+				members.bans.toggle(members.people[1])
+				members.bans.toggle(members.people[2])
+				shot("selection")
+				members.confirmBans(l)
+				waitFor(t, "confirm removals", h.frame, m.question.Entered)
+				shot("remove-many")
+				m.question.Hide()
+				members.selecting.SetValues(nil)
+				m.back()
+				admins = m.people(model.Administrators)
+				loaded()
+				shot("admins")
+				hover("anti-spam", m.text(l, "antiSpam"))
+				h.tap(m.text(l, "antiSpam"))
+				loaded()
+				shot("anti-spam")
+				admins.rights(admins.people[1])
+				shot("rights")
+				hover("right", m.text(l, "topics"))
+				m.top().scroll.list.Position.Offset = 5000
+				shot("rights-more")
+				admins.demote(admins.people[1], l)
+				waitFor(t, "confirm demotion", h.frame, m.question.Entered)
+				shot("demote")
+				m.question.Hide()
+				m.back()
+				m.back()
+				m.draft.Creator, m.draft.Rights = false, model.AdminAdd
+				admins = m.people(model.Administrators)
+				loaded()
+				shot("admins-limited")
+				admins.rights(admins.people[1])
+				shot("rights-readonly")
+				m.back()
+				m.back()
+				m.draft = m.original
+				for _, kind := range []model.PeopleKind{model.Invite, model.Promote, model.Subscribers, model.Administrators} {
+					list := m.people(kind)
+					loaded()
+					if kind == model.Invite {
+						shot("invite-member")
+					}
+					if kind == model.Promote {
+						shot(list.key)
+						h.tap("Анна Смирнова")
+						waitFor(t, "new administrator", h.frame, func() bool { return m.top().key == "rights" })
+						shot("promote-rights")
+						m.back()
+					}
+					list.search.SetText("No matches")
+					h.frame()
+					waitFor(t, "empty search", h.frame, func() bool {
+						return list.query != "" && list.job == nil && len(list.people) == 0
+					})
+					shot(list.key + "-empty")
+					m.back()
+				}
 			})
 		})
 	}

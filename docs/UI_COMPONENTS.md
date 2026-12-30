@@ -1349,7 +1349,14 @@ settings with it off are read with the three off
   Each `manageSection` owns its scroll position, controls and pending
   request. Back pops a section. Opening a member profile keeps the list
   in an `infoStep`. The home page saves a draft one change at a time.
-  Subscribers and Removed Users share multiple selection for bans and unbans
+  `peoplePage` lists both channel subscribers and supergroup members.
+  `CanList` gates each list, including its picker. `CanAddMembers` also
+  accounts for direct invitations allowed to everyone in a group.
+  Member visibility and anti-spam are saved above the corresponding list
+  with `manageWrite`. Their confirmed values survive a discarded home draft.
+  Group admin rights follow `AdminSections`, with shared permissions on
+  and locked, a reason below them and topic management in forums only.
+  Subscribers, group members and Removed Users share multiple selection for bans and unbans
   with `chatPickerList.row` and a counted action. A separate `modal` uses
   `progressRows` for the removal queue. Cancel stops pending work, including
   the wait before a retry after Telegram rate limits a request.
@@ -1358,6 +1365,8 @@ settings with it off are read with the three off
   English views, pointer states and frames during card transitions.
   `GROUP_MANAGE_PNG_DIR` covers the owner, an invite administrator and
   a member, the type editor, reaction modes, links, requests and prompts.
+  It also covers member and admin lists, pickers, searches, bulk selection,
+  admin rights and the two list settings in a small group and a forum.
   Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for

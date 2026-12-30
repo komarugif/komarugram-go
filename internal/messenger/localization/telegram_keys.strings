@@ -1301,13 +1301,25 @@
 "manage.resetProfile" = "lng_settings_color_reset";
 "manage.preview" = "lng_settings_color_text_channel";
 
+"manage_group.admin" = "lng_admin_badge";
 "manage_group.all" = "lng_manage_peer_reactions_all";
 "manage_group.allHint" = "lng_manage_peer_reactions_all_about";
 "manage_group.allowed" = "lng_manage_peer_reactions_some_title";
 "manage_group.anonymous" = "lng_rights_group_anonymous";
+"manage_group.antiSpam" = "lng_manage_peer_antispam";
+"manage_group.antiSpamHint" = "lng_manage_peer_antispam_about";
+"manage_group.antiSpamMin" = "lng_manage_peer_antispam_not_enough";
 "manage_group.approve" = "lng_manage_peer_send_approve_members";
 "manage_group.bot" = "lng_error_cant_add_bot";
+"manage_group.cantEdit" = "lng_rights_permission_cant_edit";
+"manage_group.cantInvite" = "lng_error_add_admin_not_member";
 "manage_group.delete" = "lng_profile_delete_group";
+"manage_group.forAll" = "lng_rights_permission_for_all";
+"manage_group.hideMembers" = "lng_profile_hide_participants";
+"manage_group.hideMembersHint" = "lng_profile_hide_participants_about";
+"manage_group.invite" = "lng_channel_add_members";
+"manage_group.inviteLink" = "lng_rights_group_invite_link";
+"manage_group.kickAsk" = "lng_profile_sure_kick";
 "manage_group.name" = "lng_dlg_new_group_name";
 "manage_group.none" = "lng_manage_peer_reactions_none";
 "manage_group.noneHint" = "lng_manage_peer_reactions_none_about";
@@ -1315,6 +1327,7 @@
 "manage_group.private" = "lng_manage_private_group_title";
 "manage_group.privateHint" = "lng_create_private_group_about";
 "manage_group.privateTitle" = "lng_create_private_group_title";
+"manage_group.promoteAction" = "lng_context_promote_admin";
 "manage_group.protectHint" = "lng_manage_peer_no_forwards_about";
 "manage_group.public" = "lng_manage_public_group_title";
 "manage_group.publicHint" = "lng_create_public_group_about";
@@ -1330,6 +1343,7 @@
 "manage_group.right9" = "lng_rights_group_manage_calls";
 "manage_group.some" = "lng_manage_peer_reactions_some";
 "manage_group.someHint" = "lng_manage_peer_reactions_some_about";
+"manage_group.subscribers" = "lng_manage_peer_members";
 "manage_group.sure_delete" = "lng_sure_delete_group";
 "manage_group.title" = "lng_manage_group_title";
 "manage_group.tooManyAdmins" = "lng_error_admin_limit";

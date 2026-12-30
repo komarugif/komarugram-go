@@ -128,6 +128,10 @@ func (m *managePage) toast(err error, l localization.Catalog) {
 		m.info.modal.Toast(levelText(l, int(level)))
 		return
 	}
+	m.info.modal.Toast(m.errorText(err, l))
+}
+
+func (m *managePage) errorText(err error, l localization.Catalog) string {
 	if m.info.chat.Kind == model.KindGroup {
 		var key string
 		switch {
@@ -135,6 +139,18 @@ func (m *managePage) toast(err error, l localization.Catalog) {
 			key = "denied"
 		case tgerr.Is(err, "USER_PRIVACY_RESTRICTED", "USER_NOT_MUTUAL_CONTACT"):
 			key = "privacy"
+		case tgerr.Is(err, "USER_ADMIN_INVALID", "CHAT_ADMIN_INVITE_REQUIRED", "FRESH_CHANGE_ADMINS_FORBIDDEN"):
+			key = "cantEdit"
+		case tgerr.Is(err, "USER_ALREADY_PARTICIPANT"):
+			key = "alreadyMember"
+		case tgerr.Is(err, "USER_NOT_PARTICIPANT"):
+			key = "notMember"
+		case tgerr.Is(err, "USER_CHANNELS_TOO_MUCH"):
+			key = "tooManyChats"
+		case tgerr.Is(err, "USER_KICKED", "USER_BANNED_IN_CHANNEL"):
+			key = "blockedInvite"
+		case tgerr.Is(err, "PARTICIPANTS_TOO_FEW", "CHAT_TOO_SMALL"):
+			key = "tooSmall"
 		case tgerr.Is(err, "USERS_TOO_MUCH"):
 			key = "full"
 		case tgerr.Is(err, "ADMINS_TOO_MUCH"):
@@ -149,11 +165,10 @@ func (m *managePage) toast(err error, l localization.Catalog) {
 			key = "invalidLink"
 		}
 		if key != "" {
-			m.info.modal.Toast(m.text(l, key))
-			return
+			return m.text(l, key)
 		}
 	}
-	m.info.modal.Toast(linksErrorText(err, l))
+	return linksErrorText(err, l)
 }
 
 func levelText(l localization.Catalog, n int) string {

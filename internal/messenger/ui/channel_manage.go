@@ -77,13 +77,21 @@ func canManage(store any, id int64, kind model.ChatKind) bool {
 
 // manageText also works before the full peer arrives, in the menu and header.
 func manageText(l localization.Catalog, kind model.ChatKind, key string) string {
+	return l.T(manageKey(l, kind, key))
+}
+
+func manageKey(l localization.Catalog, kind model.ChatKind, key string) string {
 	if kind == model.KindGroup {
 		name := "manage_group." + key
-		if text := l.T(name); text != name {
-			return text
+		if l.T(name) != name {
+			return name
 		}
 	}
-	return l.T("manage." + key)
+	return "manage." + key
+}
+
+func (m *managePage) format(l localization.Catalog, key string, args map[string]string) string {
+	return l.Format(manageKey(l, m.info.chat.Kind, key), args)
 }
 
 func (m *managePage) text(l localization.Catalog, key string) string {

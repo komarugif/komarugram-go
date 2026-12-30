@@ -118,11 +118,9 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	if b.Can(model.AdminAdd) {
 		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
 	}
-	if !b.Group() {
-		rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
-		if b.Creator || b.CanViewMembers {
-			rows = append(rows, v.row("members", iconGroups, l.T("manage.subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
-		}
+	rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
+	if b.CanList(model.Subscribers) {
+		rows = append(rows, v.row("members", iconGroups, m.text(l, "subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
 	}
 	if b.Can(model.AdminAdd) && b.Requests > 0 {
 		rows = append(rows, v.row("requests", iconRequests, m.text(l, "requests"), groupDigits(b.Requests), func() { m.importers(nil, true) }))
@@ -205,13 +203,18 @@ func (p *peoplePage) load(more, delay bool) {
 			seen[a.Chat.ID] = true
 		}
 		before := len(p.people)
+		candidates := 0
 		for _, a := range page.People {
+			if p.kind == model.Promote && m.draft.Group() && !m.draft.Editable(a) {
+				continue
+			}
+			candidates++
 			if !seen[a.Chat.ID] {
 				p.people = append(p.people, a)
 				seen[a.Chat.ID] = true
 			}
 		}
-		if len(page.People) > 0 && len(p.people) == before {
+		if candidates > 0 && len(p.people) == before {
 			// The same people once more: Telegram has no others, and the
 			// end of the list would ask for them for ever.
 			p.more = false
@@ -235,18 +238,58 @@ func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
 	}
 }
 
+// Group options commit immediately. Keep the last confirmed value until
+// Telegram accepts the write, independently of any changes on the home page.
+func (p *peoplePage) groupOption(k model.GroupOption, l localization.Catalog) layout.Widget {
+	m, b := p.m, p.m.draft
+	key, on := "hideMembers", b.MembersHidden
+	if k == model.AggressiveAntiSpam {
+		key, on = "antiSpam", b.AntiSpam
+	}
+	hint := m.text(l, key+"Hint")
+	var set func(bool)
+	if b.CanSetGroupOption(k, !on) {
+		set = func(value bool) {
+			if p.job != nil {
+				return
+			}
+			manageWrite(m, func(ctx context.Context) error {
+				return p.store.SetGroupOption(ctx, m.id, k, value)
+			}, func(err error, l localization.Catalog) {
+				if err != nil {
+					m.toast(err, l)
+					return
+				}
+				m.draft.SetGroupOption(k, value)
+				m.original.SetGroupOption(k, value)
+			})
+		}
+	} else if !on && b.Members < b.Limits.AntiSpamMin {
+		hint = strings.ReplaceAll(l.Count("manage_group.antiSpamMin", b.Limits.AntiSpamMin, nil), "**", "")
+	} else {
+		hint = m.text(l, "antiSpamRight")
+	}
+	return p.card(0, p.toggle(key, m.text(l, key), on, set), manageHint(hint))
+}
+
 func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m, v := p.m, p.manageSection
 	b := m.draft
 	var rows []layout.Widget
 	switch p.kind {
 	case model.Administrators:
+		if b.ShowsGroupOption(model.AggressiveAntiSpam) {
+			rows = append(rows, p.groupOption(model.AggressiveAntiSpam, l))
+		}
 		if b.Can(model.AdminGrant) {
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { m.people(model.Promote) }))
 		}
 	case model.Subscribers:
-		if b.Can(model.AdminAdd) && b.Members < p.maximum {
-			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.invite"), "", func() { m.people(model.Invite) }))
+		if b.ShowsGroupOption(model.HideMembers) {
+			rows = append(rows, p.groupOption(model.HideMembers, l))
+		}
+		if b.CanAddMembers() && b.Members < p.maximum {
+			rows = append(rows, v.row("add", iconAddAccount, m.text(l, "invite"), "", func() { m.people(model.Invite) }))
 		}
 	case model.Blacklist:
 		rows = append(rows, manageHint(l.T("manage.blocked")))
@@ -277,7 +320,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 					return manageHint(l.T("manage.empty"))(gtx)
 				}
 				if !p.more && p.query == "" && p.kind == model.Subscribers && len(p.people) < b.Members {
-					return manageHint(l.T("manage.partial"))(gtx)
+					return manageHint(m.text(l, "partial"))(gtx)
 				}
 				return layout.Dimensions{}
 			}
@@ -289,11 +332,11 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 				return layout.Dimensions{}
 			}
 			if len(p.bans.picked) == 0 {
-				key := "manage.pickBans"
+				key := "pickBans"
 				if p.bans.unblock {
-					key = "manage.pickUnbans"
+					key = "pickUnbans"
 				}
-				return manageHint(l.T(key))(gtx)
+				return manageHint(m.text(l, key))(gtx)
 			}
 			if p.job != nil && len(p.people) == 0 {
 				gtx = gtx.Disabled()
@@ -343,12 +386,19 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	detail := ""
 	if a.Owner {
 		detail = l.T("manage.owner")
+	} else if m.draft.Group() && a.Admin {
+		if p.kind != model.Administrators || a.Rank == "" {
+			detail = m.text(l, "admin")
+		}
 	} else if a.By != "" {
 		key := "by"
 		if a.Banned {
 			key = "kicked"
 		}
-		detail = l.Format("manage."+key, map[string]string{"user": a.By})
+		if a.Restricted && m.draft.Group() {
+			key = "restrictedBy"
+		}
+		detail = m.format(l, key, map[string]string{"user": a.By})
 	}
 	if m.draft.Group() && a.Rank != "" {
 		if detail != "" {
@@ -381,7 +431,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	}
 	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
 		switch {
-		case p.kind == model.Administrators:
+		case p.kind == model.Administrators || p.kind == model.Subscribers && m.draft.Group():
 			return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
 		case p.removable(a):
 			return textButton(gtx, &b.remove, l.T("manage.kick"))
@@ -417,7 +467,7 @@ func (p *peoplePage) removePerson(a model.ChannelPerson, l localization.Catalog)
 		p.ban(a, l)
 		return
 	}
-	p.m.ask(personText(l, "unlistAsk", a), l.T("manage.kick"), func() { p.change(a, model.UnbanSubscriber, 0, nil) })
+	p.m.ask(p.personText(l, "unlistAsk", a), l.T("manage.kick"), func() { p.change(a, model.UnbanSubscriber, 0, nil) })
 }
 
 func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
@@ -427,8 +477,10 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 		name := "promote"
 		if a.Admin {
 			name = "rights"
+		} else if m.draft.Group() {
+			name = "promoteAction"
 		}
-		items = append(items, manageAction{iconAdmins, l.T("manage." + name), func() { p.rights(a) }})
+		items = append(items, manageAction{iconAdmins, m.text(l, name), func() { p.rights(a) }})
 	}
 	if m.draft.Allows(a, model.RemoveAdmin) {
 		items = append(items, manageAction{iconDelete, l.T("manage.removeAdmin"), func() { p.demote(a, l) }})
@@ -438,7 +490,7 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 		if p.kind == model.Blacklist {
 			text = "unlist"
 		}
-		items = append(items, manageAction{iconBlock, l.T("manage." + text), func() { p.removePerson(a, l) }})
+		items = append(items, manageAction{iconBlock, m.text(l, text), func() { p.removePerson(a, l) }})
 	}
 	m.menu.show(items...)
 }
@@ -452,6 +504,10 @@ func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 			m.toast(err, l)
 			return
 		}
+		if m.draft.Group() && !a.Member && !m.draft.CanAddMembers() {
+			m.info.modal.Toast(m.text(l, "cantInvite"))
+			return
+		}
 		if !m.draft.Editable(a) || a.Banned && !m.draft.Can(model.AdminBlock) {
 			m.info.modal.Toast(l.T("manage.readonly"))
 			return
@@ -459,7 +515,11 @@ func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 		next := func() {
 			if p.kind == model.Invite {
 				if a.Member {
-					m.info.modal.Toast(l.T("manage.readonly"))
+					message := l.T("manage.readonly")
+					if m.draft.Group() {
+						message = m.text(l, "alreadyMember")
+					}
+					m.info.modal.Toast(message)
 					return
 				}
 				p.change(a, model.InviteSubscriber, 0, nil)
@@ -468,19 +528,19 @@ func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 			p.rights(a)
 		}
 		if a.Banned {
-			m.ask(personText(l, "unbanAsk", a), l.T("blocked.unblock"), func() { p.change(a, model.UnbanSubscriber, 0, func() { a.Banned = false; next() }) })
+			m.ask(p.personText(l, "unbanAsk", a), l.T("blocked.unblock"), func() { p.change(a, model.UnbanSubscriber, 0, func() { a.Banned = false; next() }) })
 			return
 		}
 		next()
 	})
 }
 
-func personText(l localization.Catalog, key string, a model.ChannelPerson) string {
-	return l.Format("manage."+key, map[string]string{"user": a.Chat.Title})
+func (p *peoplePage) personText(l localization.Catalog, key string, a model.ChannelPerson) string {
+	return p.m.format(l, key, map[string]string{"user": a.Chat.Title})
 }
 
 func (p *peoplePage) demote(a model.ChannelPerson, l localization.Catalog) {
-	p.m.ask(personText(l, "removeAdminAsk", a), l.T("manage.removeAdmin"), func() { p.change(a, model.RemoveAdmin, 0, nil) })
+	p.m.ask(p.personText(l, "removeAdminAsk", a), l.T("manage.removeAdmin"), func() { p.change(a, model.RemoveAdmin, 0, nil) })
 }
 
 func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
@@ -489,7 +549,7 @@ func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 		m.info.modal.Toast(l.T("manage.readonly"))
 		return
 	}
-	text := personText(l, "kickAsk", a) + "\n" + l.T("manage.banWarning")
+	text := p.personText(l, "kickAsk", a) + "\n" + m.text(l, "banWarning")
 	if a.Admin {
 		text += "\n" + l.T("manage.banAdmin")
 	}
@@ -574,13 +634,8 @@ var adminRightKey = map[model.AdminRights]string{
 func (p *peoplePage) rights(a model.ChannelPerson) {
 	m := p.m
 	v := m.push("rights")
-	r := a.Rights
-	if !a.Admin {
-		r = m.draft.AdminMask() &^ (model.AdminGrant | model.AdminAnonymous)
-		if !m.draft.Creator {
-			r &= m.draft.Rights
-		}
-	}
+	r := m.draft.InitialAdminRights(a)
+	shared := m.draft.SharedAdminRights()
 	edit := m.draft.Allows(a, model.GrantAdmin)
 	if edit {
 		v.apply = func() {
@@ -590,17 +645,27 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 				return
 			}
 			l := v.catalog
-			m.ask(personText(l, "addAdminAsk", a), l.T("manage.promote"), save)
+			m.ask(p.personText(l, "addAdminAsk", a), l.T("manage.promote"), save)
 		}
 	}
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-		cards := []layout.Widget{manageHint(a.Chat.Title)}
+		title := a.Chat.Title
+		if m.draft.Group() && a.Admin && a.By != "" {
+			title += "\n" + l.Format("manage.by", map[string]string{"user": a.By})
+		}
+		cards := []layout.Widget{manageHint(title)}
+		if m.draft.Group() && !edit {
+			cards = append(cards, manageHint(l.T("manage.readonly")))
+		}
 		for group, section := range m.draft.AdminSections() {
 			var rows []layout.Widget
 			for _, flag := range section {
 				key := adminRightKey[flag]
 				var set func(bool)
-				if edit && m.draft.Can(flag) {
+				if flag == model.AdminAdd && m.draft.Group() && m.draft.Restrictions.Flags&model.RestrictInvite == 0 {
+					key = "inviteLink"
+				}
+				if edit && m.draft.Can(flag) && shared&flag == 0 {
 					set = func(on bool) {
 						if on {
 							r |= flag
@@ -610,6 +675,13 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 					}
 				}
 				rows = append(rows, v.toggle(key, m.text(l, key), r&flag != 0, set))
+				if m.draft.Group() && edit && set == nil {
+					reason := "cantEdit"
+					if shared&flag != 0 {
+						reason = "forAll"
+					}
+					rows = append(rows, manageHint(m.text(l, reason)))
+				}
 			}
 			cards = append(cards, v.card(group, rows...))
 		}

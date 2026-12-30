@@ -67,11 +67,11 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 	if len(people) == 0 {
 		return
 	}
-	key := "manage.removeAsk"
+	key := "removeAsk"
 	if p.bans.unblock {
-		key = "manage.unbanAskMany"
+		key = "unbanAskMany"
 	}
-	text := l.Format(key, map[string]string{"count": groupDigits(len(people))})
+	text := m.format(l, key, map[string]string{"count": groupDigits(len(people))})
 	var admins []string
 	for _, a := range people {
 		if !p.bans.canPick(m.draft, a) {
@@ -85,7 +85,7 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 	if len(admins) > 2 {
 		text += "\n" + l.Format("manage.banAdminCount", map[string]string{"count": groupDigits(len(admins))})
 	} else if len(admins) > 0 {
-		text += "\n" + l.Format("manage.removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
+		text += "\n" + m.format(l, "removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
 	}
 	m.ask(text, l.T("manage.kick"), func() { p.startBans(people) })
 }
@@ -240,17 +240,17 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 		b.Admins = max(0, b.Admins-len(state.demoted))
 	}
 	m.original.Members, m.original.Kicked, m.original.Admins = b.Members, b.Kicked, b.Admins
-	prefix := "manage.ban"
+	prefix := "ban"
 	if d.page.bans.unblock {
-		prefix = "manage.unban"
+		prefix = "unban"
 	}
 	key := prefix + "Result"
 	if state.canceled {
 		key = prefix + "Canceled"
 	}
-	message := l.Format(key, map[string]string{"removed": groupDigits(state.succeeded), "total": groupDigits(state.total)})
+	message := m.format(l, key, map[string]string{"removed": groupDigits(state.succeeded), "total": groupDigits(state.total)})
 	if state.failed != 0 {
-		message += ". " + l.Format(prefix+"Errors", map[string]string{"count": groupDigits(state.failed)}) + ". " + linksErrorText(state.firstErr, l)
+		message += ". " + m.format(l, prefix+"Errors", map[string]string{"count": groupDigits(state.failed)}) + ". " + m.errorText(state.firstErr, l)
 	}
 	m.info.modal.Toast(message)
 	// One dismissed whom the queue did not get to remove is a subscriber.
@@ -268,6 +268,9 @@ func (p *peoplePage) dismissed(ids ...int64) {
 		for i, a := range list {
 			if slices.Contains(ids, a.Chat.ID) {
 				list[i].Admin, list[i].Rights, list[i].By = false, 0, ""
+				if p.m.draft.Group() {
+					list[i].Rank = ""
+				}
 			}
 		}
 	}
@@ -305,9 +308,9 @@ func (p *peoplePage) removePeople(ids []int64) {
 
 func (d *banDialog) layout(gtx layout.Context, l localization.Catalog) {
 	s := d.progress.Load()
-	title := "manage.removing"
+	title := d.page.m.text(l, "removing")
 	if d.page.bans.unblock {
-		title = "manage.unblocking"
+		title = l.T("manage.unblocking")
 	}
 	done := s.succeeded + s.failed
 	status := l.Format("manage.banProgress", map[string]string{"done": groupDigits(done), "total": groupDigits(s.total)})
@@ -326,7 +329,7 @@ func (d *banDialog) layout(gtx layout.Context, l localization.Catalog) {
 			sc := scheme(gtx)
 			rows := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T(title), token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
+					return label(gtx, title, token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
 				}), vspace(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, detail, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2)
