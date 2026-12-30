@@ -2,42 +2,45 @@
 
 package wdk
 
-import "gioui.org/layout"
+import (
+	"gioui.org/layout"
+
+	"gio-mw/exp/animation"
+)
 
 const AnimationsNamespace = "gio-mw.wdk.Animations"
 
-// AnimationKind identifies an independently configurable animation.
-// A mask of disabled kinds leaves animations enabled by default.
-type AnimationKind uint32
+// AnimationKind identifies an independently configurable animation: see
+// exp/animation, which has the kinds.
+type AnimationKind = animation.Kind
 
-// These bit positions are persisted by the messenger. Append new kinds.
 const (
-	AnimationGIF AnimationKind = 1 << iota
-	AnimationSticker
-	AnimationAvatar
-	AnimationEmoji
-	AnimationBadge
-	AnimationGift
-	AnimationMessageSend
-	AnimationChatAction
-	AnimationAttachmentLoading
-	AnimationLoading
-	AnimationHeight
-	AnimationViewerAttachment
-	AnimationViewer
-	AnimationMenu
-	AnimationDialog
-	AnimationRipple
-	AnimationProgress
-	AnimationScrollbar
-	AnimationListScroll
-	AnimationCheckboxSlider
-	AnimationHeaderButtons
-	AnimationSection
-	AnimationCounter
-	AnimationMessageContent
-	AnimationMessageDelete
-	AnimationSelection
+	AnimationGIF               = animation.GIF
+	AnimationSticker           = animation.Sticker
+	AnimationAvatar            = animation.Avatar
+	AnimationEmoji             = animation.Emoji
+	AnimationBadge             = animation.Badge
+	AnimationGift              = animation.Gift
+	AnimationMessageSend       = animation.MessageSend
+	AnimationChatAction        = animation.ChatAction
+	AnimationAttachmentLoading = animation.AttachmentLoading
+	AnimationLoading           = animation.Loading
+	AnimationHeight            = animation.Height
+	AnimationViewerAttachment  = animation.ViewerAttachment
+	AnimationViewer            = animation.Viewer
+	AnimationMenu              = animation.Menu
+	AnimationDialog            = animation.Dialog
+	AnimationRipple            = animation.Ripple
+	AnimationProgress          = animation.Progress
+	AnimationScrollbar         = animation.Scrollbar
+	AnimationListScroll        = animation.ListScroll
+	AnimationCheckboxSlider    = animation.CheckboxSlider
+	AnimationHeaderButtons     = animation.HeaderButtons
+	AnimationSection           = animation.Section
+	AnimationCounter           = animation.Counter
+	AnimationMessageContent    = animation.MessageContent
+	AnimationMessageDelete     = animation.MessageDelete
+	AnimationSelection         = animation.Selection
 )
 
 const disabledAnimationsNamespace = "gio-mw.wdk.DisabledAnimations"

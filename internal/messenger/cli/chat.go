@@ -666,9 +666,13 @@ func (a *App) openMedia(m model.Message) {
 	}
 	// A picture opens over the chat, unless the settings send it to the
 	// window, and so does a GIF where it plays; a video plays in the window,
-	// and is a still without one.
+	// and is a still without one, or in the external player.
 	picture := m.Kind == model.MessagePhoto || a.plays(m) || m.StoryOf != nil && !m.StoryOf.Video
-	if picture && !a.Preferences.Global().Terminal.PicturesInWindow && a.showPicture(m) {
+	if picture && (a.View == nil || !a.Preferences.Global().Terminal.PicturesInWindow) && a.showPicture(m) {
+		return
+	}
+	if a.playsOutside(m) {
+		a.playOutside(m)
 		return
 	}
 	if !a.openWindow(m, v.each()) && a.showPicture(m) {
@@ -680,11 +684,15 @@ func (a *App) openMedia(m model.Message) {
 // window. It tells what comes of it, and reports whether the window opens.
 func (a *App) openWindow(m model.Message, known []model.Message) bool {
 	l := a.catalog()
-	err := ErrNoDisplay
-	if a.View != nil {
-		err = a.View(a.session.Store, m, known)
+	if a.View == nil {
+		a.tell(l.T("cli.no_media"))
+		return false
 	}
+	err := a.View(a.session.Store, m, known)
 	switch {
+	case errors.Is(err, ErrNotPlayed):
+		a.playOutside(m)
+		return true
 	case errors.Is(err, ErrNoDisplay):
 		a.tell(l.T("cli.no_display"))
 	case err != nil:

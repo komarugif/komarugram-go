@@ -23,7 +23,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 	catalog := append(shortcuts.Select("app.settings", "app.search", "history.copy"), shortcuts.Command{ID: "example.count", Label: "Stats", Scope: "history"})
 	view := newShortcutSettings(func() shortcuts.Bindings { return prefs.Global().Shortcuts }, prefs.SetShortcuts, func() []shortcuts.Command { return catalog }, func() {}, nil)
 	defer view.Close()
-	occupied := shortcuts.Chord{Key: "T", Modifiers: key.ModCtrl | key.ModAlt}
+	occupied := shortcuts.Chord{Key: "T", Modifiers: shortcuts.ModCtrl | shortcuts.ModAlt}
 	view.check = func(context.Context, []shortcuts.Chord) shortcuts.SystemReport {
 		return shortcuts.SystemReport{KDE: true, Occupied: map[shortcuts.Chord]bool{occupied: true}}
 	}
@@ -101,7 +101,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 }
 func TestNavigationCancelsShortcutCapture(t *testing.T) {
 	cancelled := false
-	v := &shortcutSettings{stop: func() { cancelled = true }, candidate: &shortcuts.Chord{Key: "T", Modifiers: key.ModCtrl}, editing: "app.settings"}
+	v := &shortcutSettings{stop: func() { cancelled = true }, candidate: &shortcuts.Chord{Key: "T", Modifiers: shortcuts.ModCtrl}, editing: "app.settings"}
 	v.dialog.Open()
 	a := &App{settings: &settingsPage{shortcuts: v}}
 	a.openSection(layout.Context{}, section{kind: sectionAll})

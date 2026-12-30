@@ -234,6 +234,9 @@ func (a *App) programsPage() *page {
 		rows = append(rows, decoder(l, settingrules.AnimationDecoder(), g.AnimationPlayer, prefs.SetAnimationPlayer)...)
 		rows = append(rows, decoder(l, settingrules.AudioDecoder(), g.AudioPlayer, prefs.SetAudioPlayer)...)
 		rows = append(rows, decoder(l, settingrules.VideoDecoder(), g.VideoPlayer, prefs.SetVideoPlayer)...)
+		if a.View == nil {
+			rows = append(rows, words(l.T("cli.no_viewer")))
+		}
 		rows = append(rows, heading(l.T("cli.section_programs")))
 		add := func(s *program, changed func()) {
 			r := leads(s.title, s.state(l), func() { a.settings.open(s.page(a, changed)) })

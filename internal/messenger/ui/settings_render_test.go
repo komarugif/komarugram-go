@@ -18,7 +18,6 @@ import (
 	"gioui.org/gpu"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
-	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -336,7 +335,7 @@ func settingsAccountsRender(t *testing.T) {
 	// Sound and channels off, to show both states of a switch.
 	must(prefs.SetNotify(preferences.Notify{Desktop: true, Name: true, Text: true, Private: true, Groups: true, AllAccounts: true}))
 	// A key taken by the desktop, to show the warning.
-	taken := shortcuts.Chord{Key: "T", Modifiers: key.ModCtrl | key.ModAlt}
+	taken := shortcuts.Chord{Key: "T", Modifiers: shortcuts.ModCtrl | shortcuts.ModAlt}
 	must(prefs.SetShortcuts(shortcuts.Bindings{"app.theme": {taken}}))
 	must(prefs.SetMenus(preferences.Menus{menuMessage: {Order: []string{"delete", "reply"}, Hidden: []string{"repeat"}}, menuSidebar: {Hidden: []string{"profile"}}}))
 

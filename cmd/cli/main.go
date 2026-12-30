@@ -3,7 +3,11 @@
 // Command cli is the messenger in a terminal: chats and settings drawn as
 // text (internal/messenger/cli), on the accounts, the cache and the settings
 // of cmd/messenger. It opens windows for what a terminal does not show: the
-// media viewer, and the browser of the Mini Apps for the sites the user trusts.
+// media viewer or the external player, and the browser of the Mini Apps for the
+// sites the user trusts.
+//
+// Built with the tag nogio it has no viewer, and nothing of Gio: viewer.go is all
+// that needs it. Videos open in the external player then.
 //
 // The accounts are signed in to with cmd/messenger. One account is connected
 // by one client at a time: see account.ErrInUse. Where the local data are
@@ -25,7 +29,6 @@ import (
 	"syscall"
 	"time"
 
-	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/cli"
@@ -36,7 +39,6 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
-	"komarugram/internal/messenger/ui"
 	"komarugram/internal/messenger/wasmcache"
 	"komarugram/internal/terminal"
 	"komarugram/internal/traffic"
@@ -66,7 +68,7 @@ func main() {
 		fail("-demo runs without accounts")
 	}
 
-	options := cli.Options{ReadOnly: *readOnly, Demo: *demo, Viewable: ui.ViewerShows}
+	options := cli.Options{ReadOnly: *readOnly, Demo: *demo, Display: hasDisplay}
 	var first string
 	closeAccounts := func() error { return nil }
 	if *demo {
@@ -151,33 +153,20 @@ func main() {
 
 	wasmcache.Use()
 	prefs := options.Preferences
-	appwindow.SetLanguage(prefs.Global().Language)
-	prefs.Subscribe(func() { appwindow.SetLanguage(prefs.Global().Language) })
-	ui.ApplyGraphics(prefs.Global().Graphics)
 	useBrowser := func() { miniapp.SetBrowser(prefs.Global().BrowserPath) }
 	useBrowser()
 	prefs.Subscribe(useBrowser)
 
-	// The windows' loop has the main goroutine, as macOS needs, and the hold
-	// keeps the process for the terminal: windows come and go.
-	windows := new(appwindow.Host)
-	release := windows.Hold()
-	options.View = viewer(windows, prefs)
 	options.OpenURL = openURL
-	options.Open = closingWindows(windows, openingSites(prefs, !*demo, func(link string) {
+	options.Open = openingSites(prefs, !*demo, func(link string) {
 		if c := client.Load(); c != nil {
 			c.AskLink(link)
 		}
-	}, options.Open))
-	code := 0
-	windows.BeforeExit = func() {
-		closeAccounts()
-		// A window that failed to open is no failure of the client's.
-		os.Exit(code)
-	}
+	}, options.Open)
+	run := useViewer(&options)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
-	go func() {
-		defer release()
+	code := 0
+	run(func() {
 		var failure error
 		func() {
 			defer crash.Recover("terminal client", func(p *crash.Panic) { failure = p })
@@ -192,21 +181,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cli:", failure)
 			code = 1
 		}
-		// What is open still, as after a panic, closes with the client.
-		windows.CloseAll()
-	}()
-	windows.Main()
-}
-
-// viewer opens media in a window of the viewer's.
-func viewer(windows *appwindow.Host, prefs *preferences.Store) func(cli.Store, model.Message, []model.Message) error {
-	return func(store cli.Store, m model.Message, known []model.Message) error {
-		if !hasDisplay() {
-			return cli.ErrNoDisplay
-		}
-		windows.Open(ui.ViewerSpec(prefs, store, store, m, known))
-		return nil
-	}
+	}, func() {
+		closeAccounts()
+		// A window that failed to open is no failure of the client's.
+		os.Exit(code)
+	})
 }
 
 // openURL opens an address in the user's browser.
@@ -236,14 +215,14 @@ func openingSites(prefs *preferences.Store, kept bool, ask func(string), open fu
 		sites := miniapps.New(store, miniapps.Hooks{
 			Link:   ask,
 			Failed: func(err error) { log.Printf("open a site: %v", err) },
-		}, func() miniapp.Storage { return prefs.Global().MiniAppStorage }, ui.MiniAppRoot())
+		}, func() miniapp.Storage { return prefs.Global().MiniAppStorage }, miniapps.Root())
 		s.SiteBrowser = func() bool { return hasDisplay() && miniapps.SitesAvailable() }
 		s.OpenSite = func(link string) {
 			go func() {
 				defer crash.Recover("open a site", nil)
 				if kept {
 					move.Do(func() {
-						if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+						if err := miniapp.MoveSites(miniapps.Root()); err != nil {
 							log.Printf("%v", err)
 						}
 					})
@@ -254,25 +233,6 @@ func openingSites(prefs *preferences.Store, kept bool, ask func(string), open fu
 		stop := s.Close
 		s.Close = func() {
 			sites.Close()
-			if stop != nil {
-				stop()
-			}
-		}
-		return s, nil
-	}
-}
-
-// closingWindows is open with the windows closed before each account it
-// opened: they read its store.
-func closingWindows(windows *appwindow.Host, open func(string, func()) (*cli.Session, error)) func(string, func()) (*cli.Session, error) {
-	return func(id string, changed func()) (*cli.Session, error) {
-		s, err := open(id, changed)
-		if err != nil {
-			return nil, err
-		}
-		stop := s.Close
-		s.Close = func() {
-			windows.CloseAll()
 			if stop != nil {
 				stop()
 			}

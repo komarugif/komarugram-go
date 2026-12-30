@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package chatmedia
+package extplayer
 
 import (
 	"context"
@@ -23,14 +23,14 @@ func (textSource) Media(_ context.Context, m model.Message) ([]byte, error) {
 // An app handed a file reads it for as long as no other is handed over: the
 // client is not told when it is done.
 func TestHandOver(t *testing.T) {
-	m := New(textSource{}, func() {})
-	defer m.Close()
+	d := New(textSource{})
+	defer d.Close()
 	failed := make(chan error, 4)
 	handed := make(chan string, 1)
 	give := func(id string, start time.Duration) string {
 		t.Helper()
 		msg := model.Message{Kind: model.MessageVideo, Media: &model.MessageMedia{ID: id, MIMEType: "video/mp4", FileName: id + ".mp4"}}
-		m.handOver(msg, start, func(err error) { failed <- err }, func(source string, media player.Media) error {
+		d.handOver(msg, start, func(err error) { failed <- err }, func(source string, media player.Media) error {
 			if media.Title != id+".mp4" || media.MIME != "video/mp4" || media.Audio || media.Start != start {
 				t.Errorf("told %+v", media)
 			}
@@ -75,7 +75,7 @@ func TestHandOver(t *testing.T) {
 		}
 	}
 	refused := errors.New("no app")
-	m.handOver(model.Message{Media: &model.MessageMedia{ID: "3"}}, 0, func(err error) { failed <- err }, func(string, player.Media) error { return refused })
+	d.handOver(model.Message{Media: &model.MessageMedia{ID: "3"}}, 0, func(err error) { failed <- err }, func(string, player.Media) error { return refused })
 	if err := <-failed; !errors.Is(err, refused) {
 		t.Errorf("a refusal is told as %v", err)
 	}

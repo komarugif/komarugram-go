@@ -25,6 +25,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/extplayer"
 	"komarugram/internal/messenger/filters"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -33,6 +34,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/storeprefs"
 	"komarugram/internal/traffic"
+	"komarugram/pkg/player"
 )
 
 // Store is what the client needs of an account.
@@ -56,6 +58,8 @@ type Session struct {
 	OpenSite    func(link string)
 	// Close stops the account, and waits for it.
 	Close func()
+	// player plays its videos outside, nil until one is.
+	player *extplayer.Driver
 }
 
 // Account is one of the accounts there are to open.
@@ -77,9 +81,14 @@ type Options struct {
 	// OpenURL opens an address in the user's browser. It may take a while.
 	OpenURL func(target string) error
 	// View shows m, one of the known messages of its chat, in the media
-	// viewer's window; Viewable tells whether the viewer shows it.
+	// viewer's window; nil for a client without one, whose videos all play in
+	// the external player. Viewable tells whether m is to be opened, by itself
+	// when nil.
 	View     func(store Store, m model.Message, known []model.Message) error
 	Viewable func(m model.Message) bool
+	// Display reports whether windows of other programs can open; nil has them
+	// open.
+	Display func() bool
 	// Proxies are those the account connects through, nil for none to choose
 	// from, and Ping measures the time of a connection through one, directly
 	// for nil; it is nil where there is nothing to measure.
@@ -97,6 +106,10 @@ type Options struct {
 // errTaken is why an account is not open once the messenger with windows has
 // taken it.
 var errTaken = errors.New("the account was taken by the messenger with windows")
+
+// ErrNotPlayed is what View returns for a video the viewer cannot play, which the
+// external player may.
+var ErrNotPlayed = errors.New("the viewer does not play this video")
 
 // ErrNoDisplay is what View returns where no window can open.
 var ErrNoDisplay = errors.New("no display")
@@ -146,10 +159,14 @@ type App struct {
 	views     map[int64]*chatView
 	composers map[int64]*tview.TextArea
 	attached  map[int64]*attached
-	filter    *filters.Filter
-	pictures  pictures
-	stickers  stickers
-	films     films
+	// players are the external players installed, but for a test's, and play has
+	// one play a message.
+	players  func(custom map[player.Kind]string) []player.Kind
+	play     func(d *extplayer.Driver, m model.Message, kind player.Kind, path string, report func(error))
+	filter   *filters.Filter
+	pictures pictures
+	stickers stickers
+	films    films
 	// film has a GIF or a sticker ready to be decoded until release: decode,
 	// but in tests.
 	film func(filmSource) (open openFilm, release func(), err error)
@@ -238,9 +255,9 @@ func newApp(o Options, later func(func())) *App {
 		o.Now = time.Now
 	}
 	if o.Viewable == nil {
-		o.Viewable = func(model.Message) bool { return false }
+		o.Viewable = model.Message.Viewable
 	}
-	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, attached: map[int64]*attached{}, stopped: map[string]int{}, picker: newPicker(),
+	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, attached: map[int64]*attached{}, players: player.Installed, play: playFromStart, stopped: map[string]int{}, picker: newPicker(),
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
 	a.film = a.decode
 	if a.later = later; later == nil {
@@ -339,6 +356,10 @@ func (a *App) close() {
 func (a *App) leave(s *Session) {
 	if o, ok := s.Store.(interface{ TellOffline() }); ok {
 		o.TellOffline()
+	}
+	if s.player != nil {
+		// It reads the store.
+		s.player.Close()
 	}
 	if s.Close != nil {
 		s.Close()

@@ -119,18 +119,9 @@ func (a *App) layoutPlayerChoice(gtx layout.Context, p *chatPage) {
 	}
 }
 
-// playerReport is report that says in the user's language why the browser
-// would not play a file: the reason it gives is for developers.
+// playerReport is report that tells what fails in the user's language.
 func playerReport(report func(error), l localization.Catalog) func(error) {
-	return func(err error) {
-		if errors.Is(err, player.ErrCannotPlay) {
-			err = errors.New(settingrules.PlayerText(l, "player.browser_cannot_play"))
-		}
-		if errors.Is(err, player.ErrNoApp) {
-			err = errors.New(settingrules.PlayerText(l, "player.none"))
-		}
-		report(err)
-	}
+	return func(err error) { report(settingrules.PlayerError(l, err)) }
 }
 
 // customPlayers are the players the user pointed at, by kind.

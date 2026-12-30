@@ -28,6 +28,7 @@ Two applications built on the same base:
 | `internal/messenger/security` | TPM-bound master key, session AEAD envelopes and unlock lifecycle |
 | `internal/messenger/securedb` | Account-scoped encrypted SQLite opener |
 | `internal/messenger/historycache` | SQLite history, media, viewport and update-state cache |
+| `internal/messenger/extplayer` | A message's file played in the external player, for both clients |
 | `internal/messenger/chatmedia` | Media loading, bounded rendering cache and playback |
 | `internal/messenger/styledtext` | Rich text rendering and glyph geometry for selection |
 | `internal/messenger/richhtml` | A rich message as an HTML page: "Save as HTML", and the HTML of blocks copied |
@@ -86,6 +87,7 @@ go run ./cmd/messenger -tdata one.zip -tdata two.zip              # the same, wi
 go run ./cmd/messenger -tdata assets -check                       # load every account, print safe counts and exit
 go run ./cmd/cli -demo                     # the client in a terminal, on demo data
 go run ./cmd/cli -read-only                # the same on a saved account, sending nothing; -accounts lists them
+go run -tags nogio ./cmd/cli -demo         # the same without the media viewer: nothing of Gio is built, and videos open in the external player
 go run ./cmd/kitchen
 ```
 
@@ -1244,6 +1246,7 @@ bug, a failed test or a wrong first guess at least once.
   go build -tags nowayland ./cmd/messenger   # also nox11, novulkan
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/messenger ./cmd/kitchen
   GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/messenger
+  CGO_ENABLED=0 go build -tags nogio ./cmd/cli   # also GOOS=windows; darwin and FreeBSD need cgo
   GOOS=js GOARCH=wasm go build gioui.org/app gioui.org/gpu/...
   ```
   darwin, Android and FreeBSD need C cross toolchains. Changes to shared Gio

@@ -506,6 +506,11 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_picker"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
+		if a.playsOutside(a.shown.message()) {
+			hint = "cli.hint_picture_player"
+		} else if a.View == nil {
+			hint = "cli.hint_picture_only"
+		}
 	case a.inChat:
 		hint = "cli.hint_chat"
 		if a.chat != nil {

@@ -15,7 +15,7 @@ Russian; code, comments and docs are in English.
 | Path | What |
 |---|---|
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
-| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings (all but those of the windows alone, and its own), on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Shows pictures over the chat, and opens the media viewer in a window |
+| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings (all but those of the windows alone, and its own), on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Shows pictures over the chat, and opens the media viewer in a window, or videos in the external player; `-tags nogio` leaves the viewer and all of Gio out |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/test-full` | The run before a push: fetches the decoders' modules and, where the system has none, FFmpeg, then runs every test without `-short` and tells what failed as `cmd/test-failures` ("Tests") |
@@ -34,6 +34,7 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, on [tview](https://github.com/rivo/tview) with tcell v2, and the terminal under it: today's and old ones, their character sets, the focus, pictures by kitty's graphics protocol or by sixels, text cleaned for it. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal, and given to tview's widgets through `tview.Escape`, or its brackets are tags. A frame (`view.Draw`) holds tview's lock: nothing in it may move the focus or switch `Pages` |
 | `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
+| `internal/messenger/extplayer` | Playing a message's file in the external player (`pkg/player`), for both clients |
 | `internal/messenger/settingrules` | What the settings of both clients share but for the drawing: choices, what goes with what, texts. A setting both offer is described here, not in `ui` or `cli` |
 | `internal/messenger/emojis` | The ordinary emoji of both clients' pickers: their sections, and the search by names and keywords. Written by `cmd/emoji-sections` |
 | `internal/filelock` | A lock between processes on a file of its own |
@@ -100,6 +101,7 @@ These cross-builds must keep working:
 
 ```sh
 go build -tags nowayland ./cmd/messenger       # also nox11, novulkan
+CGO_ENABLED=0 go build -tags nogio -o /dev/null ./cmd/cli   # the terminal's client without the viewer, and without Gio
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/messenger ./cmd/kitchen
 GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/messenger
 ```

@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"gio-mw/exp/animation"
 	"gio-mw/exp/powersave"
-	"gio-mw/wdk"
 
 	"komarugram/internal/messenger/shortcuts"
 	"komarugram/pkg/miniapp"
@@ -126,7 +126,7 @@ type Global struct {
 	Language           string             `json:"language"`
 	LastAccountID      string             `json:"last_account_id,omitempty"`
 	MotionMode         powersave.Mode     `json:"motion_mode"`
-	DisabledAnimations wdk.AnimationKind  `json:"disabled_animations,omitempty"`
+	DisabledAnimations animation.Kind     `json:"disabled_animations,omitempty"`
 	// MessageAnimationsSplit is set once DisabledAnimations tells the
 	// animations in messages and of their deletion apart from their sending:
 	// one switch was for all three (splitMessageAnimations).
@@ -1511,13 +1511,13 @@ func (s *Store) SetMotion(mode powersave.Mode, lowBattery int) error {
 // splitMessageAnimations keeps the choice of who turned the animations of
 // messages off while one switch was for all of them.
 func (g *Global) splitMessageAnimations() {
-	if !g.MessageAnimationsSplit && g.DisabledAnimations&wdk.AnimationMessageSend != 0 {
-		g.DisabledAnimations |= wdk.AnimationMessageContent | wdk.AnimationMessageDelete
+	if !g.MessageAnimationsSplit && g.DisabledAnimations&animation.MessageSend != 0 {
+		g.DisabledAnimations |= animation.MessageContent | animation.MessageDelete
 		g.MessageAnimationsSplit = true
 	}
 }
 
-func (s *Store) SetDisabledAnimations(changed, disabled wdk.AnimationKind) error {
+func (s *Store) SetDisabledAnimations(changed, disabled animation.Kind) error {
 	return s.change(func(g *Global) {
 		g.DisabledAnimations = g.DisabledAnimations&^changed | disabled&changed
 		g.MessageAnimationsSplit = true

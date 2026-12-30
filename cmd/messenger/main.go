@@ -39,6 +39,7 @@ import (
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/peerbadges"
@@ -294,7 +295,7 @@ func main() {
 		reportLastCrash(catalog)
 		go func() {
 			defer crash.Recover("move the profile of sites", nil)
-			if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+			if err := miniapp.MoveSites(miniapps.Root()); err != nil {
 				log.Printf("%v", err)
 			}
 		}()

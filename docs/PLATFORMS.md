@@ -38,7 +38,9 @@ under it are the graphics APIs of each:
   shaders and adds none, so it works on every API.
 - Render tests draw with `gpu/headless`, through EGL on Linux.
 - The tags `nowayland`, `nox11`, `novulkan` and `noopengl` leave a backend
-  out of the build.
+  out of the build. `nogio` is for `cmd/cli` alone, and leaves all of Gio out:
+  the media viewer, X11 and EGL with it. On Linux and Windows it needs no C
+  compiler; macOS and FreeBSD need cgo for other parts.
 
 ## Gio on Unix systems other than Linux
 

@@ -670,7 +670,11 @@ func (p *pictureView) InputHandler() func(*tcell.EventKey, func(tview.Primitive)
 		case tcell.KeyRight, tcell.KeyDown, tcell.KeyPgDn:
 			a.stepPicture(1)
 		case tcell.KeyCtrlO:
-			a.openWindow(a.shown.message(), a.shown.items)
+			if m := a.shown.message(); a.playsOutside(m) {
+				a.playOutside(m)
+			} else if a.View != nil {
+				a.openWindow(m, a.shown.items)
+			}
 		case tcell.KeyRune:
 			if latin(k.Rune()) == 'q' {
 				a.closePicture()

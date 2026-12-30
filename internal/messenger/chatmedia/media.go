@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/extplayer"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/stills"
 	"komarugram/internal/pagevideo"
@@ -187,15 +188,8 @@ type Manager struct {
 	// drewLoop is what SetRelease gave.
 	drewLoop func()
 	wg       sync.WaitGroup
-	playing  atomic.Bool
-	// played is the message the external player plays, and player the
-	// player once it is open, for a timestamp to move it; playMu guards
-	// both.
-	playMu sync.Mutex
-	// handed stops serving the file handed to another app last (handOver).
-	handed context.CancelFunc
-	played model.MessageKey
-	player player.Player
+	// outside plays in the external player.
+	outside *extplayer.Driver
 	// dropLoops, when set, drops the loops of stickers off screen at the
 	// end of the frame, and is told the bytes freed.
 	dropLoops func(freed int64)
@@ -271,7 +265,7 @@ type Manager struct {
 
 func New(source Source, changed func()) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), loops: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
+	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), loops: make(chan struct{}, 4), rowsFailed: map[string]bool{}, outside: extplayer.New(source)}
 	if src, ok := source.(model.MediaActivitySource); ok {
 		m.activity = src.MediaActivity()
 		m.revision = m.activity.Revision()
@@ -1057,6 +1051,7 @@ func (m *Manager) Release() {
 
 func (m *Manager) Close() {
 	m.cancel()
+	m.outside.Close()
 	m.wg.Wait()
 	m.closeRowFiles()
 	m.lottie.retire()
@@ -1993,117 +1988,7 @@ func (m *Manager) Play(msg model.Message, kind player.Kind, path string, report 
 // from the start, or, when msg plays already, from where it is. A
 // message that plays already moves to start.
 func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, start time.Duration, report func(error)) {
-	if player.HandsOver {
-		m.handOver(msg, start, report, func(source string, media player.Media) error {
-			return player.HandOver(kind, source, media)
-		})
-		return
-	}
-	if !m.playing.CompareAndSwap(false, true) {
-		m.playMu.Lock()
-		p, played := m.player, m.played
-		m.playMu.Unlock()
-		if start >= 0 && p != nil && played == msg.Key {
-			if err := p.SeekTo(start); err != nil {
-				report(err)
-			}
-		}
-		return
-	}
-	m.playMu.Lock()
-	m.played = msg.Key
-	m.playMu.Unlock()
-	m.wg.Go(func() {
-		defer m.playing.Store(false)
-		defer func() {
-			m.playMu.Lock()
-			m.played, m.player = model.MessageKey{}, nil
-			m.playMu.Unlock()
-		}()
-		defer crash.Recover("chatmedia play", func(p *crash.Panic) { report(p) })
-
-		stream, done, err := m.serve(m.ctx, msg, report)
-		if err != nil {
-			report(err)
-			return
-		}
-		defer done()
-		args := kind.PrivateArgs()
-		if msg.Media != nil {
-			args = append(args, kind.SizeArgs(msg.Media.Width, msg.Media.Height)...)
-		}
-		args = append(args, kind.StartArgs(start)...)
-		p, err := player.Open(m.ctx, kind, path, stream.URL(), args...)
-		if err != nil {
-			report(err)
-			return
-		}
-		defer p.Close()
-		m.playMu.Lock()
-		m.player = p
-		m.playMu.Unlock()
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-m.ctx.Done():
-				return
-			case <-ticker.C:
-				// A player that could not play the file says so, and may
-				// keep its window open on nothing: the error is shown here.
-				status := p.Status()
-				if status.Err != nil {
-					report(status.Err)
-					return
-				}
-				if !status.Running {
-					return
-				}
-			}
-		}
-	})
-}
-
-// serve publishes msg's file for a player, until done is called.
-func (m *Manager) serve(ctx context.Context, msg model.Message, report func(error)) (stream *player.Stream, done func(), err error) {
-	var reader io.ReaderAt
-	var size int64
-	release := func() {}
-	if source, ok := m.source.(interface {
-		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
-	}); ok {
-		reader, size, release, err = source.MediaStream(ctx, msg)
-	} else {
-		var data []byte
-		data, err = m.source.Media(ctx, msg)
-		reader = bytes.NewReader(data)
-		size = int64(len(data))
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	stream, err = player.Serve("video", reportReader{reader, report}, size)
-	if err != nil {
-		release()
-		return nil, nil, err
-	}
-	return stream, func() {
-		stream.Close()
-		release()
-	}, nil
-}
-
-type reportReader struct {
-	io.ReaderAt
-	report func(error)
-}
-
-func (r reportReader) ReadAt(p []byte, off int64) (int, error) {
-	n, e := r.ReaderAt.ReadAt(p, off)
-	if e != nil && e != io.EOF && !errors.Is(e, context.Canceled) {
-		r.report(e)
-	}
-	return n, e
+	m.outside.PlayFrom(msg, kind, path, start, report)
 }
 
 type Status struct {

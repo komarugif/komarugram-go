@@ -8,7 +8,10 @@ starts no programs, so the same section means different things there. This
 document says what it does on each system; what a decoder does inside is in the
 documents linked. The client in a terminal (`cmd/cli`) has the same section, for
 the viewer it opens in a window and for the GIFs it plays itself, where the
-terminal knows kitty's protocol: the choices of both are in
+terminal knows kitty's protocol. Its videos open in the external player when that
+is chosen, when the viewer cannot play them, and always when the client is built
+without the viewer (`-tags nogio`), with the GIFs it does not play and the video
+messages. The choices of both are in
 `internal/messenger/settingrules/programs.go`.
 
 Three things play media, and most of the section chooses between them:
@@ -205,7 +208,7 @@ workers. There is no external player to fall back to.
 | What Android's codecs take | `ui/system_decoders.go`, `stickersWASM` for Auto |
 | What plays a video | `App.videoEngine`, `videoEngineOf` (`ui/viewer_video.go`) |
 | GIFs and stickers | `chatmedia.Manager.ConfigureDecoders`, `SandboxGIFs` |
-| The external player | `pkg/player`: `Kinds`, `HandsOver`; `playerFor` (`ui/player.go`) |
+| The external player | `pkg/player`: `Kinds`, `HandsOver`; `settingrules.PlayerFor`; `extplayer.Driver`, which serves it the file; `cli/outside.go` |
 | Programs | `ui/programs.go`, `pkg/program`, `video.ResolveFFmpeg` |
 | Browsers | `ui/settings_browsers.go`, `pkg/miniapp/browser.go` |
 | What the settings keep | `preferences.Global`: `StickerPlayer`, `AnimationPlayer`, `AudioPlayer`, `VideoPlayer`, `Player`, `MPVPath`, `VLCPath`, `FFmpegPath`, `BrowserPath` |

@@ -5,7 +5,6 @@ package shortcuts
 
 import (
 	"context"
-	"gioui.org/io/key"
 	"github.com/godbus/dbus/v5"
 	"strconv"
 	"strings"
@@ -68,15 +67,15 @@ func QtKey(chord Chord) (int32, bool) {
 			k = 0x01000030 + int32(n-1)
 		}
 	} else {
-		k = map[key.Name]int32{key.NameLeftArrow: 0x01000012, key.NameUpArrow: 0x01000013, key.NameRightArrow: 0x01000014, key.NameDownArrow: 0x01000015, key.NameHome: 0x01000010, key.NameEnd: 0x01000011, key.NamePageUp: 0x01000016, key.NamePageDown: 0x01000017, key.NameSpace: 0x20}[chord.Key]
+		k = map[Key]int32{LeftArrow: 0x01000012, UpArrow: 0x01000013, RightArrow: 0x01000014, DownArrow: 0x01000015, Home: 0x01000010, End: 0x01000011, PageUp: 0x01000016, PageDown: 0x01000017, Space: 0x20}[chord.Key]
 	}
 	if k == 0 || chord.Modifiers&^AllModifiers != 0 {
 		return 0, false
 	}
 	for _, v := range []struct {
-		m  key.Modifiers
+		m  Modifiers
 		qt int32
-	}{{key.ModShift, 0x02000000}, {key.ModCtrl, 0x04000000}, {key.ModAlt, 0x08000000}, {key.ModSuper, 0x10000000}, {key.ModCommand, 0x10000000}} {
+	}{{ModShift, 0x02000000}, {ModCtrl, 0x04000000}, {ModAlt, 0x08000000}, {ModSuper, 0x10000000}, {ModCommand, 0x10000000}} {
 		if chord.Modifiers.Contain(v.m) {
 			k |= v.qt
 		}

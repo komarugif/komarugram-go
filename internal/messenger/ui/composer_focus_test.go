@@ -114,7 +114,7 @@ func TestComposerLeavesTheKeyboardToASelection(t *testing.T) {
 func TestChatSearchOpensFromTheMessageField(t *testing.T) {
 	h := newComposerHarness(t)
 	h.p.shortcuts = func() shortcuts.Bindings {
-		return shortcuts.Bindings{"chat.search": {{Key: "F", Modifiers: key.ModShortcut}}}
+		return shortcuts.Bindings{"chat.search": {{Key: "F", Modifiers: shortcuts.Primary}}}
 	}
 	h.frame()
 	if !h.p.canSearchChat() {

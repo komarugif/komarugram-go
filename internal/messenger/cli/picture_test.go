@@ -397,7 +397,10 @@ func TestSmallPictureIsNotStretched(t *testing.T) {
 	store := smallStore{&oneStore{Store: mockstore.New(testNow, 0)}, data.Bytes()}
 	store.messages = []model.Message{{Key: model.MessageKey{MessageID: 1}, Date: testNow, Kind: model.MessagePhoto,
 		Media: &model.MessageMedia{ID: "small", Width: 205, Height: 130}}}
-	h := newHarnessOn(t, store, func(o *Options) { o.Viewable = func(model.Message) bool { return true } }, func(s *terminal.Screen) tcell.Screen {
+	h := newHarnessOn(t, store, func(o *Options) {
+		o.Viewable = func(model.Message) bool { return true }
+		o.View = func(Store, model.Message, []model.Message) error { return ErrNoDisplay }
+	}, func(s *terminal.Screen) tcell.Screen {
 		screen = &pixelScreen{Screen: s}
 		return screen
 	})

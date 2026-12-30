@@ -6,7 +6,6 @@ package shortcuts
 import (
 	"bufio"
 	"context"
-	"gioui.org/io/key"
 	"github.com/godbus/dbus/v5"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +17,7 @@ func TestQtShortcutEncoding(t *testing.T) {
 	for _, v := range []struct {
 		chord Chord
 		want  int32
-	}{{Chord{Key: "T", Modifiers: key.ModCtrl | key.ModAlt}, 0x0c000054}, {Chord{Key: key.NameF1, Modifiers: key.ModSuper}, 0x11000030}, {Chord{Key: key.NameLeftArrow, Modifiers: key.ModAlt}, 0x09000012}} {
+	}{{Chord{Key: "T", Modifiers: ModCtrl | ModAlt}, 0x0c000054}, {Chord{Key: "F1", Modifiers: ModSuper}, 0x11000030}, {Chord{Key: LeftArrow, Modifiers: ModAlt}, 0x09000012}} {
 		got, ok := QtKey(v.chord)
 		if !ok || got != v.want {
 			t.Fatal(v.chord, got, v.want)
@@ -53,7 +52,7 @@ func TestKDEConflictProbeDoesNotActivateMissingService(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", scanner.Text())
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	occupied := Chord{Key: "T", Modifiers: key.ModCtrl | key.ModAlt}
+	occupied := Chord{Key: "T", Modifiers: ModCtrl | ModAlt}
 	if got := CheckSystem(ctx, []Chord{occupied}); got.KDE || len(got.Checked) != 0 {
 		t.Fatal("absent service reported as checked", got)
 	}
@@ -75,7 +74,7 @@ func TestKDEConflictProbeDoesNotActivateMissingService(t *testing.T) {
 	if _, err = conn.RequestName("org.kde.kglobalaccel", dbus.NameFlagDoNotQueue); err != nil {
 		t.Fatal(err)
 	}
-	free := Chord{Key: "K", Modifiers: key.ModCtrl | key.ModAlt}
+	free := Chord{Key: "K", Modifiers: ModCtrl | ModAlt}
 	got := CheckSystem(ctx, []Chord{occupied, free})
 	if !got.KDE || !got.Checked[occupied] || !got.Occupied[occupied] || !got.Checked[free] || got.Occupied[free] {
 		t.Fatal("KDE occupancy not projected correctly", got)

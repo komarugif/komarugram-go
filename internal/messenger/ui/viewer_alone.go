@@ -9,22 +9,17 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
-// ViewerShows reports whether the media viewer shows what m carries.
-func ViewerShows(m model.Message) bool {
-	if m.StoryOf != nil {
-		return m.StoryShown()
-	}
-	switch m.Kind {
-	case model.MessagePhoto, model.MessageVideo, model.MessageGIF, model.MessageRound:
-		return m.Media != nil
-	}
-	return false
+// ViewerPlays reports whether the viewer plays m, or shows it, by the settings and
+// by what there is to decode it; a video it does not play is for the external
+// player.
+func ViewerPlays(prefs *preferences.Store, m model.Message) bool {
+	return m.Kind != model.MessageVideo || videoEngineBy(prefs.Global(), m) != videoExternal
 }
 
 // ViewerSpec is a window of the media viewer showing m, for a client that
 // has no window of its own to open it from (cmd/cli). It goes through what
 // a click on m in a chat's history would, a video playing at once; known
-// are the messages of the chat the client has. m is one ViewerShows.
+// are the messages of the chat the client has. m is one that is Viewable.
 func ViewerSpec(prefs *preferences.Store, store model.Store, source model.ConversationStore, m model.Message, known []model.Message) appwindow.Spec {
 	chat := m.Key.ChatID
 	return viewerWindowSpec(prefs, store, chat, func(w *appwindow.Window) *viewerWindow {

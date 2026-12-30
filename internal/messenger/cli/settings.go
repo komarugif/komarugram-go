@@ -113,11 +113,15 @@ func (a *App) terminalPage() *page {
 		}
 		rows = append(rows,
 			heading(l.T("cli.section_pictures")),
-			step(l.T("cli.pictures_open"), l.T(where), at, 2, func(i int) error {
+		)
+		if a.View != nil {
+			rows = append(rows, step(l.T("cli.pictures_open"), l.T(where), at, 2, func(i int) error {
 				t := get()
 				t.PicturesInWindow = i == 1
 				return a.Preferences.SetTerminal(t)
-			}),
+			}))
+		}
+		rows = append(rows,
 			own("cli.pictures_inline", t.PicturesInHistory, func(t *preferences.Terminal, on bool) { t.PicturesInHistory = on }),
 		)
 		pixels := ""

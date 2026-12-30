@@ -9,17 +9,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"gioui.org/io/event"
-	"gioui.org/io/key"
-	"gioui.org/layout"
 )
 
-const AllModifiers = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
+const AllModifiers = ModCtrl | ModCommand | ModShift | ModAlt | ModSuper
 
 type Chord struct {
-	Key       key.Name      `json:"key"`
-	Modifiers key.Modifiers `json:"modifiers"`
+	Key       Key       `json:"key"`
+	Modifiers Modifiers `json:"modifiers"`
 }
 type Bindings map[string][]Chord
 
@@ -49,7 +45,7 @@ type Command struct {
 func command(id, scope, label string, chords ...Chord) Command {
 	return Command{ID: id, Label: label, Scope: scope, Default: chords}
 }
-func primary(k key.Name) Chord { return Chord{k, key.ModShortcut} }
+func primary(k Key) Chord { return Chord{k, Primary} }
 
 var builtinCommands = []Command{
 	command("app.commands", "app", "keys.commands", Chord{"F1", 0}),
@@ -60,31 +56,31 @@ var builtinCommands = []Command{
 	command("chat.search", "history", "keys.chat_search"),
 	command("history.copy", "history", "keys.copy", primary("C")), command("history.select_all", "history", "keys.select_all", primary("A")),
 	command("composer.paste", "composer", "keys.paste", primary("V")),
-	command("viewer.previous", "viewer", "keys.previous", Chord{key.NameLeftArrow, 0}), command("viewer.next", "viewer", "keys.next", Chord{key.NameRightArrow, 0}),
-	command("viewer.first", "viewer", "keys.first", Chord{key.NameHome, 0}), command("viewer.last", "viewer", "keys.last", Chord{key.NameEnd, 0}),
-	command("viewer.zoom_in", "viewer", "keys.zoom_in", primary("="), Chord{"=", key.ModShortcut | key.ModShift}), command("viewer.zoom_out", "viewer", "keys.zoom_out", primary("-")), command("viewer.zoom_reset", "viewer", "keys.zoom_reset", primary("0")),
+	command("viewer.previous", "viewer", "keys.previous", Chord{LeftArrow, 0}), command("viewer.next", "viewer", "keys.next", Chord{RightArrow, 0}),
+	command("viewer.first", "viewer", "keys.first", Chord{Home, 0}), command("viewer.last", "viewer", "keys.last", Chord{End, 0}),
+	command("viewer.zoom_in", "viewer", "keys.zoom_in", primary("="), Chord{"=", Primary | ModShift}), command("viewer.zoom_out", "viewer", "keys.zoom_out", primary("-")), command("viewer.zoom_reset", "viewer", "keys.zoom_reset", primary("0")),
 	command("viewer.copy", "viewer", "keys.copy", primary("C")), command("viewer.save", "viewer", "keys.save", primary("S")),
-	command("viewer.play_pause", "viewer", "keys.play_pause", Chord{key.NameSpace, 0}, Chord{"K", 0}), command("viewer.mute", "viewer", "keys.mute", Chord{"M", 0}),
+	command("viewer.play_pause", "viewer", "keys.play_pause", Chord{Space, 0}, Chord{"K", 0}), command("viewer.mute", "viewer", "keys.mute", Chord{"M", 0}),
 	command("viewer.seek_back", "viewer", "keys.seek_back", Chord{"J", 0}), command("viewer.seek_forward", "viewer", "keys.seek_forward", Chord{"L", 0}),
-	command("article.find", "article", "keys.find", primary("F")), command("article.zoom_in", "article", "keys.zoom_in", primary("="), Chord{"=", key.ModShortcut | key.ModShift}), command("article.zoom_out", "article", "keys.zoom_out", primary("-")), command("article.zoom_reset", "article", "keys.zoom_reset", primary("0")),
-	command("article.back", "article", "keys.back", Chord{key.NameLeftArrow, key.ModAlt}, primary("[")), command("article.forward", "article", "keys.forward", Chord{key.NameRightArrow, key.ModAlt}, primary("]")),
-	{ID: "fixed.dismiss", Label: "keys.dismiss", Scope: "fixed", Default: []Chord{{Key: key.NameEscape}}, ReadOnly: true},
-	{ID: "fixed.send", Label: "keys.send", Scope: "fixed", Default: []Chord{{Key: key.NameReturn}}, ReadOnly: true},
+	command("article.find", "article", "keys.find", primary("F")), command("article.zoom_in", "article", "keys.zoom_in", primary("="), Chord{"=", Primary | ModShift}), command("article.zoom_out", "article", "keys.zoom_out", primary("-")), command("article.zoom_reset", "article", "keys.zoom_reset", primary("0")),
+	command("article.back", "article", "keys.back", Chord{LeftArrow, ModAlt}, primary("[")), command("article.forward", "article", "keys.forward", Chord{RightArrow, ModAlt}, primary("]")),
+	{ID: "fixed.dismiss", Label: "keys.dismiss", Scope: "fixed", Default: []Chord{{Key: Escape}}, ReadOnly: true},
+	{ID: "fixed.send", Label: "keys.send", Scope: "fixed", Default: []Chord{{Key: Return}}, ReadOnly: true},
 	{ID: "fixed.editor_copy", Label: "keys.editor_copy", Scope: "editor", Default: []Chord{primary("C")}, ReadOnly: true},
 	{ID: "fixed.editor_cut", Label: "keys.editor_cut", Scope: "editor", Default: []Chord{primary("X")}, ReadOnly: true},
 	{ID: "fixed.editor_paste", Label: "keys.editor_paste", Scope: "editor", Default: []Chord{primary("V")}, ReadOnly: true},
 	{ID: "fixed.editor_select_all", Label: "keys.editor_select_all", Scope: "editor", Default: []Chord{primary("A")}, ReadOnly: true},
-	{ID: "fixed.editor_undo", Label: "keys.editor_undo", Scope: "editor", Default: []Chord{primary("Z"), {Key: "Z", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
+	{ID: "fixed.editor_undo", Label: "keys.editor_undo", Scope: "editor", Default: []Chord{primary("Z"), {Key: "Z", Modifiers: Primary | ModShift}}, ReadOnly: true},
 	// The formatting of the message field, Telegram Desktop's (lib_ui, input_field.h).
 	{ID: "fixed.format_bold", Label: "format.bold", Scope: "editor", Default: []Chord{primary("B")}, ReadOnly: true},
 	{ID: "fixed.format_italic", Label: "format.italic", Scope: "editor", Default: []Chord{primary("I")}, ReadOnly: true},
 	{ID: "fixed.format_underline", Label: "format.underline", Scope: "editor", Default: []Chord{primary("U")}, ReadOnly: true},
-	{ID: "fixed.format_strike", Label: "format.strike", Scope: "editor", Default: []Chord{{Key: "X", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
-	{ID: "fixed.format_quote", Label: "format.quote", Scope: "editor", Default: []Chord{{Key: ".", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
-	{ID: "fixed.format_monospace", Label: "format.monospace", Scope: "editor", Default: []Chord{{Key: "M", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
-	{ID: "fixed.format_spoiler", Label: "format.spoiler", Scope: "editor", Default: []Chord{{Key: "P", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
+	{ID: "fixed.format_strike", Label: "format.strike", Scope: "editor", Default: []Chord{{Key: "X", Modifiers: Primary | ModShift}}, ReadOnly: true},
+	{ID: "fixed.format_quote", Label: "format.quote", Scope: "editor", Default: []Chord{{Key: ".", Modifiers: Primary | ModShift}}, ReadOnly: true},
+	{ID: "fixed.format_monospace", Label: "format.monospace", Scope: "editor", Default: []Chord{{Key: "M", Modifiers: Primary | ModShift}}, ReadOnly: true},
+	{ID: "fixed.format_spoiler", Label: "format.spoiler", Scope: "editor", Default: []Chord{{Key: "P", Modifiers: Primary | ModShift}}, ReadOnly: true},
 	{ID: "fixed.format_link", Label: "format.link", Scope: "editor", Default: []Chord{primary("K")}, ReadOnly: true},
-	{ID: "fixed.format_clear", Label: "format.clear", Scope: "editor", Default: []Chord{{Key: "N", Modifiers: key.ModShortcut | key.ModShift}}, ReadOnly: true},
+	{ID: "fixed.format_clear", Label: "format.clear", Scope: "editor", Default: []Chord{{Key: "N", Modifiers: Primary | ModShift}}, ReadOnly: true},
 }
 
 func Commands() []Command {
@@ -104,26 +100,26 @@ func Find(id string) (Command, bool) {
 	}
 	return Command{}, false
 }
-func ValidKey(k key.Name) bool {
+func ValidKey(k Key) bool {
 	if len(k) == 1 && strings.Contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-=[]\\;'`,./", string(k)) {
 		return true
 	}
 	if n, err := strconv.Atoi(strings.TrimPrefix(string(k), "F")); strings.HasPrefix(string(k), "F") && err == nil && n >= 1 && n <= 24 {
 		return true
 	}
-	return slices.Contains([]key.Name{key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown, key.NameDeleteBackward, key.NameDeleteForward, key.NameTab, key.NameReturn, key.NameEnter, key.NameEscape, key.NameSpace, "IntlBackslash"}, k)
+	return slices.Contains([]Key{LeftArrow, RightArrow, UpArrow, DownArrow, Home, End, PageUp, PageDown, DeleteBackward, DeleteForward, Tab, Return, Enter, Escape, Space, "IntlBackslash"}, k)
 }
 func Validate(c Command, chord Chord) error {
 	if !ValidKey(chord.Key) || chord.Modifiers&^AllModifiers != 0 {
 		return fmt.Errorf("invalid chord")
 	}
-	if chord.Key == key.NameEscape || chord.Key == key.NameTab || chord.Key == key.NameReturn || chord.Key == key.NameEnter {
+	if chord.Key == Escape || chord.Key == Tab || chord.Key == Return || chord.Key == Enter {
 		return fmt.Errorf("reserved dialog key")
 	}
-	if chord.Modifiers&(key.ModCtrl|key.ModCommand|key.ModAlt|key.ModSuper) == 0 && c.Scope != "viewer" && !strings.HasPrefix(string(chord.Key), "F") {
+	if chord.Modifiers&(ModCtrl|ModCommand|ModAlt|ModSuper) == 0 && c.Scope != "viewer" && !strings.HasPrefix(string(chord.Key), "F") {
 		return fmt.Errorf("a modifier is required")
 	}
-	if chord.Modifiers == key.ModShift && len(chord.Key) == 1 {
+	if chord.Modifiers == ModShift && len(chord.Key) == 1 {
 		return fmt.Errorf("a shortcut modifier is required")
 	}
 	return nil
@@ -155,9 +151,9 @@ func Conflicts(candidate Command, chord Chord, catalog []Command, bindings Bindi
 func (c Chord) String() string {
 	var parts []string
 	for _, v := range []struct {
-		m key.Modifiers
+		m Modifiers
 		s string
-	}{{key.ModCtrl, "Ctrl"}, {key.ModCommand, "⌘"}, {key.ModAlt, "Alt"}, {key.ModShift, "Shift"}, {key.ModSuper, "Super"}} {
+	}{{ModCtrl, "Ctrl"}, {ModCommand, "⌘"}, {ModAlt, "Alt"}, {ModShift, "Shift"}, {ModSuper, "Super"}} {
 		if c.Modifiers.Contain(v.m) {
 			parts = append(parts, v.s)
 		}
@@ -165,39 +161,6 @@ func (c Chord) String() string {
 	return strings.Join(append(parts, string(c.Key)), "+")
 }
 
-// Next is shared by application, article, viewer and focused selection routes.
-// A binding is matched by hardware position; text editing still uses Name.
-func Next(gtx layout.Context, focus event.Tag, bindings Bindings, commands []Command) (string, key.Event, bool) {
-	var filters []event.Filter
-	for _, c := range commands {
-		for _, b := range bindings.For(c) {
-			filters = append(filters, key.Filter{Focus: focus, Physical: b.Key, Required: b.Modifiers})
-		}
-	}
-	if len(filters) == 0 {
-		return "", key.Event{}, false
-	}
-	ev, ok := gtx.Event(filters...)
-	if !ok {
-		return "", key.Event{}, false
-	}
-	e, ok := ev.(key.Event)
-	if !ok {
-		return "", key.Event{}, true
-	}
-	position := e.Physical
-	if position == "" {
-		position = e.Name
-	}
-	for _, c := range commands {
-		for _, b := range bindings.For(c) {
-			if b.Key == position && b.Modifiers == e.Modifiers {
-				return c.ID, e, true
-			}
-		}
-	}
-	return "", e, true
-}
 func Select(ids ...string) []Command {
 	var out []Command
 	for _, id := range ids {
@@ -216,23 +179,23 @@ func Parse(text string) (Chord, error) {
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if i == len(parts)-1 {
-			aliases := map[string]key.Name{"LEFT": key.NameLeftArrow, "RIGHT": key.NameRightArrow, "UP": key.NameUpArrow, "DOWN": key.NameDownArrow, "HOME": key.NameHome, "END": key.NameEnd, "PAGEUP": key.NamePageUp, "PAGEDOWN": key.NamePageDown, "SPACE": key.NameSpace, "ESC": key.NameEscape, "ENTER": key.NameReturn, "TAB": key.NameTab}
-			out.Key = key.Name(strings.ToUpper(part))
+			aliases := map[string]Key{"LEFT": LeftArrow, "RIGHT": RightArrow, "UP": UpArrow, "DOWN": DownArrow, "HOME": Home, "END": End, "PAGEUP": PageUp, "PAGEDOWN": PageDown, "SPACE": Space, "ESC": Escape, "ENTER": Return, "TAB": Tab}
+			out.Key = Key(strings.ToUpper(part))
 			if v, ok := aliases[strings.ToUpper(part)]; ok {
 				out.Key = v
 			}
 		} else {
 			switch strings.ToLower(part) {
 			case "ctrl", "control":
-				out.Modifiers |= key.ModCtrl
+				out.Modifiers |= ModCtrl
 			case "alt", "option":
-				out.Modifiers |= key.ModAlt
+				out.Modifiers |= ModAlt
 			case "shift":
-				out.Modifiers |= key.ModShift
+				out.Modifiers |= ModShift
 			case "super", "meta", "win":
-				out.Modifiers |= key.ModSuper
+				out.Modifiers |= ModSuper
 			case "cmd", "command", "⌘":
-				out.Modifiers |= key.ModCommand
+				out.Modifiers |= ModCommand
 			default:
 				return Chord{}, fmt.Errorf("invalid modifier")
 			}

@@ -99,7 +99,7 @@ func (s *shortcutSettings) UpdateCapture(gtx layout.Context) {
 		return
 	}
 	for {
-		e, ok := gtx.Event(key.FocusFilter{Target: &s.keys}, key.Filter{Focus: &s.keys, Optional: shortcuts.AllModifiers}, key.Filter{Focus: &s.keys, Name: key.NameEscape, Optional: shortcuts.AllModifiers}, key.Filter{Focus: &s.keys, Name: key.NameTab, Optional: shortcuts.AllModifiers}, key.Filter{Focus: &s.keys, Name: key.NameReturn, Optional: shortcuts.AllModifiers})
+		e, ok := gtx.Event(key.FocusFilter{Target: &s.keys}, key.Filter{Focus: &s.keys, Optional: key.Modifiers(shortcuts.AllModifiers)}, key.Filter{Focus: &s.keys, Name: key.NameEscape, Optional: key.Modifiers(shortcuts.AllModifiers)}, key.Filter{Focus: &s.keys, Name: key.NameTab, Optional: key.Modifiers(shortcuts.AllModifiers)}, key.Filter{Focus: &s.keys, Name: key.NameReturn, Optional: key.Modifiers(shortcuts.AllModifiers)})
 		if !ok {
 			break
 		}
@@ -115,10 +115,10 @@ func (s *shortcutSettings) UpdateCapture(gtx layout.Context) {
 		if position == "" {
 			position = ev.Name
 		}
-		if !shortcuts.ValidKey(position) {
+		if !shortcuts.ValidKey(shortcuts.Key(position)) {
 			continue
 		}
-		chord := shortcuts.Chord{Key: position, Modifiers: ev.Modifiers}
+		chord := shortcuts.Chord{Key: shortcuts.Key(position), Modifiers: shortcuts.Modifiers(ev.Modifiers)}
 		if s.candidate == nil || *s.candidate != chord {
 			s.candidate = &chord
 			s.problem = ""

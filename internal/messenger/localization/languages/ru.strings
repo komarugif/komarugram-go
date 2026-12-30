@@ -388,7 +388,7 @@
 "cli.help_page" = "листать страницами";
 "cli.help_picture" = "Картинка";
 "cli.help_picture_step" = "другие фото и видео чата";
-"cli.help_picture_window" = "открыть в окне просмотрщика";
+"cli.help_picture_window" = "открыть в окне: видео — во внешнем плеере, если он выбран";
 "cli.help_quit" = "выйти";
 "cli.help_retry" = "подключиться или загрузить ещё раз";
 "cli.help_scroll" = "листать построчно";
@@ -398,7 +398,7 @@
 "cli.help_shift" = "с ним мышь выделяет текст терминала";
 "cli.help_spoiler" = "показать или скрыть спойлеры выбранного сообщения";
 "cli.help_title" = "эта справка";
-"cli.help_viewer" = "открыть фото, видео — в окне";
+"cli.help_viewer" = "открыть фото, видео — в просмотрщике или во внешнем плеере";
 "cli.help_wheel" = "листать историю, список, картинки";
 "cli.hint_accounts" = "↑↓ выбрать · Enter открыть · Esc назад";
 "cli.hint_album" = "← → вложение, ссылка, реакция · ↑↓ сообщение · Ctrl+O просмотр · Esc снять";
@@ -411,6 +411,10 @@
 "cli.hint_lock" = "Enter разблокировать · Esc стереть · Ctrl+C выйти";
 "cli.hint_lock_retry" = "Ctrl+R проверить снова · Ctrl+C выйти";
 "cli.hint_picture" = "← → другие · Ctrl+O в окне · Esc закрыть";
+"cli.hint_picture_only" = "← → другие · Esc закрыть";
+"cli.hint_picture_player" = "← → другие · Ctrl+O в плеере · Esc закрыть";
+"cli.no_viewer" = "Этот клиент собран без просмотрщика: видео в нём всегда открывает внешний плеер.";
+"cli.opening_player" = "Открываю плеер…";
 "cli.hint_question" = "Enter готово · Esc отмена";
 "cli.hint_search" = "Enter открыть · ещё раз / — поиск во всём Telegram · Esc назад";
 "cli.hint_set" = "← → ↑ ↓ выбрать · PgUp/PgDn листать · Esc закрыть";
@@ -431,7 +435,7 @@
 "cli.newer" = "↓ ниже есть ещё сообщения";
 "cli.no_accounts" = "Аккаунтов нет. Войдите в аккаунт в KomaruGram в окне, потом запустите клиент в терминале.";
 "cli.no_chat" = "Выберите чат";
-"cli.no_display" = "Нет графического окружения: окно просмотрщика не открыть.";
+"cli.no_display" = "Нет графического окружения: окно не открыть.";
 "cli.no_media" = "В этом сообщении нет фото или видео.";
 "cli.notify_about" = "О новых сообщениях сообщает KomaruGram в окне.";
 "cli.opening" = "Открываю просмотрщик…";

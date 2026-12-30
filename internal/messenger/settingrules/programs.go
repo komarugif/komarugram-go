@@ -55,6 +55,18 @@ func PlayerText(l localization.Catalog, key string) string {
 	return l.T(key)
 }
 
+// PlayerError is err as the user is told it: the reason a browser gives for a file
+// it does not play is for developers.
+func PlayerError(l localization.Catalog, err error) error {
+	switch {
+	case errors.Is(err, player.ErrCannotPlay):
+		return errors.New(PlayerText(l, "player.browser_cannot_play"))
+	case errors.Is(err, player.ErrNoApp):
+		return errors.New(PlayerText(l, "player.none"))
+	}
+	return err
+}
+
 // PlayerTitle names a player in the settings: the browser one, stored as
 // player.Chromium, plays in whatever browser Mini Apps run in, Firefox among
 // them, so it is named after them.

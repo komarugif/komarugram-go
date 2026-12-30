@@ -216,7 +216,7 @@ func cleared(ctx context.Context, n int64, err error) model.CleanupResult {
 	return failure
 }
 
-// profileRoot is where the browser profiles are kept (ui.MiniAppRoot).
+// profileRoot is where the browser profiles are kept (miniapps.Root).
 func profileRoot() string {
 	base, err := os.UserConfigDir()
 	if err != nil {

@@ -4,7 +4,6 @@ package preferences
 import (
 	"encoding/json"
 	"errors"
-	"gioui.org/io/key"
 	"komarugram/internal/messenger/shortcuts"
 	"os"
 	"path/filepath"
@@ -60,7 +59,7 @@ func TestShortcutsPersistAndKeepSettingsAccessible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := shortcuts.Bindings{"app.settings": {{Key: "K", Modifiers: key.ModCtrl | key.ModAlt}}, "example.count": nil}
+	b := shortcuts.Bindings{"app.settings": {{Key: "K", Modifiers: shortcuts.ModCtrl | shortcuts.ModAlt}}, "example.count": nil}
 	if err = s.SetShortcuts(b); err != nil {
 		t.Fatal(err)
 	}

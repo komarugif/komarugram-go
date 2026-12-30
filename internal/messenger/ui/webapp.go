@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"sync"
 
 	"gio-mw/token"
@@ -68,16 +66,6 @@ type webApps struct {
 	again   *miniAppWindow
 	// full is whether the app shown has the whole screen.
 	full bool
-}
-
-// MiniAppRoot is where the browser profiles of Mini Apps and of the sites
-// shown in the window are kept, "" when the system tells no directory.
-func MiniAppRoot() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "komarugram-go", "miniapp")
 }
 
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
@@ -153,7 +141,7 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
-	}, storage, MiniAppRoot())
+	}, storage, miniapps.Root())
 	a.mini = w
 }
 

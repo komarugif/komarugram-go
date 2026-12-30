@@ -36,7 +36,7 @@ func TestViewerOpensAmong(t *testing.T) {
 		"text":         {model.Message{Text: "words"}, false, 0, false},
 	} {
 		c.m.Key = model.MessageKey{ChatID: 2, MessageID: 700}
-		if got := ViewerShows(c.m); got != c.shows {
+		if got := c.m.Viewable(); got != c.shows {
 			t.Errorf("%s: shows %v", name, got)
 		}
 		if !c.shows {

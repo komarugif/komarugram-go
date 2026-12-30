@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package chatmedia
+package extplayer
 
 import (
 	"context"
@@ -20,12 +20,14 @@ const handedIdle = time.Hour
 // handOver serves msg's file to an app that hand gives its address to, which
 // plays it on its own from then on (player.HandsOver): until another file is
 // handed over, or the app has asked nothing for long.
-func (m *Manager) handOver(msg model.Message, start time.Duration, report func(error), hand func(source string, media player.Media) error) {
-	m.wg.Go(func() {
-		defer crash.Recover("chatmedia hand over", func(p *crash.Panic) { report(p) })
-		ctx, cancel := context.WithCancel(m.ctx)
+func (d *Driver) handOver(msg model.Message, start time.Duration, report func(error), hand func(source string, media player.Media) error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.start(func() {
+		defer crash.Recover("hand a file over", func(p *crash.Panic) { report(p) })
+		ctx, cancel := context.WithCancel(d.ctx)
 		defer cancel()
-		stream, done, err := m.serve(ctx, msg, report)
+		stream, done, err := d.serve(ctx, msg, report)
 		if err != nil {
 			report(err)
 			return
@@ -35,10 +37,10 @@ func (m *Manager) handOver(msg model.Message, start time.Duration, report func(e
 			report(err)
 			return
 		}
-		m.playMu.Lock()
-		before := m.handed
-		m.handed = cancel
-		m.playMu.Unlock()
+		d.mu.Lock()
+		before := d.handed
+		d.handed = cancel
+		d.mu.Unlock()
 		if before != nil {
 			before()
 		}

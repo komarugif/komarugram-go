@@ -347,7 +347,7 @@
 "cli.help_page" = "scroll by pages";
 "cli.help_picture" = "A picture";
 "cli.help_picture_step" = "other photos and videos of the chat";
-"cli.help_picture_window" = "open in the viewer's window";
+"cli.help_picture_window" = "open in a window: a video in the external player, if that is chosen";
 "cli.help_quit" = "quit";
 "cli.help_retry" = "connect or load again";
 "cli.help_scroll" = "scroll by lines";
@@ -357,7 +357,7 @@
 "cli.help_shift" = "with it the mouse selects the terminal's text";
 "cli.help_spoiler" = "show or hide the spoilers of the chosen message";
 "cli.help_title" = "this help";
-"cli.help_viewer" = "open a photo; a video, in a window";
+"cli.help_viewer" = "open a photo; a video, in the viewer or in the external player";
 "cli.help_wheel" = "scroll the history, the list, pictures";
 "cli.hint_accounts" = "↑↓ choose · Enter open · Esc back";
 "cli.hint_album" = "← → attachment, link, reaction · ↑↓ message · Ctrl+O view · Esc unselect";
@@ -370,6 +370,10 @@
 "cli.hint_lock" = "Enter unlock · Esc clear · Ctrl+C quit";
 "cli.hint_lock_retry" = "Ctrl+R check again · Ctrl+C quit";
 "cli.hint_picture" = "← → others · Ctrl+O in a window · Esc close";
+"cli.hint_picture_only" = "← → others · Esc close";
+"cli.hint_picture_player" = "← → others · Ctrl+O in the player · Esc close";
+"cli.no_viewer" = "This client is built without the viewer: its videos always open in the external player.";
+"cli.opening_player" = "Opening the player…";
 "cli.hint_question" = "Enter done · Esc cancel";
 "cli.hint_search" = "Enter open · / again searches all of Telegram · Esc back";
 "cli.hint_set" = "← → ↑ ↓ choose · PgUp/PgDn page · Esc close";
@@ -390,7 +394,7 @@
 "cli.newer" = "↓ more messages below";
 "cli.no_accounts" = "There are no accounts. Sign in with KomaruGram in a window, then start the terminal client.";
 "cli.no_chat" = "Choose a chat";
-"cli.no_display" = "No graphical environment: the viewer's window cannot open.";
+"cli.no_display" = "No graphical environment: no window can open.";
 "cli.no_media" = "This message has no photo or video.";
 "cli.notify_about" = "KomaruGram in a window tells of new messages.";
 "cli.opening" = "Opening the viewer…";

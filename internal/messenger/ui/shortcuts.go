@@ -20,7 +20,41 @@ func (get shortcutPreferences) bindings() shortcuts.Bindings {
 	return get()
 }
 func (get shortcutPreferences) next(gtx layout.Context, focus event.Tag, ids ...string) (string, key.Event, bool) {
-	return shortcuts.Next(gtx, focus, get.bindings(), shortcuts.Select(ids...))
+	return nextShortcut(gtx, focus, get.bindings(), shortcuts.Select(ids...))
+}
+
+// nextShortcut is shared by application, article, viewer and focused selection routes.
+// A binding is matched by hardware position; text editing still uses Name.
+func nextShortcut(gtx layout.Context, focus event.Tag, bindings shortcuts.Bindings, commands []shortcuts.Command) (string, key.Event, bool) {
+	var filters []event.Filter
+	for _, c := range commands {
+		for _, b := range bindings.For(c) {
+			filters = append(filters, key.Filter{Focus: focus, Physical: key.Name(b.Key), Required: key.Modifiers(b.Modifiers)})
+		}
+	}
+	if len(filters) == 0 {
+		return "", key.Event{}, false
+	}
+	ev, ok := gtx.Event(filters...)
+	if !ok {
+		return "", key.Event{}, false
+	}
+	e, ok := ev.(key.Event)
+	if !ok {
+		return "", key.Event{}, true
+	}
+	position := e.Physical
+	if position == "" {
+		position = e.Name
+	}
+	for _, c := range commands {
+		for _, b := range bindings.For(c) {
+			if key.Name(b.Key) == position && key.Modifiers(b.Modifiers) == e.Modifiers {
+				return c.ID, e, true
+			}
+		}
+	}
+	return "", e, true
 }
 func (a *App) shortcutPrefs() shortcuts.Bindings { return a.preferences.Global().Shortcuts }
 func (a *App) shortcutCatalog() []shortcuts.Command {

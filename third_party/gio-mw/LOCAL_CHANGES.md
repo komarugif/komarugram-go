@@ -184,6 +184,9 @@ animate as Material 3 describes, and every animation can be turned off.
   and outlines (the neutral palettes without chroma), and `BaselineSeed`
   is Baseline's seed. A chroma of zero is an exact sRGB gray, as in
   Material's own solver: CAM16's gray is a shade warm.
+- `exp/animation`: the kinds of animations a user may turn off, which
+  `wdk.AnimationKind` is an alias of. It imports nothing of Gio, for a
+  program without windows to keep the setting.
 - `exp/powersave`: watches power saving, the battery and the system's
   animation setting (Linux: power-profiles-daemon, UPower, the portal's
   GNOME and KDE settings over D-Bus; Windows: polled), with the `Policy`
