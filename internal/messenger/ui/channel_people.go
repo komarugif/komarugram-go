@@ -121,7 +121,9 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	if b.Can(model.AdminAdd) {
 		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
 	}
-	rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
+	if b.CanList(model.Administrators) {
+		rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
+	}
 	if b.CanList(model.Subscribers) {
 		rows = append(rows, v.row("members", iconGroups, m.text(l, "subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
 	}
@@ -183,7 +185,7 @@ func (p *peoplePage) load(more, delay bool) {
 		p.people = nil
 		p.scroll.list.Position = layout.Position{}
 	}
-	m, q := p.m, p.query
+	m, q, id := p.m, p.query, p.m.id
 	manageJob(m, func(ctx context.Context) (model.PeoplePage, error) {
 		if delay {
 			select {
@@ -192,7 +194,7 @@ func (p *peoplePage) load(more, delay bool) {
 			case <-time.After(200 * time.Millisecond):
 			}
 		}
-		return p.store.People(ctx, m.id, p.kind, q, offset)
+		return p.store.People(ctx, id, p.kind, q, offset)
 	}, func(page model.PeoplePage, err error, l localization.Catalog) {
 		if err != nil {
 			m.failed(err, l)
@@ -288,7 +290,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 		if b.ShowsGroupOption(model.AggressiveAntiSpam) {
 			rows = append(rows, p.groupOption(model.AggressiveAntiSpam, l))
 		}
-		if b.Can(model.AdminGrant) {
+		if b.CanList(model.Promote) {
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { p.picker(model.Promote) }))
 		}
 	case model.Subscribers:
@@ -579,7 +581,10 @@ func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 		m.info.modal.Toast(l.T("manage.readonly"))
 		return
 	}
-	text := p.personText(l, "kickAsk", a) + "\n" + m.text(l, "banWarning")
+	text := p.personText(l, "kickAsk", a)
+	if m.original.Kind != model.BasicGroup {
+		text += "\n" + m.text(l, "banWarning")
+	}
 	if a.Admin {
 		text += "\n" + l.T("manage.banAdmin")
 	}
@@ -628,7 +633,9 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 		case model.InviteSubscriber:
 			b.Members++
 		case model.BanSubscriber:
-			b.Kicked++
+			if b.Kind != model.BasicGroup {
+				b.Kicked++
+			}
 			if a.Restricted {
 				b.Restricted = max(0, b.Restricted-1)
 			}
@@ -678,7 +685,14 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 	edit := m.draft.Allows(a, model.GrantAdmin)
 	if edit {
 		v.apply = func() {
-			save := func() { p.change(a, model.GrantAdmin, r, nil) }
+			save := func() {
+				grant := func() { p.change(a, model.GrantAdmin, r, nil) }
+				if m.original.Kind == model.BasicGroup && m.original.AdminGrantFor(a, r) != model.BasicAdminRights {
+					m.upgrade(grant)
+					return
+				}
+				grant()
+			}
 			if a.Member {
 				save()
 				return

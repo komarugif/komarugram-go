@@ -1784,6 +1784,7 @@ func (a *App) Update(gtx layout.Context) {
 	if pick := a.openChat.Swap(nil); pick != nil {
 		a.open(*pick)
 	}
+	a.followGroup()
 	select {
 	case r := <-a.usernames:
 		a.takeUsername(r)

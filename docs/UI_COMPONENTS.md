@@ -1338,8 +1338,8 @@ settings with it off are read with the three off
   `drawPin` where its counter would be.
 - **Channel management** (`channel_manage.go`, `channel_save.go` and the
   other `channel_*.go` pages) lives in the chat info dialog. A pencil and
-  the chat menu open the same `managePage` for channel and supergroup
-  administrators and for supergroup members allowed to edit the group's
+  the chat menu open the same `managePage` for channel and group
+  administrators and for group members allowed to edit the group's
   information. `ChannelManage.CanEdit` gates each step of the draft in the
   store. `CanEditInfo` includes a member's permission to edit the title
   and description. Reactions still require the admin right. Groups use
@@ -1379,6 +1379,15 @@ settings with it off are read with the three off
   for an exception, so a change returns to the list within permissions.
   `GROUP_MANAGE_PNG_DIR` also covers media, locked permissions, boosts,
   terms, exceptions, removed users and their confirmations.
+  Basic groups use these same editors and a single locally filtered
+  roster. The owner can preview supergroup settings. Only a save that
+  requires migration opens the irreversible change prompt. A full admin
+  grant, common permissions and ordinary group edits stay on the basic
+  peer. `group_migration.go` moves the profile, preserves the home draft
+  and reloads the supergroup's rights before resuming the interrupted
+  save. The active chat follows the new dialog without reusing message
+  ids. `GROUP_MANAGE_PNG_DIR` includes the basic group's home, members,
+  rights, permissions, history choices and confirmation with hover.
   The linked channel uses the discussion page without its group picker.
   Unlinking edits the home draft. In a linked group the type editor
   shows approval only while sending requires membership. In a private

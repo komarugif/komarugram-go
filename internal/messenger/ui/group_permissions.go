@@ -78,6 +78,21 @@ func (e *permissionEditor) draft() model.ChannelManage {
 func (e *permissionEditor) save(b model.ChannelManage) {
 	m := e.m
 	step := m.original.NextEdit(b)
+	if step == model.ChannelMigrate {
+		m.upgrade(func() {
+			// Newly restricted permissions in the supergroup are not
+			// edits from the basic group's form.
+			selected := e.value.Flags.Expanded()
+			changed := e.rules.Restrictions.Flags.Expanded() ^ selected
+			e.rules = m.original
+			e.value = e.rules.Restrictions
+			if changed != 0 {
+				e.value.Flags = e.value.Flags.Expanded()&^changed | selected&changed
+			}
+			e.save(e.draft())
+		})
+		return
+	}
 	if step == model.ChannelClean {
 		m.back()
 		return
@@ -193,6 +208,9 @@ func (e *permissionEditor) controls(l localization.Catalog) layout.Widget {
 func (e *permissionEditor) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m := e.m
 	b := e.draft()
+	if b.Kind == model.BasicGroup && !b.Creator {
+		return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l))
+	}
 	e.slow.Label = m.text(l, "slow")
 	e.boost.boosts.Label = l.T("boost.free")
 	interval := l.T("manage.off")
@@ -225,7 +243,10 @@ func (e *permissionEditor) layout(gtx layout.Context, l localization.Catalog) la
 			return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return e.boost.layout(gtx, l) })
 		})
 	}
-	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts,
-		e.card(4, e.row("exceptions", iconEdit, m.text(l, "exceptions"), groupDigits(b.Restricted), func() { m.people(model.Exceptions) }),
-			e.row("blacklist", iconBlock, m.text(l, "blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) })))
+	var lists layout.Widget
+	if b.Kind != model.BasicGroup {
+		lists = e.card(4, e.row("exceptions", iconEdit, m.text(l, "exceptions"), groupDigits(b.Restricted), func() { m.people(model.Exceptions) }),
+			e.row("blacklist", iconBlock, m.text(l, "blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
+	}
+	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts, lists)
 }

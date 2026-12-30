@@ -58,13 +58,25 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 		m.about.Submitted(gtx)
 		m.takeFields()
 	}
-	if !m.dirty() && m.revision != m.store.ManageRevision(m.id) {
-		m.read()
+	if m.revision != m.store.ManageRevision(m.id) {
+		if s, ok := m.store.(model.GroupMigration); ok && m.original.Kind == model.BasicGroup {
+			if to := s.MigratedGroup(m.id); to != 0 {
+				m.adoptGroup(to, nil)
+				return
+			}
+		}
+		if !m.dirty() {
+			m.read()
+		}
 	}
 }
 
 func (m *managePage) save() {
 	if m.busy() || !m.dirty() {
+		return
+	}
+	if m.awaitingGroup {
+		m.top().reload()
 		return
 	}
 	for len(m.stack) > 1 {
@@ -82,6 +94,11 @@ func (m *managePage) save() {
 func (m *managePage) sendNext() {
 	b := m.draft
 	k := m.original.NextEdit(b)
+	if k == model.ChannelMigrate {
+		m.saving = false
+		m.upgrade(func() { m.saving = true; m.sendNext() })
+		return
+	}
 	if k == model.ChannelLink && (b.Discussion.Basic || b.Discussion.Hidden) {
 		manageJob(m, func(ctx context.Context) (model.DiscussionGroup, error) {
 			return m.store.(model.ChannelDiscussions).PrepareDiscussion(ctx, m.id, b.Discussion)

@@ -19,7 +19,11 @@ const (
 // demoMessages is how many messages a demo chat has: its history is a
 // sample of them.
 func (s *Store) demoMessages(chat int64) int {
-	return max(len(s.History(chat).Messages), 1) * 12
+	n := len(s.History(chat).Messages)
+	if chat == DemoUpgradedGroup {
+		return n
+	}
+	return max(n, 1) * 12
 }
 
 // CachedMessages implements model.ChatArchiver: the demo's history, and what

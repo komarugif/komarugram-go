@@ -10,6 +10,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+const DemoBasicGroup int64 = 14
+const DemoUpgradedGroup int64 = 1000015
+
 type managedChat struct {
 	model.ChannelManage
 	linksDemo    []model.ChannelInvite
@@ -22,6 +25,10 @@ func (s *Store) ManageKind(id int64) (model.ChatKind, bool) {
 	switch id {
 	case 8:
 		return model.KindChannel, true
+	case DemoBasicGroup, DemoUpgradedGroup:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return model.KindGroup, (s.managed[DemoUpgradedGroup] != nil) == (id == DemoUpgradedGroup)
 	case 3, DemoForum:
 		return model.KindGroup, true
 	}
@@ -33,7 +40,64 @@ func (s *Store) CanManage(id int64) bool {
 	return ok
 }
 
-func (s *Store) ManageRevision(int64) uint64 { return 0 }
+func (s *Store) MigratedGroup(id int64) int64 {
+	if id != DemoBasicGroup {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.managed[DemoUpgradedGroup] != nil {
+		return DemoUpgradedGroup
+	}
+	return 0
+}
+
+func (s *Store) MigrateGroup(ctx context.Context, id int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id != DemoBasicGroup {
+		return 0, model.ErrChatInaccessible
+	}
+	if s.managed[DemoUpgradedGroup] != nil {
+		return DemoUpgradedGroup, nil
+	}
+	state := s.managed[id]
+	if state == nil || !state.CanEdit(model.ChannelMigrate) {
+		return 0, model.ErrChatInaccessible
+	}
+	for i, chat := range s.chats {
+		if chat.ID != id {
+			continue
+		}
+		s.initRoster(state)
+		state.Kind = model.Supergroup
+		state.Rights = state.AdminMask()
+		state.HiddenHistory = true
+		s.managed[DemoUpgradedGroup] = state
+		delete(s.managed, id)
+		chat.ID = DemoUpgradedGroup
+		chat.Last, chat.ReadInbox, chat.ReadOutbox, chat.Unread = model.Preview{}, 0, 0, 0
+		if chat.Draft != nil {
+			d := *chat.Draft
+			d.ReplyTo = 0
+			chat.Draft = &d
+		}
+		s.chats = slices.Clone(s.chats)
+		s.chats[i] = chat
+		if s.histories == nil {
+			s.histories = make(map[int64]model.History)
+		}
+		s.histories[chat.ID] = model.History{Revision: 1}
+		return chat.ID, nil
+	}
+	return 0, model.ErrChatInaccessible
+}
+
+func (s *Store) ManageRevision(id int64) uint64 { return uint64(s.MigratedGroup(id)) }
+
 func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManage, error) {
 	if !s.CanManage(id) {
 		return model.ChannelManage{}, model.ErrChatInaccessible
@@ -70,6 +134,12 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 					state.Kicked = 19
 					state.Restricted = 3
 					state.Restrictions.Flags = model.RestrictPolls
+					if id == DemoBasicGroup {
+						state.Kind = model.BasicGroup
+						state.Restricted, state.Kicked = 0, 0
+						state.HiddenHistory = true
+						state.Rights = model.BasicAdminRights | model.AdminGrant
+					}
 					if id == 3 {
 						for _, channel := range s.chats {
 							if channel.ID == 4 {
@@ -94,7 +164,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 		s.initInvites(state)
 	}
 	m := state.ChannelManage
-	if m.Group() {
+	if m.Kind == model.Supergroup {
 		m.BoostsToLift = s.boosted().toLift[id]
 	}
 	m.Names = slices.Clone(s.channelUsernames(id))
@@ -113,7 +183,7 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.managed[id]
-	if !state.CanEdit(k) {
+	if state == nil || k == model.ChannelMigrate || !state.CanEdit(k) {
 		return model.ErrChatInaccessible
 	}
 	switch k {

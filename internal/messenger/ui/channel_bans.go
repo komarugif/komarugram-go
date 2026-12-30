@@ -75,6 +75,9 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 		return
 	}
 	key := "removeAsk"
+	if m.original.Kind == model.BasicGroup {
+		key = "basicRemoveAsk"
+	}
 	if p.bans.unblock {
 		key = "unbanAskMany"
 	}
@@ -241,7 +244,9 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 		b.Kicked = max(0, b.Kicked-state.succeeded)
 	} else {
 		b.Members = max(0, b.Members-state.succeeded)
-		b.Kicked += state.succeeded
+		if b.Kind != model.BasicGroup {
+			b.Kicked += state.succeeded
+		}
 		b.Restricted = max(0, b.Restricted-state.restricted)
 		m.original.Restricted = b.Restricted
 		b.Admins = max(0, b.Admins-len(state.demoted))

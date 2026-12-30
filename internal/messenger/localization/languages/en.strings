@@ -3906,6 +3906,7 @@
 "manage_group.banCanceled" = "Stopped. Removed {removed} of {total} members";
 "manage_group.banResult" = "Removed {removed} of {total} members";
 "manage_group.banWarning" = "This member will be added to Removed Users and cannot rejoin via a link.";
+"manage_group.basicRemoveAsk" = "Remove the selected members ({count})?";
 "manage_group.blacklist" = "Removed users";
 "manage_group.blocked" = "These users cannot rejoin the group via a link.";
 "manage_group.blockedInvite" = "Unblock this user before adding them.";
@@ -3915,6 +3916,7 @@
 "manage_group.clearAsk" = "Remove individual restrictions for {user}?";
 "manage_group.clearException" = "Remove restrictions";
 "manage_group.collapseMedia" = "Collapse media permissions";
+"manage_group.convert" = "Convert";
 "manage_group.createTopics" = "Create topics";
 "manage_group.customTerm" = "Choose date and time";
 "manage_group.defaultLock" = "Group permissions disable this for all members.";
@@ -3934,6 +3936,7 @@
 "manage_group.full" = "This group has reached its member limit.";
 "manage_group.hideMembers" = "Hide Members";
 "manage_group.hideMembersHint" = "Only admins will see the member list. Admins will remain visible to everyone.";
+"manage_group.historyBasicHint" = "New members can see up to 100 previous messages.";
 "manage_group.historyHidden" = "Hidden";
 "manage_group.historyHiddenHint" = "New members will only see messages sent after they join.";
 "manage_group.historyRow" = "New member history";

@@ -78,6 +78,10 @@ func (e *memberEditor) applyMember() {
 		m.info.modal.Toast(m.text(e.catalog, "invalidTerm"))
 		return
 	}
+	if m.original.Kind == model.BasicGroup {
+		m.upgrade(func() { e.rules = m.original; e.applyMember() })
+		return
+	}
 	if a.Admin {
 		m.ask(p.personText(e.catalog, "restrictAdmin", a), m.text(e.catalog, "restrict"), func() {
 			p.change(a, model.RemoveAdmin, 0, func() {

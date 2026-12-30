@@ -29,9 +29,13 @@ func (m *managePage) historyVisibility() {
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 		return v.card(0, func(gtx layout.Context) layout.Dimensions {
 			choice.Update(gtx)
+			hint := "historyHiddenHint"
+			if m.draft.Kind == model.BasicGroup {
+				hint = "historyBasicHint"
+			}
 			return choice.LayoutWithDescriptions(gtx, radio.LeadingKind,
 				map[bool]string{false: m.historyLabel(l, false), true: m.historyLabel(l, true)},
-				map[bool]string{false: m.text(l, "historyVisibleHint"), true: m.text(l, "historyHiddenHint")})
+				map[bool]string{false: m.text(l, "historyVisibleHint"), true: m.text(l, hint)})
 		})(gtx)
 	}
 }
@@ -39,7 +43,7 @@ func (m *managePage) historyVisibility() {
 func (m *managePage) forumRows(l localization.Catalog) []layout.Widget {
 	b := &m.draft
 	title := m.text(l, "forumSwitch")
-	if !b.CanEdit(model.ChannelForum) {
+	if !b.EditorRules().CanEdit(model.ChannelForum) {
 		why := m.text(l, "forumLinked")
 		if !b.Linked {
 			why = strings.ReplaceAll(l.Count("manage_group.forumMin", b.Limits.ForumMin, nil), "**", "")

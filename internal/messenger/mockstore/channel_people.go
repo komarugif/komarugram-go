@@ -49,11 +49,21 @@ func (s *Store) initRoster(state *managedChat) {
 			case 2:
 				p.Rank = "Дизайнер"
 			}
+			if state.Kind == model.BasicGroup {
+				p.Member, p.Banned = i < state.Members, false
+				if i == 1 {
+					p.Rights = model.BasicAdminRights
+				}
+			}
 			if i >= state.Members && p.Member {
 				p.Member = false
 			}
 		}
 		state.roster = append(state.roster, p)
+	}
+	if state.Kind == model.BasicGroup {
+		state.roster = append(state.roster, model.ChannelPerson{Member: true, Chat: model.Chat{ID: 679, Title: "Ольга", Kind: model.KindUser}}, model.ChannelPerson{Chat: model.Chat{ID: 680, Title: "Марина", Kind: model.KindUser}})
+		return
 	}
 	if state.Group() {
 		for i, flags := range []model.Restriction{model.RestrictPhotos, model.StickerPermissions} {
@@ -109,6 +119,9 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 		n = min(n, 16)
 	}
 	maximum := 200
+	if state.Kind == model.BasicGroup {
+		return model.PeoplePage{People: all[min(offset, len(all)):], Offset: len(all), Max: maximum}, ctx.Err()
+	}
 	if state.Group() {
 		maximum = 200000
 	}
@@ -147,6 +160,9 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 		}
 		switch a {
 		case model.GrantAdmin:
+			if state.Kind == model.BasicGroup && r|model.AdminOther != model.BasicAdminRights {
+				return model.ErrChatInaccessible
+			}
 			if x.Restricted {
 				x.Restricted, x.Restrictions = false, model.GroupRestrictions{}
 				state.Restricted = max(0, state.Restricted-1)
@@ -183,9 +199,11 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 				x.Restricted = false
 			}
 			x.Member = false
-			x.Banned = true
-			x.By = s.me.Name()
-			state.Kicked++
+			if state.Kind != model.BasicGroup {
+				x.Banned = true
+				x.By = s.me.Name()
+				state.Kicked++
+			}
 		case model.InviteSubscriber:
 			x.Member = true
 			state.Members++
@@ -217,7 +235,7 @@ func (s *Store) SetMemberRestrictions(ctx context.Context, id int64, a model.Cha
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.managed[id]
-	if state == nil || next.Flags&model.RestrictView != 0 {
+	if state == nil || state.Kind != model.Supergroup || next.Flags&model.RestrictView != 0 {
 		return model.ErrChatInaccessible
 	}
 	for i := range state.roster {

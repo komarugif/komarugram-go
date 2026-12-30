@@ -4105,6 +4105,7 @@
 "manage_group.banCanceled" = "Остановлено. Удалено участников {removed} из {total}";
 "manage_group.banResult" = "Удалено участников {removed} из {total}";
 "manage_group.banWarning" = "Пользователь попадёт в список удалённых и не сможет вернуться по ссылке.";
+"manage_group.basicRemoveAsk" = "Удалить выбранных участников ({count})?";
 "manage_group.blacklist" = "Удалённые пользователи";
 "manage_group.blocked" = "Эти пользователи не могут вернуться в группу по ссылке.";
 "manage_group.blockedInvite" = "Чтобы добавить пользователя, сначала разблокируйте его.";
@@ -4114,6 +4115,7 @@
 "manage_group.clearAsk" = "Снять индивидуальные ограничения?\n\n{user}";
 "manage_group.clearException" = "Снять ограничения";
 "manage_group.collapseMedia" = "Свернуть список медиа";
+"manage_group.convert" = "Преобразовать";
 "manage_group.createTopics" = "Создание тем";
 "manage_group.customTerm" = "Выбрать дату и время";
 "manage_group.defaultLock" = "Это действие запрещено для всех участников группы.";
@@ -4135,6 +4137,7 @@
 "manage_group.full" = "В группе уже максимальное число участников.";
 "manage_group.hideMembers" = "Скрыть участников";
 "manage_group.hideMembersHint" = "Только администраторы будут видеть список участников. Список администраторов останется доступен всем.";
+"manage_group.historyBasicHint" = "Новые участники смогут увидеть до 100 предыдущих сообщений.";
 "manage_group.historyHidden" = "Скрыта";
 "manage_group.historyHiddenHint" = "Новые участники увидят только сообщения, отправленные после их вступления в группу.";
 "manage_group.historyRow" = "История для новичков";

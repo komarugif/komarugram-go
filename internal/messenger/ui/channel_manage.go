@@ -32,12 +32,12 @@ type managePage struct {
 	title, about    *textField
 	// titleRead and aboutRead are the fields' texts as they were filled in,
 	// which a field may keep otherwise than Telegram has them.
-	titleRead, aboutRead string
-	saving               bool
-	question             modal
-	yes, no, stay        surface
-	prompt, positive     string
-	accept, decline      func()
+	titleRead, aboutRead  string
+	saving, awaitingGroup bool
+	question              modal
+	yes, no, stay         surface
+	prompt, positive      string
+	accept, decline       func()
 }
 
 type manageSection struct {
@@ -162,6 +162,11 @@ func (m *managePage) back() {
 		m.info.stopManagement()
 	} else {
 		m.stack = m.stack[:len(m.stack)-1]
+		// Leaving a failed post-conversion read cannot expose an editor
+		// backed by the obsolete basic group rights.
+		if m.awaitingGroup {
+			m.adoptGroup(m.id, nil)
+		}
 	}
 	m.info.invalidate()
 }
@@ -206,6 +211,15 @@ func (m *managePage) read() {
 	m.revision = m.store.ManageRevision(m.id)
 	again := m.ready
 	manageJob(m, func(ctx context.Context) (model.ChannelManage, error) { return m.store.ChannelManage(ctx, m.id) }, func(data model.ChannelManage, err error, l localization.Catalog) {
+		if s, ok := m.store.(model.GroupMigration); ok {
+			if to := s.MigratedGroup(m.id); to != 0 {
+				if again {
+					m.takeFields()
+				}
+				m.adoptGroup(to, nil)
+				return
+			}
+		}
 		if again && err != nil {
 			return
 		}
@@ -224,14 +238,19 @@ func (m *managePage) read() {
 			m.fillFields()
 			return
 		}
-		m.original, m.draft, m.ready = data, data, true
-		m.title, m.about = manageField("", 128), manageField("", 255)
-		// Before its text: a field of one line has no line breaks.
-		m.about.editor.SingleLine = false
-		m.about.editor.Submit = false
-		m.fillFields()
+		m.original, m.draft = data, data
+		m.initFields()
 	})
 	m.top().soft = again
+}
+
+func (m *managePage) initFields() {
+	m.ready = true
+	m.title, m.about = manageField("", 128), manageField("", 255)
+	// Before its text: a field of one line has no line breaks.
+	m.about.editor.SingleLine = false
+	m.about.editor.Submit = false
+	m.fillFields()
 }
 
 // fillFields shows the title and the description of the channel as read.
@@ -379,7 +398,7 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		actions = append([]layout.Widget{m.reactionRow(l)}, actions...)
 	}
 	var remove layout.Widget
-	if s, ok := p.source.(model.AdminLogStore); ok && (!m.draft.Group() || m.draft.Admin || m.draft.Creator) && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
+	if s, ok := p.source.(model.AdminLogStore); ok && m.draft.Kind != model.BasicGroup && (!m.draft.Group() || m.draft.Admin || m.draft.Creator) && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
 		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))
 	}
 	if m.draft.Creator && p.manageDelete != nil {
@@ -404,10 +423,10 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		}
 		settings = append(settings, v.row("discussion", iconDiscussion, m.text(l, "discussion"), name, m.discussion))
 	}
-	if m.draft.CanEdit(model.ChannelHistory) {
+	if m.draft.EditorRules().CanEdit(model.ChannelHistory) {
 		settings = append(settings, v.row("historyVisibility", iconHistory, m.text(l, "historyRow"), m.historyLabel(l, m.draft.HiddenHistory), m.historyVisibility))
 	}
-	if m.draft.ShowsForum() {
+	if m.draft.EditorRules().ShowsForum() {
 		settings = append(settings, m.forumRows(l)...)
 	}
 	if m.draft.CanEditInfo() {
