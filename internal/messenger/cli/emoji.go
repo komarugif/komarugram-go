@@ -135,7 +135,7 @@ func (a *App) emojiPicture(id int64, moving bool) *picture {
 			}
 		} else {
 			var im *image.RGBA
-			if im, err = a.stickers.still(ctx, m.Media, data, min(size.X, size.Y)); err == nil {
+			if im, err = a.stickers.still(ctx, m.Media, data, image.Pt(min(size.X, size.Y), min(size.X, size.Y))); err == nil {
 				graphic, err = canvas.Upload(drawn(im), key.size)
 			}
 		}
@@ -278,6 +278,8 @@ type stickers struct {
 	lottie *lottie.Runtime
 	vp9    *vp9.Runtime
 	idle   *time.Timer
+	// playing is how many films of theirs are open.
+	playing int
 	// strips has those of all frames wait for one another before mu: a still
 	// waits for one of them at most.
 	strips sync.Mutex
@@ -343,10 +345,9 @@ func (s *stickers) open(ctx context.Context, media *model.MessageMedia, data []b
 	}, nil
 }
 
-// still is the first frame of a sticker that shows something, in px pixels each
-// way at most.
-func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, px int) (*image.RGBA, error) {
-	box := image.Pt(px, px)
+// still is the first frame of a sticker that shows something, as large as fits
+// in box.
+func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, box image.Point) (*image.RGBA, error) {
 	if !movingSticker(media) {
 		return stills.Decode(ctx, data, func(w, h int) image.Point { return resample.Fit(w, h, box, false) })
 	}
@@ -382,10 +383,13 @@ func shows(im *image.RGBA) bool {
 	return false
 }
 
-// close lets go of the decoders, until the next sticker.
+// close lets go of the decoders, until the next sticker, unless one plays.
 func (s *stickers) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.playing > 0 {
+		return
+	}
 	if s.lottie != nil {
 		s.lottie.Close(context.Background())
 	}

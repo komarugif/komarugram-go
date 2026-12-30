@@ -91,7 +91,7 @@ func TestEmojiMoves(t *testing.T) {
 	if !h.due() {
 		t.Error("it does not go on with the keyboard back")
 	}
-	h.a.Preferences.SetTerminal(preferences.Terminal{StillEmoji: true, StillGIFs: true})
+	h.a.Preferences.SetTerminal(preferences.Terminal{StillEmoji: true, StillGIFs: true, StillStickers: true})
 	h.due()
 	h.draw()
 	if h.due() {

@@ -429,6 +429,7 @@
 "cli.spoiler" = "hidden";
 "cli.emoji_moving" = "Animated custom emoji";
 "cli.gifs_moving" = "Animated GIFs";
+"cli.stickers_moving" = "Animated stickers";
 "cli.spoiler_dust" = "Animated spoilers";
 "cli.taken" = "The account is open in KomaruGram.";
 "cli.terminal_about" = "These settings are of the terminal alone.";

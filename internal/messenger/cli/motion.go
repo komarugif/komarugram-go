@@ -12,8 +12,8 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// What moves between frames by itself, the dust of spoilers, custom emoji and
-// GIFs (gif.go): a step of all draws no widget and asks the store for nothing.
+// What moves between frames by itself, the dust of spoilers, custom emoji, GIFs
+// (gif.go) and stickers (sticker.go): a step of all draws no widget and asks the store for nothing.
 //
 // Emoji move where the terminal keeps the pictures sent to it: it has all the
 // frames of one side by side in a picture, and is told which of them to show.
@@ -57,7 +57,7 @@ func (a *App) movesGIFs() bool {
 func (a *App) keepsPictures() bool { return a.pictures.canvas != nil && !a.pictures.still }
 
 // moves reports whether any pictures are to.
-func (a *App) moves() bool { return a.movesEmoji() || a.movesGIFs() }
+func (a *App) moves() bool { return a.movesEmoji() || a.movesGIFs() || a.movesStickers() }
 
 // moveOn has the next step be after a while, if there is anything to move and
 // the terminal has the keyboard: out of sight it would only cost.
@@ -85,6 +85,16 @@ func (a *App) move() {
 	a.moveOn(max(motionStep, slowLine*time.Since(began)))
 }
 
+// steps is how many steps c takes, a whole number for its end to meet its
+// beginning, and step its picture at one.
+func (c *clip) steps() int {
+	return min(max(int((c.long+motionStep/2)/motionStep), 1), mostFrames)
+}
+
+func (c *clip) step(i int) (*image.RGBA, error) {
+	return c.frame(min(c.long, mostFrames*motionStep) * time.Duration(i) / time.Duration(c.steps()))
+}
+
 // strip is the frames of a sticker that moves side by side, one for each step,
 // and how many they are. Each is of size, as drawn makes it.
 func (s *stickers) strip(ctx context.Context, media *model.MessageMedia, data []byte, size image.Point, drawn func(*image.RGBA) image.Image) (*image.RGBA, int, error) {
@@ -101,11 +111,10 @@ func (s *stickers) strip(ctx context.Context, media *model.MessageMedia, data []
 	if c.long <= 0 {
 		return nil, 0, errors.New("no frames")
 	}
-	// A whole number of steps, for the end to meet the beginning.
-	n := min(max(int((c.long+motionStep/2)/motionStep), 1), mostFrames)
+	n := c.steps()
 	strip := image.NewRGBA(image.Rect(0, 0, n*size.X, size.Y))
 	for i := range n {
-		im, err := c.frame(min(c.long, mostFrames*motionStep) * time.Duration(i) / time.Duration(n))
+		im, err := c.step(i)
 		if err != nil {
 			return nil, 0, err
 		}

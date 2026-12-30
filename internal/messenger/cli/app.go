@@ -149,8 +149,8 @@ type App struct {
 	pictures  pictures
 	stickers  stickers
 	films     films
-	// film has a GIF ready to be decoded until release: films' source, but in
-	// tests.
+	// film has a GIF or a sticker ready to be decoded until release: decode,
+	// but in tests.
 	film func(filmSource) (open openFilm, release func(), err error)
 	// marked are the custom emoji in texts of one line, by their marks.
 	marked []emojiAt
@@ -228,7 +228,7 @@ func newApp(o Options, later func(func())) *App {
 	}
 	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
-	a.film = a.films.source
+	a.film = a.decode
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}

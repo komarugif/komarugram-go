@@ -127,7 +127,8 @@ func (a *App) terminalPage() *page {
 			// Else the terminal has no pixels to offer.
 			if a.graphics {
 				rows = append(rows, own("cli.emoji_moving", !t.StillEmoji, func(t *preferences.Terminal, on bool) { t.StillEmoji = !on }),
-					own("cli.gifs_moving", !t.StillGIFs, func(t *preferences.Terminal, on bool) { t.StillGIFs = !on }))
+					own("cli.gifs_moving", !t.StillGIFs, func(t *preferences.Terminal, on bool) { t.StillGIFs = !on }),
+					own("cli.stickers_moving", !t.StillStickers, func(t *preferences.Terminal, on bool) { t.StillStickers = !on }))
 			}
 			rows = append(rows, own("cli.avatars", t.Avatars, func(t *preferences.Terminal, on bool) { t.Avatars = on }), own(pixels, !t.PicturesInBlocks, func(t *preferences.Terminal, on bool) { t.PicturesInBlocks = !on }))
 		}

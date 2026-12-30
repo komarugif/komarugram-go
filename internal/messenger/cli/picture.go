@@ -120,6 +120,8 @@ type pictures struct {
 	cell   image.Point
 	still  bool
 	most   image.Point
+	// ground is the color behind the text, nil where the terminal did not tell.
+	ground color.Color
 }
 
 func newPictures() pictures {
@@ -131,6 +133,10 @@ func newPictures() pictures {
 func (p *pictures) on(screen tcell.Screen, blocks bool) {
 	p.colors, p.canvas, p.still = screen.Colors(), nil, false
 	p.before, p.frame = p.frame, p.use
+	p.ground = nil
+	if s, ok := screen.(interface{ TextColors() (_, _ color.Color) }); ok {
+		_, p.ground = s.TextColors()
+	}
 	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
 		p.aspect = s.CellAspect()
 	}
@@ -216,8 +222,8 @@ func (p *pictures) dropAll() {
 const maxStill = 1280
 
 // still is the picture of what m carries at the size of w by h pixels, as a
-// message whose media it is: a photo, or the still of a video; false when it
-// has none.
+// message whose media it is: a photo, a sticker, or the still of a video; false
+// when it has none.
 func still(m model.Message, w, h int) (model.Message, bool) {
 	if m.Media == nil {
 		return m, false
@@ -228,6 +234,9 @@ func still(m model.Message, w, h int) (model.Message, bool) {
 	case m.Media.LocalPreview != nil && m.Kind == model.MessagePhoto:
 		// One on its way to Telegram has nothing there yet.
 		return m.WithMedia(m.Media.LocalPreview), true
+	case m.Kind == model.MessageSticker:
+		// Itself, by a frame of one that moves.
+		return m, true
 	case m.Kind == model.MessagePhoto, m.StoryOf != nil && !m.StoryOf.Video:
 		return m.WithMedia(m.Media.Variant(w, h)), true
 	case m.Kind == model.MessageVideo, m.Kind == model.MessageGIF, m.Kind == model.MessageRound, m.StoryOf != nil:
@@ -364,6 +373,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 		return one
 	}
 	ctx, turn, canvas, solid := a.ctx, p.turn, p.canvas, p.still
+	sticker, ground := m.Kind == model.MessageSticker, p.ground
 	if automatic && photo {
 		// Stills are small, and under no rule.
 		ctx = model.AutomaticDownload(ctx)
@@ -377,6 +387,9 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 		data, err := store.Media(ctx, of)
 		if err != nil {
 			return func() { failed(err) }
+		}
+		if sticker {
+			return a.drawSticker(ctx, m.Media, data, key, one, canvas, ground)
 		}
 		if cell == (image.Point{}) {
 			im, err := stills.Decode(ctx, data, func(int, int) image.Point {
@@ -453,6 +466,9 @@ const (
 func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []line {
 	if !a.Preferences.Global().Terminal.PicturesInHistory {
 		return nil
+	}
+	if m.Kind == model.MessageSticker {
+		box = image.Pt(min(box.X, stickerBox.X), min(box.Y, stickerBox.Y))
 	}
 	if a.hidden(v, m) {
 		_, key, ok := a.pictures.keyOf(m, box)

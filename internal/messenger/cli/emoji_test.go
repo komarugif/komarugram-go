@@ -194,7 +194,7 @@ func TestStickerStills(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		im, err := s.still(context.Background(), &model.MessageMedia{ID: name, MIMEType: kind}, data, 20)
+		im, err := s.still(context.Background(), &model.MessageMedia{ID: name, MIMEType: kind}, data, image.Pt(20, 20))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -207,7 +207,7 @@ func TestStickerStills(t *testing.T) {
 	if s.lottie != nil || s.vp9 != nil {
 		t.Error("the decoders are kept")
 	}
-	if _, err := s.still(context.Background(), &model.MessageMedia{ID: "bad", MIMEType: "application/x-tgsticker"}, []byte("{"), 20); err == nil {
+	if _, err := s.still(context.Background(), &model.MessageMedia{ID: "bad", MIMEType: "application/x-tgsticker"}, []byte("{"), image.Pt(20, 20)); err == nil {
 		t.Error("no sticker is taken for one")
 	}
 }

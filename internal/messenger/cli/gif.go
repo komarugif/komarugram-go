@@ -40,7 +40,7 @@ const (
 	reelDelay = 200 * time.Millisecond
 )
 
-// reel is a GIF that plays, of Run's goroutine.
+// reel is a GIF or a sticker that plays, of Run's goroutine.
 type reel struct {
 	// room is what its frames take of the terminal's memory, 0 for one that
 	// passes, and whole is set once they are all there.
@@ -48,13 +48,16 @@ type reel struct {
 	whole bool
 }
 
-// plays reports whether m is a GIF that plays here: a larger one than a store
-// gives whole is a video.
+// plays reports whether m is a GIF or a sticker that plays here: a GIF larger
+// than a store gives whole is a video.
 func (a *App) plays(m model.Message) bool {
+	if m.Kind == model.MessageSticker {
+		return m.Media != nil && movingSticker(m.Media) && a.movesStickers()
+	}
 	return m.Kind == model.MessageGIF && m.StoryOf == nil && m.Media.Whole() && a.movesGIFs()
 }
 
-// playing is drawn, or the GIF of m once there is a frame of it.
+// playing is drawn, or what of m plays once there is a frame of it.
 func (a *App) playing(m model.Message, box image.Point, automatic bool) *picture {
 	if !a.plays(m) {
 		return a.drawn(m, box, automatic)
@@ -83,7 +86,7 @@ func (a *App) playing(m model.Message, box image.Point, automatic bool) *picture
 	return one
 }
 
-// reel is the GIF of m under key, put on its way at first.
+// reel is what of m plays, under key, put on its way at first.
 func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 	p := &a.pictures
 	if kept := p.kept[key]; kept != nil && !automatic && errors.Is(kept.err, model.ErrNotAutomatic) {
@@ -97,7 +100,12 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 	size := image.Pt(key.size.X*key.cell.X, key.size.Y*key.cell.Y)
 	frame := 4 * size.X * size.Y
 	room := mostReel
-	if long := m.Media.Duration; long > 0 {
+	long := m.Media.Duration
+	if m.Kind == model.MessageSticker {
+		// Its frames tell how long it is, no longer than this.
+		long = mostFrames * motionStep
+	}
+	if long > 0 {
 		room = int(min(long/motionStep+1, mostReel)) * frame
 	}
 	if room > mostReel || !p.makeRoom(room) {
@@ -126,7 +134,7 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 		canvas.Free(graphic)
 	}
 	chosen := a.Preferences.Global()
-	a.do("play a GIF", failed, func() func() {
+	a.do("play a picture", failed, func() func() {
 		select {
 		case <-time.After(reelDelay):
 		case <-ctx.Done():
@@ -143,6 +151,9 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 			return func() { failed(err) }
 		}
 		source := filmSource{data: data, size: size, media: image.Pt(m.Media.Width, m.Media.Height), ffmpeg: chosen.FFmpegPath}
+		if m.Kind == model.MessageSticker {
+			source.sticker = m.Media
+		}
 		source.sandbox = settingrules.AnimationDecoder().Current(chosen.AnimationPlayer, chosen.FFmpegPath) != "ffmpeg"
 		open, release, err := a.film(source)
 		if err != nil {
@@ -174,7 +185,11 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 			case err != nil || whole && !passes:
 				// One broken in the middle goes round what there is of it.
 				canvas.EndReel(graphic)
-				return func() { one.reel.whole = true }
+				return func() {
+					if one.reel.whole = true; one.reel.room > 0 {
+						one.reel.room = sent * frame
+					}
+				}
 			case !passes:
 				// Longer than it said.
 				passes = true
@@ -279,10 +294,12 @@ type film interface {
 // openFilm starts one from a time on.
 type openFilm func(ctx context.Context, at time.Duration) (film, error)
 
-// filmSource is a GIF to be decoded as large as size is, but for its shape.
+// filmSource is a GIF or a sticker to be decoded as large as size is, but for its shape.
 type filmSource struct {
 	data        []byte
 	size, media image.Point
+	// sticker is set for one, whose decoders are its own.
+	sticker *model.MessageMedia
 	// sandbox has it decoded there, and not by the FFmpeg at a path.
 	sandbox bool
 	ffmpeg  string

@@ -345,6 +345,8 @@ type Terminal struct {
 	StillEmoji bool `json:"still_emoji,omitempty"`
 	// StillGIFs shows GIFs by one frame.
 	StillGIFs bool `json:"still_gifs,omitempty"`
+	// StillStickers shows stickers that move by one frame.
+	StillStickers bool `json:"still_stickers,omitempty"`
 	// Avatars shows the avatars, where the terminal shows pictures in pixels.
 	Avatars bool `json:"avatars,omitempty"`
 }
