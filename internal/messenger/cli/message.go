@@ -577,8 +577,7 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 			parts = append(parts, title)
 		}
 		if media.Duration > 0 && m.Kind != model.MessageGIF && m.Kind != model.MessageSticker {
-			s := int(media.Duration.Round(time.Second) / time.Second)
-			parts = append(parts, fmt.Sprintf("%d:%02d", s/60, s%60))
+			parts = append(parts, playLength(media.Duration))
 		}
 		if m.Kind == model.MessageFile && media.Size > 0 {
 			parts = append(parts, sendfiles.SizeIn(media.Size, l.T("size.bytes"), l.T("size.kilobytes"), l.T("size.megabytes")))

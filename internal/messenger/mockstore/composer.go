@@ -142,6 +142,8 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 		return err
 	}
 	s.History(chat)
+	// Aside: a video is read for its first picture.
+	previews := videoPreviews(ctx, out)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sent == nil {
@@ -157,7 +159,7 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 		id = h.Messages[len(h.Messages)-1].Key.MessageID + 1
 	}
 	if out.Files != nil {
-		err := s.appendFiles(chat, h, id, out)
+		err := s.appendFiles(chat, h, id, out, previews)
 		if err != nil {
 			// A try that failed may be made again.
 			delete(s.sent, out.RandomID)

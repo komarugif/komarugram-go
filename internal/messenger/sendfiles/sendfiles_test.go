@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -464,5 +465,16 @@ func TestDropStateOfTypes(t *testing.T) {
 		if got := DropStateOfTypes(c.types); got != c.want {
 			t.Errorf("%q: %d, want %d", c.types, got, c.want)
 		}
+	}
+}
+
+// Files that share an album go together, wherever they were put.
+func TestGather(t *testing.T) {
+	all := files(KindFile, KindPhoto, KindMusic, KindFile, KindVideo)
+	if got := Gather(all, Way{Group: true}); !slices.Equal(got, []int{0, 3, 1, 4, 2}) {
+		t.Errorf("as media: %v", got)
+	}
+	if got := Gather(all, Way{Group: true, Documents: true}); !slices.Equal(got, []int{0, 1, 3, 4, 2}) {
+		t.Errorf("as files: %v", got)
 	}
 }

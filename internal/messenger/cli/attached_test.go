@@ -3,7 +3,10 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+
+	"komarugram/internal/messenger/model"
 )
 
 func init() {
@@ -136,7 +141,7 @@ func TestFilesAreSent(t *testing.T) {
 	h.press(enter)
 	h.wait("nothing is sent", func() bool { h.store.mu.Lock(); defer h.store.mu.Unlock(); return len(h.store.sent) == 1 })
 	m := h.store.sent[0]
-	if m.Text != "hi" || m.Files == nil || !m.Files.Documents || !m.Files.Group || !slices.Equal(m.Files.Paths, paths) {
+	if m.Text != "hi" || m.Files == nil || m.Files.Documents || !m.Files.Group || !slices.Equal(m.Files.Paths, paths) {
 		t.Errorf("sent %+v of %+v", m, m.Files)
 	}
 	if h.names() != "" || h.a.composer().GetText() != "" {
@@ -150,7 +155,7 @@ func TestFilesAreSent(t *testing.T) {
 // Many files leave the chat its room, the one chosen shows, and a click on a
 // cross takes that one out.
 func TestManyFiles(t *testing.T) {
-	h := newPickHarness(t, 80, 24, nil)
+	h := newPickHarness(t, 80, 23, nil)
 	var names []string
 	for _, c := range "abcdefghijklmnopqrst" {
 		names = append(names, strings.Repeat(string(c), 50)+".tar.gz")
@@ -164,7 +169,7 @@ func TestManyFiles(t *testing.T) {
 		t.Errorf("at %d:\n%s", f.at, screen)
 	}
 	x, y, _, height := h.a.files.GetRect()
-	if height != maxFilesRows {
+	if height != plainFilesRows {
 		t.Errorf("%d rows", height)
 	}
 	click := func(x, y int) {
@@ -184,5 +189,56 @@ func TestManyFiles(t *testing.T) {
 		for len(h.done) > 0 {
 			h.settle()
 		}
+	}
+}
+
+// Photos show themselves over their names, and go together as photos, or as files
+// once it is asked for; a file among them goes after.
+func TestPhotosOverTheField(t *testing.T) {
+	h := newPickHarness(t, 100, 40, nil)
+	paths := writeFiles(t, "a.png", "b.txt", "c.png")
+	for _, i := range []int{0, 2} {
+		var data bytes.Buffer
+		png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 200, 100)))
+		if err := os.WriteFile(paths[i], data.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.paste(strings.Join(paths, "\n"))
+	f := h.a.attachedTo()
+	h.wait("the pictures are not drawn", func() bool {
+		drawn := 0
+		for _, file := range f.files {
+			if file.media != nil && file.read && h.a.drawn(file.message(), fileBox, false).rows != nil {
+				drawn++
+			}
+		}
+		return drawn == 2 && f.files[1].read
+	})
+	h.want(h.draw(), "[ ] Отправить как файлы", "✗ a.png")
+	if len(f.shelves) != 1 || f.shelves[0].rows != fileBox.Y+1 || f.tiles[0].picture.X == 0 || f.tiles[1].picture.X != 0 {
+		t.Errorf("laid out as %+v, %+v", f.shelves, f.tiles)
+	}
+	sent := func(n int) model.OutgoingMessage {
+		h.wait("nothing is sent", func() bool { h.store.mu.Lock(); defer h.store.mu.Unlock(); return len(h.store.sent) == n })
+		return h.store.sent[n-1]
+	}
+	h.press(enter)
+	if m := sent(1); m.Files.Documents || !slices.Equal(m.Files.Paths, []string{paths[0], paths[2], paths[1]}) {
+		t.Errorf("sent %+v", m.Files)
+	}
+	h.paste(paths[0])
+	h.wait("the photo is not looked at", func() bool { return h.a.attachedTo().choosesWay() })
+	h.want(h.press("←", " "), "[x] Отправить как файл")
+	x, y, _, _ := h.a.files.GetRect()
+	for range 2 {
+		h.a.mouse(tview.MouseLeftClick, tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	}
+	h.press(enter)
+	if m := sent(2); !m.Files.Documents {
+		t.Errorf("sent %+v", m.Files)
+	}
+	if h.a.attachedTo().documents {
+		t.Error("the next ones start as files")
 	}
 }

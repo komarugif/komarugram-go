@@ -332,8 +332,15 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 	a.watchStorageChannel(l)
 	if a.session != nil {
 		if s, ok := a.session.Store.(model.SendFailureSource); ok {
-			if failed, ok := s.TakeSendFailure(); ok && !failed.AsFile {
-				a.tell(l.T("composer.send_failed") + ": " + failed.Text)
+			if failed, ok := s.TakeSendFailure(); ok {
+				switch {
+				case failed.NoFFprobe:
+					a.tell(l.T("composer.send_no_ffprobe"))
+				case failed.AsFile:
+					a.tell(l.T("composer.sent_as_file"))
+				default:
+					a.tell(l.T("composer.send_failed") + ": " + failed.Text)
+				}
 			}
 		}
 	}
@@ -379,7 +386,7 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 				chatWidth -= pickerWidth + 1
 			}
 			if n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l); n.composer != nil {
-				n.filesRows = a.layFiles(chatWidth-2, max(min(maxFilesRows, h/4), 1))
+				n.filesRows = a.layFiles(chatWidth-2, h)
 			}
 		}
 		if n != a.arranged {
@@ -505,6 +512,9 @@ func (a *App) statusLine() line {
 			if a.composerShown() && a.chat.selected == 0 {
 				if f := a.attachedTo(); f.keys {
 					hint = "cli.hint_files"
+					if f.choosesWay() {
+						hint = "cli.hint_files_way"
+					}
 				} else if len(f.files) > 0 {
 					hint = "cli.hint_attached"
 				}

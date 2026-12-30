@@ -240,15 +240,8 @@ func readBoxFile(ctx context.Context, ffmpeg, path string) (info sendfiles.File,
 }
 
 func readBoxPreview(ctx context.Context, ffmpeg string, info sendfiles.File) (picture *image.RGBA, shown image.Point, long time.Duration) {
-	picture = boxThumbnail(ctx, ffmpeg, info)
-	if info.Kind == sendfiles.KindVideo || info.Kind == sendfiles.KindAnimation {
-		if c, err := video.ReadContainer(info.Path); err == nil {
-			shown, long = image.Pt(c.Width, c.Height), c.Duration
-		} else if m, err := video.ProbeChosenFile(ctx, info.Path, ffmpeg); err == nil {
-			shown, long = image.Pt(m.Width, m.Height), m.Duration
-		}
-	}
-	return picture, shown, long
+	p := sendfiles.PreviewOf(ctx, ffmpeg, info, boxThumbSide)
+	return p.Picture, p.Shape, p.Duration
 }
 
 // baseName is the last element of a path of any system.
@@ -257,29 +250,6 @@ func baseName(path string) string {
 		return path[i+1:]
 	}
 	return path
-}
-
-// boxThumbnail reads the picture a file shows in the box: a photo or a GIF
-// as it is, a video as its first frame when there is something to decode it,
-// music as its cover.
-func boxThumbnail(ctx context.Context, ffmpeg string, f sendfiles.File) *image.RGBA {
-	switch f.Kind {
-	case sendfiles.KindMusic:
-		if thumb, err := sendfiles.CoverThumbnail(f.Cover, boxThumbSide); err == nil {
-			return thumb
-		}
-	case sendfiles.KindPhoto, sendfiles.KindAnimation:
-		if thumb, err := sendfiles.Thumbnail(f.Path, boxThumbSide); err == nil {
-			return thumb
-		}
-	case sendfiles.KindVideo:
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if thumb, err := sendfiles.VideoThumbnail(ctx, ffmpeg, f.Path, boxThumbSide); err == nil {
-			return thumb
-		}
-	}
-	return nil
 }
 
 // close takes the box away at once and forgets its files.

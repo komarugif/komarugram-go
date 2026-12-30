@@ -398,8 +398,11 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 		defer func() { <-turn }()
 		ctx, cancel := context.WithTimeout(ctx, pictureTimeout)
 		defer cancel()
-		data, err := store.Media(ctx, of)
-		if err != nil {
+		var data []byte
+		var err error
+		if strings.HasPrefix(of.Media.ID, attachedMedia) {
+			data = of.Media.Preview
+		} else if data, err = store.Media(ctx, of); err != nil {
 			return func() { failed(err) }
 		}
 		if sticker {

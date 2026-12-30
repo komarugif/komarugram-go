@@ -563,8 +563,13 @@ func (a *App) send() {
 	files := a.attachedTo()
 	sent := files.files
 	if len(sent) > 0 {
-		msg.Files = &model.OutgoingFiles{Documents: true, Group: true}
-		for _, f := range sent {
+		msg.Files = &model.OutgoingFiles{Documents: files.documents, Group: true, SilentAsVideo: a.Preferences.Global().SilentVideoAsVideo}
+		p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID)
+		for _, f := range files.inOrder() {
+			if kind := sendfiles.Permission(f.info, files.documents); f.looked && !p.Allows(kind) {
+				a.tell(l.SendRestriction(p, kind))
+				return
+			}
 			msg.Files.Paths = append(msg.Files.Paths, f.path)
 		}
 		if strings.TrimSpace(msg.Text) == "" {
@@ -580,13 +585,14 @@ func (a *App) send() {
 		return
 	}
 	field.SetText("", false)
+	documents := files.documents
 	*files = attached{}
 	store := a.session.Store
 	a.deliver(msg, func() {
 		// It comes back, unless another was begun.
 		if a.session != nil && a.session.Store == store && field.GetText() == "" && len(files.files) == 0 {
 			field.SetText(raw, true)
-			files.files = sent
+			files.files, files.documents = sent, documents
 		}
 	})
 }
@@ -596,6 +602,7 @@ func (a *App) send() {
 func (a *App) deliver(msg model.OutgoingMessage, failed func()) {
 	l, v, store := a.catalog(), a.chat, a.session.Store
 	v.toEnd(store)
+	msg.FFmpeg = a.Preferences.Global().FFmpegPath
 	chat, ctx := v.chat.ID, a.ctx
 	refused := func(err error) {
 		why := l.T("composer.send_failed") + ": " + err.Error()

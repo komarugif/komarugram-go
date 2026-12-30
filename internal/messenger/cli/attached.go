@@ -3,50 +3,89 @@
 package cli
 
 import (
+	"bytes"
+	"fmt"
 	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/terminal"
+	"komarugram/pkg/video"
 )
 
 // attachedFile is a file that goes with what is written to a chat.
 type attachedFile struct {
 	path string
 	size int64
+
+	// info is what the file is, once looked is set, and media its picture, whose
+	// bytes are its Preview once read is set; nil for none.
+	info         sendfiles.File
+	looked, read bool
+	media        *model.MessageMedia
+	long         time.Duration
 }
 
 // attached are the files of a chat's field, over which they are listed.
 type attached struct {
-	files []attachedFile
+	files []*attachedFile
+	// documents sends photos and videos as files.
+	documents bool
 	// keys is whether the list has the keys, not the field, and at the file
 	// chosen while it does.
 	keys bool
 	at   int
 
-	// What the last frame laid out: the rows, of which those from top are
-	// shown, under the count when it has one, and where the files are in them.
-	rows    []line
-	top     int
-	counted bool
-	places  []image.Rectangle
+	// What the last frame laid out: the tiles of the files in shelves, one under
+	// another, of which those from first to till are shown; over them a row that
+	// tells of all, if there is one.
+	tiles       []attachedTile
+	shelves     []shelf
+	first, till int
+	header      line
 }
 
+// attachedTile is a file in the list: its picture, of so many cells, over its name, in
+// a place counted from the first shelf.
+type attachedTile struct {
+	at      image.Rectangle
+	picture image.Point
+	name    string
+	about   string
+}
+
+// shelf is the files from one to before another, side by side.
+type shelf struct{ from, to, top, rows int }
+
 const (
-	// maxFilesRows is how many rows the list takes at most, and fileNameWidth
-	// the columns of a name.
-	maxFilesRows, fileNameWidth = 4, 40
-	fileCross                   = "✗ "
-	fileGap                     = 3
+	// maxFilesRows is how many rows the list takes at most, plainFilesRows of
+	// names alone, and picturesFrom the rows of a terminal it has pictures in.
+	maxFilesRows, plainFilesRows, picturesFrom = 11, 4, 24
+	// fileNameWidth is the columns of a name, and tileNameWidth of one under a
+	// picture.
+	fileNameWidth, tileNameWidth = 40, 24
+	fileCross                    = "✗ "
+	fileGap                      = 3
+	// attachedMedia starts the ID of a picture that is its message's own.
+	attachedMedia = "attached/"
+	// attachedSide is how large the pictures are read.
+	attachedSide = 640
 )
+
+// fileBox is the most cells a picture of the list takes.
+var fileBox = image.Pt(16, 4)
 
 // attachedTo are the files of the open chat's field.
 func (a *App) attachedTo() *attached {
@@ -78,7 +117,7 @@ func (a *App) attachPasted(text string) bool {
 	if !a.picker.docked {
 		a.closePicker()
 	}
-	if p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID); !p.Any(model.SendFile | model.SendMusic) {
+	if p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID); !p.Any(model.SendAttachments) {
 		a.tell(l.SendRestriction(p, model.SendFile))
 		return true
 	}
@@ -87,8 +126,9 @@ func (a *App) attachPasted(text string) bool {
 			a.tell(l.Format("files.empty", map[string]string{"name": terminal.CleanLine(filepath.Base(file.path))}))
 			continue
 		}
-		if !slices.ContainsFunc(f.files, func(had attachedFile) bool { return had.path == file.path }) {
+		if !slices.ContainsFunc(f.files, func(had *attachedFile) bool { return had.path == file.path }) {
 			f.files = append(f.files, file)
+			a.lookAt(f, file)
 		}
 	}
 	f.keys = false
@@ -128,6 +168,10 @@ func (f *attached) key(k *tcell.EventKey) bool {
 			return true
 		}
 	}
+	if k.Key() == tcell.KeyRune && k.Rune() == ' ' && f.choosesWay() {
+		f.documents = !f.documents
+		return true
+	}
 	if k.Key() == tcell.KeyBackspace || k.Key() == tcell.KeyBackspace2 {
 		f.remove(f.at)
 		return true
@@ -136,79 +180,265 @@ func (f *attached) key(k *tcell.EventKey) bool {
 	return false
 }
 
-// layFiles lays the files of the open chat out in w columns, one after another,
-// and returns the rows they take of most: where that is too few, how many there
-// are is told over those that show.
-func (a *App) layFiles(w, most int) int {
+// lookAt reads what file is, then its picture.
+func (a *App) lookAt(f *attached, file *attachedFile) {
+	ctx, turn, ffmpeg := a.ctx, a.pictures.turn, a.Preferences.Global().FFmpegPath
+	failed := func(err error) {
+		if i := slices.Index(f.files, file); i >= 0 {
+			f.remove(i)
+			a.tell(terminal.CleanLine(filepath.Base(file.path) + ": " + err.Error()))
+		}
+	}
+	// One without a picture goes as well as another.
+	bare := func(error) { file.read, file.media = true, nil }
+	a.do("look at a file", failed, func() func() {
+		info, err := sendfiles.Inspect(file.path)
+		if err != nil {
+			return func() { failed(err) }
+		}
+		return func() {
+			file.info, file.looked = info, true
+			switch info.Kind {
+			case sendfiles.KindPhoto, sendfiles.KindVideo, sendfiles.KindAnimation:
+			default:
+				if len(info.Cover) == 0 {
+					file.read = true
+					return
+				}
+			}
+			// Its room is kept until the picture is there.
+			file.media = &model.MessageMedia{Width: info.Width, Height: info.Height}
+			a.do("read a file's picture", bare, func() func() {
+				turn <- struct{}{}
+				defer func() { <-turn }()
+				p := sendfiles.PreviewOf(ctx, video.ResolveFFmpeg(ffmpeg), info, attachedSide)
+				var data bytes.Buffer
+				if p.Picture != nil {
+					if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, p.Picture); err != nil {
+						data.Reset()
+					}
+				}
+				return func() {
+					file.read, file.long = true, p.Duration
+					if file.media = nil; data.Len() > 0 {
+						size := p.Picture.Rect.Size()
+						file.media = &model.MessageMedia{ID: attachedMedia + strconv.FormatInt(model.RandomID(), 36), MIMEType: "image/png",
+							Width: size.X, Height: size.Y, Preview: data.Bytes()}
+					}
+				}
+			})
+		}
+	})
+}
+
+// message is one whose photo the picture of the file is.
+func (file *attachedFile) message() model.Message {
+	return model.Message{Kind: model.MessagePhoto, Media: file.media}
+}
+
+// choosesWay reports whether there is a photo or a video, which goes as one or as
+// a file.
+func (f *attached) choosesWay() bool {
+	return slices.ContainsFunc(f.files, func(file *attachedFile) bool {
+		return sendfiles.HasDocumentsOption([]sendfiles.File{file.info})
+	})
+}
+
+// inOrder are the files as they go: those that share an album together. Until it is
+// known what each is, they are as they were put.
+func (f *attached) inOrder() []*attachedFile {
+	var infos []sendfiles.File
+	for _, file := range f.files {
+		if !file.looked {
+			return f.files
+		}
+		infos = append(infos, file.info)
+	}
+	var out []*attachedFile
+	for _, i := range sendfiles.Gather(infos, sendfiles.Way{Documents: f.documents, Group: true}) {
+		out = append(out, f.files[i])
+	}
+	return out
+}
+
+// layFiles lays the files of the open chat out in w columns of a terminal of h
+// rows, side by side, and returns the rows they take.
+func (a *App) layFiles(w, h int) int {
 	f, l := a.attachedTo(), a.catalog()
-	f.rows, f.places = nil, f.places[:0]
-	x := 0
+	f.tiles, f.shelves, f.header = f.tiles[:0], f.shelves[:0], nil
+	if len(f.files) == 0 {
+		return 0
+	}
+	most, pictures := max(min(plainFilesRows, h/4), 1), h >= picturesFrom
+	if pictures {
+		most = min(maxFilesRows, h/4)
+	}
+	x, total := 0, int64(0)
 	for i, file := range f.files {
-		size := " " + settingrules.SizeText(l, file.size)
-		name := cutName(terminal.CleanLine(filepath.Base(file.path)), min(fileNameWidth, w-terminal.Width(fileCross+size)))
-		n := min(terminal.Width(fileCross+name+size), w)
+		total += file.size
+		t := attachedTile{about: " " + settingrules.SizeText(l, file.size)}
+		if file.long > 0 {
+			t.about += " · " + playLength(file.long)
+		}
+		wide := fileNameWidth
+		if pictures && file.media != nil {
+			if _, key, ok := a.pictures.keyOf(file.message(), image.Pt(min(fileBox.X, w), fileBox.Y)); ok {
+				t.picture, wide = key.size, tileNameWidth
+			}
+		}
+		t.name = cutName(terminal.CleanLine(filepath.Base(file.path)), min(wide, w-terminal.Width(fileCross+t.about)))
+		n := min(max(terminal.Width(fileCross+t.name+t.about), t.picture.X), w)
 		if x > 0 && x+n > w {
 			x = 0
 		}
 		if x == 0 {
-			f.rows = append(f.rows, nil)
+			top := 0
+			if i > 0 {
+				last := f.shelves[len(f.shelves)-1]
+				top = last.top + last.rows
+			}
+			f.shelves = append(f.shelves, shelf{from: i, top: top})
 		}
-		row := &f.rows[len(f.rows)-1]
-		if x > 0 {
-			*row = append(*row, span{repeat(" ", fileGap), plain})
-		}
-		item := line{{fileCross, failure}, {name, plain}, {size, dim}}
-		if f.keys && i == f.at {
-			item = styled(fileCross+name+size, inverse)
-		}
-		*row = append(*row, item...)
-		f.places = append(f.places, image.Rect(x, len(f.rows)-1, x+n, len(f.rows)))
+		s := &f.shelves[len(f.shelves)-1]
+		s.to, s.rows = i+1, max(s.rows, t.picture.Y+1)
+		t.at = image.Rect(x, 0, x+n, 0)
+		f.tiles = append(f.tiles, t)
 		x += n + fileGap
 	}
-	if f.counted = len(f.rows) > most && most > 1; f.counted {
+	at := len(f.shelves) - 1
+	for i, s := range f.shelves {
+		for j := s.from; j < s.to; j++ {
+			f.tiles[j].at.Min.Y, f.tiles[j].at.Max.Y = s.top+s.rows-1-f.tiles[j].picture.Y, s.top+s.rows
+		}
+		if f.keys && f.at >= s.from && f.at < s.to {
+			at = i
+		}
+	}
+
+	last := f.shelves[len(f.shelves)-1]
+	if f.choosesWay() && most > 1 {
+		mark, way := boxOff, "files.documents"
+		if f.documents {
+			mark = boxOn
+		}
+		if len(f.files) == 1 {
+			way = "files.document"
+		}
+		f.header = styled(marks[mark]+l.T(way), plain)
+	}
+	if last.top+last.rows > most-min(len(f.header), 1) && most > 1 {
+		count := l.Count("files.files_selected", len(f.files), nil) + " · " + settingrules.SizeText(l, total)
+		if f.header != nil {
+			count = " · " + count
+		}
+		f.header = append(f.header, span{count, dim})
+	}
+	if f.header != nil {
 		most--
 	}
-	shown := min(len(f.rows), most)
-	if shown == 0 {
-		return 0
+	// The shelf of the file chosen shows, or the last one, and as many about it as
+	// there is room for, those before it first.
+	rows := func(from, till int) int { return f.shelves[till-1].top + f.shelves[till-1].rows - f.shelves[from].top }
+	f.first = min(f.first, at)
+	for f.first < at && rows(f.first, at+1) > most {
+		f.first++
 	}
-	at := len(f.rows) - 1
-	if f.keys {
-		at = f.places[f.at].Min.Y
+	for f.first > 0 && rows(f.first-1, len(f.shelves)) <= most {
+		f.first--
 	}
-	f.top = min(max(f.top, at-shown+1), at, len(f.rows)-shown)
-	if f.counted {
+	f.till = at + 1
+	for f.till < len(f.shelves) && rows(f.first, f.till+1) <= most {
+		f.till++
+	}
+	shown := min(rows(f.first, f.till), most)
+	if f.header != nil {
 		shown++
 	}
 	return shown
 }
 
-// filesLines are the rows of the list that show.
+// playLength is how long a video lasts, as a message tells it.
+func playLength(long time.Duration) string {
+	s := int(long.Round(time.Second) / time.Second)
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// filesLines are the rows of the list that show, with the pictures, which are put
+// on their way.
 func (a *App) filesLines() []line {
 	f := a.attachedTo()
-	rows := f.rows[min(f.top, len(f.rows)):]
-	if f.counted {
-		total := int64(0)
-		for _, file := range f.files {
-			total += file.size
+	var out []line
+	if f.header != nil {
+		out = append(out, f.header)
+	}
+	for _, s := range f.shelves[min(f.first, len(f.shelves)):min(f.till, len(f.shelves))] {
+		rows, wide := make([]line, s.rows), make([]int, s.rows)
+		put := func(y, x int, what line) {
+			rows[y] = append(append(rows[y], span{repeat(" ", x-wide[y]), plain}), what...)
+			wide[y] = x + what.width()
 		}
-		l := a.catalog()
-		rows = append([]line{styled(l.Count("files.files_selected", len(f.files), nil)+" · "+settingrules.SizeText(l, total), dim)}, rows...)
+		for i := s.from; i < s.to; i++ {
+			t := f.tiles[i]
+			if t.picture != (image.Point{}) {
+				picture := a.filePicture(f.files[i], t.picture)
+				for y, row := range picture[:min(len(picture), t.picture.Y)] {
+					put(s.rows-1-t.picture.Y+y, t.at.Min.X, row)
+				}
+			}
+			text := line{{fileCross, failure}, {t.name, plain}, {t.about, dim}}
+			if f.keys && i == f.at {
+				text = styled(fileCross+t.name+t.about, inverse)
+			}
+			put(s.rows-1, t.at.Min.X, text)
+		}
+		out = append(out, rows...)
+	}
+	return out
+}
+
+// filePicture is the picture of a file of the list, or its room.
+func (a *App) filePicture(file *attachedFile, size image.Point) []line {
+	if file.media != nil && file.read {
+		var p *picture
+		if a.pictures.still {
+			p = a.settling(file.message(), size)
+		} else {
+			p = a.drawn(file.message(), size, false)
+		}
+		if p != nil && p.rows != nil {
+			return p.rows
+		}
+		if p == nil || p.err != nil {
+			return nil
+		}
+	}
+	rows := make([]line, size.Y)
+	for i := range rows {
+		rows[i] = styled(repeat("·", size.X), dim)
 	}
 	return rows
 }
 
 // clickFile takes a click on the list, at a cell of it: on a file's cross, which
-// takes it out, or on its name, which chooses it.
+// takes it out, on its name or picture, which chooses it, or on the row over
+// them, which has photos and videos go as files or not.
 func (a *App) clickFile(x, y int) {
 	f := a.attachedTo()
-	if y += f.top; f.counted {
+	if f.header != nil {
+		if y == 0 {
+			f.documents = f.documents != f.choosesWay()
+			return
+		}
 		y--
 	}
-	i := slices.IndexFunc(f.places, func(r image.Rectangle) bool { return image.Pt(x, y).In(r) })
+	if f.first >= len(f.shelves) {
+		return
+	}
+	y += f.shelves[f.first].top
+	i := slices.IndexFunc(f.tiles, func(t attachedTile) bool { return image.Pt(x, y).In(t.at) })
 	switch {
-	case i < 0 || y < f.top:
-	case x < f.places[i].Min.X+terminal.Width(fileCross):
+	case i < 0:
+	case y == f.tiles[i].at.Max.Y-1 && x < f.tiles[i].at.Min.X+terminal.Width(fileCross):
 		f.remove(i)
 	default:
 		a.chat.selected = 0
@@ -228,7 +458,7 @@ func cutName(name string, w int) string {
 // pastedFiles are the files text names by their absolute paths, as a terminal
 // writes those dropped on it or as a file manager copies them; none when any of
 // it is something else.
-func pastedFiles(text string) []attachedFile {
+func pastedFiles(text string) []*attachedFile {
 	lines := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' })
 	for i := range lines {
 		lines[i] = strings.TrimSpace(lines[i])
@@ -242,8 +472,8 @@ func pastedFiles(text string) []attachedFile {
 }
 
 // filesAt are the files at paths, nil unless each is one.
-func filesAt(paths []string) []attachedFile {
-	var files []attachedFile
+func filesAt(paths []string) []*attachedFile {
+	var files []*attachedFile
 	for _, path := range paths {
 		if u, err := url.Parse(path); err == nil && u.Scheme == "file" && (u.Host == "" || u.Host == "localhost") {
 			path = u.Path
@@ -260,7 +490,7 @@ func filesAt(paths []string) []attachedFile {
 		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		files = append(files, attachedFile{path: filepath.Clean(path), size: info.Size()})
+		files = append(files, &attachedFile{path: filepath.Clean(path), size: info.Size()})
 	}
 	return files
 }

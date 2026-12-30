@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,6 +268,24 @@ func Divide(files []File, way Way) []Group {
 		flush(len(files))
 	}
 	return groups
+}
+
+// Gather is the order in which files, sent grouped, make the fewest messages: those
+// that share an album come together, where the first of them is, and keep their
+// order.
+func Gather(files []File, way Way) []int {
+	first := map[AlbumType]int{}
+	order := make([]int, len(files))
+	for i, f := range files {
+		order[i] = i
+		if _, seen := first[albumOf(f, way)]; !seen {
+			first[albumOf(f, way)] = i
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return first[albumOf(files[a], way)] - first[albumOf(files[b], way)]
+	})
+	return order
 }
 
 // HasGroupOption reports whether there is something to group: two

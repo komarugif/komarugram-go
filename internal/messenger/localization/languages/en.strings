@@ -435,8 +435,9 @@
 "cli.help_picker" = "emoji, stickers and GIFs for the open chat; Ctrl+← → there, another set";
 "cli.hint_panel" = "↑↓ choose · Enter do · ←→ value · Esc close";
 "cli.hint_picker" = "Enter choose · ← → ↑ ↓ · Tab tab · Ctrl+← → set · letters search · Esc close";
-"cli.help_files" = "at the start of the field, to the files over it; Backspace or Delete there takes one out. A file is added by pasting its path or dropping it on the terminal";
+"cli.help_files" = "at the start of the field, to the files over it: Backspace or Delete takes one out, Space changes how photos and videos go. A file is added by pasting its path or dropping it on the terminal";
 "cli.hint_files" = "← → choose a file · Backspace, Delete remove · Enter send · Esc to the text";
+"cli.hint_files_way" = "← → choose a file · Backspace, Delete remove · Space as files or media · Enter send · Esc to the text";
 "cli.hint_attached" = "Enter send the files · ← at the start of the field, to the files · ↑↓ message · Esc chats";
 "cli.picker_none" = "Emoji, stickers and GIFs open where a message can be written.";
 "cli.stickers_moving" = "Animated stickers";
