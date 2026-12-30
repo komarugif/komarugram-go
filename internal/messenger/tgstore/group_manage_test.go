@@ -509,3 +509,124 @@ func TestGroupManageOptionLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupDiscussionRPC(t *testing.T) {
+	ch := &tg.Channel{ID: 24, AccessHash: 93, Megagroup: true, Creator: true, ForumTabs: true, ForumSidebar: true}
+	full := &tg.ChannelFull{ID: ch.ID, ParticipantsCount: 200, LinkedChatID: 25}
+	linked := &tg.Channel{ID: 25, Broadcast: true, Title: "News"}
+	var writes []string
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		name := in.(interface{ TypeName() string }).TypeName()
+		if !readonly.Reads(name) {
+			writes = append(writes, name)
+		}
+		switch r := in.(type) {
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{Chats: []tg.ChatClass{ch, linked}, FullChat: full}
+			return nil
+		case *tg.MessagesGetAdminsWithInvitesRequest:
+			return nil
+		case *tg.ChannelsToggleJoinToSendRequest:
+			if !r.Enabled || r.Channel.(*tg.InputChannel).ChannelID != ch.ID {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsToggleJoinRequestRequest:
+			if !r.Enabled || !r.ApplyToInvites {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsSetDiscussionGroupRequest:
+			g := r.Group.(*tg.InputChannel)
+			if _, empty := r.Broadcast.(*tg.InputChannelEmpty); !empty || g.ChannelID != ch.ID || g.AccessHash != ch.AccessHash {
+				t.Fatal(r)
+			}
+			out.(*tg.BoolBox).Bool = &tg.BoolTrue{}
+			return nil
+		case *tg.ChannelsTogglePreHistoryHiddenRequest:
+			if r.Enabled != (len(writes) == 4) || r.Channel.(*tg.InputChannel).ChannelID != ch.ID {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsToggleForumRequest:
+			if !r.Enabled || r.Tabs != ch.ForumTabs || r.Sidebar != ch.ForumSidebar || r.Channel.(*tg.InputChannel).ChannelID != ch.ID {
+				t.Fatal(r)
+			}
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		// Telegram need not return the changed channel.
+		out.(*tg.UpdatesBox).Updates = &tg.Updates{}
+		return nil
+	})
+	ctx := t.Context()
+	b, err := s.ChannelManage(ctx, id)
+	if err != nil || len(writes) != 0 || !b.Linked || b.Discussion.Chat.Title != "News" || !b.ForumTabs || !b.ForumSidebar {
+		t.Fatal(b, writes, err)
+	}
+	write := func(k model.ChannelEdit, allowed bool) {
+		t.Helper()
+		before := len(writes)
+		err := s.SaveChannel(ctx, id, k, b)
+		if allowed && (err != nil || len(writes) != before+1) || !allowed && (!errors.Is(err, model.ErrChatInaccessible) || len(writes) != before) {
+			t.Fatalf("edit %v allowed %t: %v, %v", k, allowed, err, writes)
+		}
+	}
+	write(model.ChannelLink, false) // An attempt to choose a channel.
+	write(model.ChannelHistory, false)
+	write(model.ChannelForum, false)
+	b.JoinToSend, b.JoinRequest, b.ApplyToInvites = true, true, true
+	write(model.ChannelJoin, false)
+	write(model.ChannelJoinToSend, true)
+	write(model.ChannelJoin, true)
+	b.Discussion, b.Linked = model.DiscussionGroup{}, false
+	write(model.ChannelLink, true)
+	write(model.ChannelJoinToSend, false)
+	b.HiddenHistory = true
+	write(model.ChannelHistory, true)
+	if !s.managePeer(id).Rights.HiddenHistory || s.managePeer(id).Rights.HasDiscussion {
+		t.Fatal("lost acknowledged changes")
+	}
+	b.Forum, b.ForumTabs, b.ForumSidebar = true, false, false
+	write(model.ChannelHistory, true)
+	write(model.ChannelForum, true)
+	write(model.ChannelHistory, false)
+	if p := s.managePeer(id); !p.Metadata.Forum || !p.Rights.Forum || p.Rights.HiddenHistory {
+		t.Fatal("forum state", p)
+	}
+	ch.Creator, ch.HasLink = false, true
+	ch.SetAdminRights(tg.ChatAdminRights{PinMessages: true})
+	full.HiddenPrehistory = true
+	if _, err := s.ChannelManage(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	write(model.ChannelLink, false)
+	write(model.ChannelJoinToSend, false)
+	write(model.ChannelForum, false)
+	ch.SetAdminRights(tg.ChatAdminRights{PinMessages: true, BanUsers: true})
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	write(model.ChannelLink, true)
+}
+
+func TestGroupHistoryAfterNameChange(t *testing.T) {
+	ch := &tg.Channel{ID: 24, AccessHash: 93, Megagroup: true, Creator: true, Username: "original"}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch in.(type) {
+		case *tg.ChannelsDeactivateAllUsernamesRequest, *tg.ChannelsUpdateUsernameRequest:
+			out.(*tg.BoolBox).Bool = &tg.BoolTrue{}
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		return nil
+	})
+	b := model.ChannelManage{Names: []model.Username{{Name: "original"}, {Name: "other", Collectible: true}}}
+	if err := s.SaveChannel(t.Context(), id, model.ChannelDeactivate, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveChannel(t.Context(), id, model.ChannelHistory, b); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatal("still public", err)
+	}
+	if err := s.SaveChannel(t.Context(), id, model.ChannelUsername, b); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := s.managePeer(id).management(); !ok || !m.CanEdit(model.ChannelHistory) {
+		t.Fatal("no history choice after removing the last name")
+	}
+}

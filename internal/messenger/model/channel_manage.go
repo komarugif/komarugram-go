@@ -50,6 +50,7 @@ type ChannelManage struct {
 	Kind                                                                    ManagedKind
 	MembersHidden, AntiSpam, InviteBlocked, Unrestricted                    bool
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
+	HiddenHistory, HasGeo, CanSetUsername, ForumTabs, ForumSidebar          bool
 	Restrictions                                                            GroupRestrictions
 	Restricted                                                              int
 	SlowMode, BoostsToLift                                                  int
@@ -90,10 +91,40 @@ func (c ChannelManage) CanEdit(k ChannelEdit) bool {
 		return c.CanEditPermissions()
 	case ChannelTitle, ChannelAbout:
 		return c.CanEditInfo()
-	case ChannelLink, ChannelDirect, ChannelTranslation, ChannelSignatures:
+	case ChannelLink:
+		if !c.Group() {
+			return c.Can(AdminInfo)
+		}
+		return c.Kind == Supergroup && c.Linked && (c.Admin || c.Creator) && c.Can(AdminPinPosts) &&
+			(!c.HiddenHistory || c.canChangeHistory())
+	case ChannelHistory:
+		return c.canChangeHistory() && c.privateHistory() && !c.Forum
+	case ChannelForum:
+		return c.ShowsForum() && (c.Forum || !c.Linked && c.Members >= c.Limits.ForumMin)
+	case ChannelJoinToSend:
+		return c.Kind == Supergroup && c.Creator && c.Linked
+	case ChannelDirect, ChannelTranslation, ChannelSignatures:
 		return !c.Group() && c.Can(AdminInfo)
 	}
 	return false
+}
+
+func (c ChannelManage) ShowsForum() bool {
+	return c.Kind == Supergroup && c.Creator && !c.Gigagroup
+}
+
+func (c ChannelManage) canChangeHistory() bool {
+	return c.Kind == Supergroup && c.Can(AdminBlock) && (c.PublicName() == "" && !c.HasGeo || c.Creator && c.CanSetUsername)
+}
+
+func (c ChannelManage) privateHistory() bool {
+	return c.Kind == Supergroup && c.PublicName() == "" && !c.HasGeo && !c.Linked
+}
+
+// Keep the choice in the draft while topics hide it. Turning them back
+// off before saving must not expose earlier messages.
+func (c ChannelManage) HideHistory() bool {
+	return c.HiddenHistory && !c.Forum
 }
 
 func (c ChannelManage) CanApprove(public bool) bool {
@@ -141,6 +172,9 @@ const (
 	ChannelPermissions
 	ChannelSlowMode
 	ChannelBoosts
+	ChannelHistory
+	ChannelForum
+	ChannelJoinToSend
 )
 
 // NextEdit orders the RPCs. The caller advances only after acknowledgement.
@@ -162,6 +196,10 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelTitle
 	case a.About != b.About:
 		return ChannelAbout
+	case !a.Forum && b.privateHistory() && a.HiddenHistory != b.HideHistory():
+		return ChannelHistory
+	case a.Kind == Supergroup && a.Forum != b.Forum:
+		return ChannelForum
 	case a.AutoTranslation != b.AutoTranslation:
 		return ChannelTranslation
 	case a.Signatures != b.Signatures || a.SignatureProfiles != b.SignatureProfiles:
@@ -174,6 +212,8 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelBoosts
 	case a.NoForwards != b.NoForwards:
 		return ChannelProtect
+	case a.Kind == Supergroup && b.Linked && a.JoinToSend != b.JoinToSend:
+		return ChannelJoinToSend
 	case a.JoinRequest != b.JoinRequest:
 		return ChannelJoin
 	}
@@ -196,6 +236,15 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.Username = b.Username
 	case ChannelJoin:
 		a.JoinRequest = b.JoinRequest
+	case ChannelJoinToSend:
+		a.JoinToSend = b.JoinToSend
+	case ChannelHistory:
+		a.HiddenHistory = b.HideHistory()
+	case ChannelForum:
+		a.Forum = b.Forum
+		if a.Forum {
+			a.HiddenHistory = false
+		}
 	case ChannelPermissions:
 		a.Restrictions = b.Restrictions
 	case ChannelSlowMode:
@@ -206,6 +255,9 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.NoForwards = b.NoForwards
 	case ChannelLink:
 		a.Discussion = b.Discussion
+		if a.Group() {
+			a.Linked = b.Discussion.Chat.ID != 0
+		}
 	case ChannelDirect:
 		a.Direct = b.Direct
 	case ChannelTitle:

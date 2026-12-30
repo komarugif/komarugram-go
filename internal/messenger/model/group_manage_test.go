@@ -12,11 +12,12 @@ func TestGroupManageEditRights(t *testing.T) {
 			fields := info || role.Group() && role.ChangeInfo
 			permissions := role.Group() && (owner || role.Rights&AdminBlock != 0)
 			policy := map[ChannelEdit]bool{
+				ChannelHistory: permissions, ChannelForum: role.Group() && owner, ChannelJoinToSend: false,
 				ChannelPermissions: permissions, ChannelSlowMode: permissions, ChannelBoosts: permissions,
 				ChannelClean: false, ChannelDeactivate: owner, ChannelToggleName: owner, ChannelOrder: owner, ChannelUsername: owner, ChannelJoin: owner, ChannelProtect: owner,
 				ChannelTitle: fields, ChannelAbout: fields, ChannelLink: info && !role.Group(), ChannelDirect: info && !role.Group(), ChannelSignatures: info && !role.Group(), ChannelTranslation: info && !role.Group(),
 			}
-			for k := ChannelClean; k <= ChannelBoosts; k++ {
+			for k := ChannelClean; k <= ChannelJoinToSend; k++ {
 				if want, ok := policy[k]; !ok || role.CanEdit(k) != want {
 					t.Errorf("%v: edit %v with rights %v, want %v", kind, k, role.Rights, want)
 				}
@@ -126,4 +127,87 @@ func TestGroupManageAdminDefaults(t *testing.T) {
 	if b.Allows(user, GrantAdmin) {
 		t.Fatal("promoting a non-member without invitation rights")
 	}
+}
+
+func TestGroupDiscussionAccess(t *testing.T) {
+	g := ChannelManage{Kind: Supergroup, Admin: true, Linked: true, Limits: DefaultChannelLimits(), Members: 250}
+	for r := AdminInfo; r <= AdminOther; r <<= 1 {
+		g.Rights = r
+		if g.CanEdit(ChannelLink) != (r == AdminPinPosts) || g.CanEdit(ChannelHistory) || g.ShowsForum() || g.CanEdit(ChannelJoinToSend) {
+			t.Fatal("linked group", r)
+		}
+	}
+	g.HiddenHistory = true
+	g.Rights = AdminPinPosts
+	if g.CanEdit(ChannelLink) {
+		t.Fatal("pinning alone cannot unlink with hidden history")
+	}
+	g.Rights |= AdminBlock
+	if !g.CanEdit(ChannelLink) {
+		t.Fatal("pinning and ban rights cannot unlink")
+	}
+	g.Username = "public"
+	if g.CanEdit(ChannelLink) {
+		t.Fatal("a public group's history needs the right to change its username")
+	}
+	g.Creator, g.CanSetUsername = true, true
+	if !g.CanEdit(ChannelLink) || !g.CanEdit(ChannelJoinToSend) || g.CanEdit(ChannelJoin) || g.CanEdit(ChannelForum) || !g.ShowsForum() {
+		t.Fatal("owner of linked group")
+	}
+	g.JoinToSend = true
+	if !g.CanEdit(ChannelJoin) || !g.CanApprove(false) || !g.CanApprove(true) {
+		t.Fatal("approval with membership required")
+	}
+	g.Linked = false
+	if g.CanEdit(ChannelHistory) || g.CanEdit(ChannelLink) || g.CanEdit(ChannelJoinToSend) {
+		t.Fatal("public group without a discussion")
+	}
+	g.Username, g.HasGeo = "", true
+	if g.CanEdit(ChannelHistory) {
+		t.Fatal("location group has visible history")
+	}
+	g.HasGeo = false
+	g.Members = g.Limits.ForumMin - 1
+	if g.CanEdit(ChannelForum) || !g.CanEdit(ChannelHistory) {
+		t.Fatal("small group")
+	}
+	g.Members++
+	if !g.CanEdit(ChannelForum) {
+		t.Fatal("minimum is inclusive")
+	}
+	g.Members, g.Forum = 1, true
+	if !g.CanEdit(ChannelForum) || g.CanEdit(ChannelHistory) {
+		t.Fatal("can turn off topics after losing members")
+	}
+	g.Gigagroup = true
+	if g.ShowsForum() || g.CanEdit(ChannelForum) {
+		t.Fatal("gigagroup")
+	}
+}
+
+func TestGroupDiscussionQueue(t *testing.T) {
+	check := func(a, b ChannelManage, steps ...ChannelEdit) {
+		t.Helper()
+		for _, want := range append(steps, ChannelClean) {
+			if got := a.NextEdit(b); got != want {
+				t.Fatalf("got %d, want %d", got, want)
+			}
+			a.Accept(want, b)
+		}
+	}
+	a := ChannelManage{Kind: Supergroup, Creator: true, HiddenHistory: true}
+	b := a
+	b.About, b.Forum, b.NoForwards = "new", true, true
+	check(a, b, ChannelAbout, ChannelHistory, ChannelForum, ChannelProtect)
+	b.Forum = false
+	check(a, b, ChannelAbout, ChannelProtect)
+	// Disabling topics must succeed before Telegram can hide history.
+	a.HiddenHistory, a.Forum = false, true
+	check(a, b, ChannelAbout, ChannelForum, ChannelHistory, ChannelProtect)
+	a.Forum, a.Linked, a.Discussion.Chat.ID = false, true, 55
+	b = a
+	b.JoinToSend, b.JoinRequest, b.NoForwards = true, true, true
+	check(a, b, ChannelProtect, ChannelJoinToSend, ChannelJoin)
+	b.Linked, b.Discussion, b.Forum = false, DiscussionGroup{}, true
+	check(a, b, ChannelLink, ChannelForum, ChannelProtect, ChannelJoin)
 }

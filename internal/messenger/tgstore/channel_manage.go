@@ -37,6 +37,8 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 		return m, r.Admin || r.Creator
 	}
 	m.Kind = model.Supergroup
+	m.HasGeo, m.ForumTabs, m.ForumSidebar = r.HasGeo, r.ForumTabs, r.ForumSidebar
+	m.HiddenHistory, m.CanSetUsername = r.HiddenHistory, r.CanSetUsername
 	m.Username, m.Members = p.Username, p.Metadata.Members
 	m.InviteBlocked, m.Unrestricted = r.InviteBlocked, r.Unrestricted
 	m.Restrictions = model.GroupRestrictions{Flags: r.GroupDefaults, Until: r.GroupDefaultsUntil}
@@ -111,7 +113,8 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			m.MembersHidden, m.AntiSpam = f.ParticipantsHidden, f.Antispam
 			m.Restricted = f.BannedCount
 			m.CanViewMembers = m.CanList(model.Subscribers)
-			id := s.history.rememberGroupLink(chat, f.LinkedChatID)
+			m.HiddenHistory, m.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
+			id := s.history.rememberGroupInfo(chat, f)
 			m.Linked = id != 0
 			if m.Linked {
 				m.Discussion.Chat = model.Chat{ID: id, Kind: model.KindChannel, Title: s.managePeer(id).Name}
@@ -189,11 +192,11 @@ func (c *conversation) peopleAccess(chat int64) (model.ChannelManage, bool) {
 
 // A full response can supply the linked channel even when the accompanying
 // peer has no link flag. Use it on every read in the group editor.
-func (c *conversation) rememberGroupLink(chat, linked int64) int64 {
+func (c *conversation) rememberGroupInfo(chat int64, f *tg.ChannelFull) int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	peer := c.peers[chat]
-	peer.Rights.setDiscussion(linked)
+	peer.Rights.setGroupInfo(f)
 	c.setPeer(chat, peer)
 	return peer.Rights.DiscussionID
 }
@@ -279,6 +282,9 @@ func requireChannelLevel(ctx context.Context, api *tg.Client, p peerRecord, leve
 
 func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, b model.ChannelManage) error {
 	m, ok := s.managePeer(id).management()
+	if k == model.ChannelForum {
+		m.Limits = s.manageLimits()
+	}
 	if !ok || !m.CanEdit(k) {
 		return model.ErrChatInaccessible
 	}
@@ -305,6 +311,14 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		err = channelNameError(err)
 	case model.ChannelJoin:
 		updates, err = api.ChannelsToggleJoinRequest(ctx, &tg.ChannelsToggleJoinRequestRequest{Channel: ch, Enabled: b.JoinRequest, ApplyToInvites: b.ApplyToInvites})
+	case model.ChannelJoinToSend:
+		updates, err = api.ChannelsToggleJoinToSend(ctx, &tg.ChannelsToggleJoinToSendRequest{Channel: ch, Enabled: b.JoinToSend})
+	case model.ChannelHistory:
+		updates, err = api.ChannelsTogglePreHistoryHidden(ctx, &tg.ChannelsTogglePreHistoryHiddenRequest{Channel: ch, Enabled: b.HideHistory()})
+	case model.ChannelForum:
+		updates, err = api.ChannelsToggleForum(ctx, &tg.ChannelsToggleForumRequest{
+			Channel: ch, Enabled: b.Forum, Tabs: m.ForumTabs, Sidebar: m.ForumSidebar,
+		})
 	case model.ChannelProtect:
 		updates, err = api.MessagesToggleNoForwards(ctx, &tg.MessagesToggleNoForwardsRequest{Peer: p.input(), Enabled: b.NoForwards})
 	case model.ChannelPermissions:
@@ -335,6 +349,15 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		}
 		updates, err = api.ChannelsUpdatePaidMessagesPrice(ctx, &tg.ChannelsUpdatePaidMessagesPriceRequest{Channel: ch, BroadcastMessagesAllowed: b.Direct.Enabled, SendPaidMessagesStars: price})
 	case model.ChannelLink:
+		if m.Group() {
+			// A discussion group may only detach itself. Choosing a group
+			// is an operation on the broadcast, with the arguments reversed.
+			if b.Discussion.Chat.ID != 0 {
+				return model.ErrChatInaccessible
+			}
+			_, err = api.ChannelsSetDiscussionGroup(ctx, &tg.ChannelsSetDiscussionGroupRequest{Broadcast: &tg.InputChannelEmpty{}, Group: ch})
+			break
+		}
 		var group tg.InputChannelClass = &tg.InputChannelEmpty{}
 		if gid := b.Discussion.Chat.ID; gid != 0 {
 			gp := s.managePeer(gid)
@@ -366,7 +389,73 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	default:
 		return model.ErrChatInaccessible
 	}
-	return s.channelChanged(ctx, id, updates, err)
+	if err = s.channelChanged(ctx, id, updates, err); err != nil {
+		return err
+	}
+	if m.Group() {
+		s.history.acceptGroupEdit(id, k, b)
+		if k == model.ChannelForum {
+			s.refreshDialogMetadata(id)
+			s.changed()
+		}
+	}
+	return nil
+}
+
+// Several edits return only a Bool or updates without the changed flag.
+// The next step checks the acknowledged state, including after a retry.
+func (c *conversation) acceptGroupEdit(id int64, k model.ChannelEdit, b model.ChannelManage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.peers[id]
+	switch k {
+	case model.ChannelLink:
+		linked := p.Rights.DiscussionID
+		if other, ok := c.peers[linked]; ok && other.Rights.DiscussionID == id {
+			other.Rights.setDiscussion(0)
+			c.setPeer(linked, other)
+		}
+		p.Rights.setDiscussion(0)
+	case model.ChannelDeactivate, model.ChannelToggleName:
+		// Deactivating collectibles does not remove the editable name.
+		// A new editable name has its own request later in the queue.
+		if k == model.ChannelToggleName && b.Toggle.Active {
+			if p.Username == "" {
+				p.Username = b.Toggle.Name
+			}
+			p.Rights.HiddenHistory = false
+		} else {
+			for _, name := range b.Names {
+				if name.Collectible && name.Name == p.Username && (k == model.ChannelDeactivate || name.Name == b.Toggle.Name) {
+					b.Username = ""
+					p.Username = b.PublicName()
+					break
+				}
+			}
+		}
+	case model.ChannelUsername:
+		p.Username = b.Username
+		if p.Username == "" {
+			p.Username = b.PublicName()
+		}
+		if p.Username != "" {
+			p.Rights.HiddenHistory = false
+		}
+	case model.ChannelHistory:
+		p.Rights.HiddenHistory = b.HideHistory()
+	case model.ChannelForum:
+		p.Metadata.Forum, p.Rights.Forum = b.Forum, b.Forum
+		if b.Forum {
+			p.Rights.HiddenHistory = false
+		}
+	case model.ChannelJoinToSend:
+		p.Rights.JoinToSend = b.JoinToSend
+	case model.ChannelJoin:
+		p.Rights.JoinRequest = b.JoinRequest
+	default:
+		return
+	}
+	c.setPeer(id, p)
 }
 
 func channelNameError(err error) error {

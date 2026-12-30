@@ -179,6 +179,11 @@ func (r *peerRights) setDiscussion(linked int64) {
 	}
 }
 
+func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
+	r.setDiscussion(f.LinkedChatID)
+	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
+}
+
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	chat = s.realChat(chat)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
@@ -205,7 +210,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		p := s.history.peers[chat]
 		p.Metadata.rememberCount(c.GetParticipantsCount())
 		p.Rights.CanViewStats, p.Rights.StatsDC = c.CanViewStats, c.StatsDC
-		p.Rights.setDiscussion(c.LinkedChatID)
+		p.Rights.setGroupInfo(c)
 		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
 		p.Rights.BoostsToLift = max(0, c.BoostsUnrestrict-c.BoostsApplied)
 		s.history.setPeer(chat, p)

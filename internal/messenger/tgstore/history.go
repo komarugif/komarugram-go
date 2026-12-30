@@ -88,6 +88,8 @@ type peerRights struct {
 	GroupDefaults                         model.Restriction `json:",omitempty"`
 	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
+	HasGeo, ForumTabs, ForumSidebar       bool              `json:",omitempty"`
+	HiddenHistory, CanSetUsername         bool              `json:",omitempty"`
 	Management                            model.AdminRights `json:",omitempty"`
 	CanViewStats                          bool              `json:",omitempty"`
 	StatsDC                               int               `json:",omitempty"`
@@ -712,6 +714,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
 				p.Rights.Unrestricted, p.Rights.BoostsToLift = old.Rights.Unrestricted, old.Rights.BoostsToLift
 				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
+				p.Rights.HiddenHistory, p.Rights.CanSetUsername = old.Rights.HiddenHistory, old.Rights.CanSetUsername
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}
@@ -733,6 +736,8 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				}
 			}
 			if ch.Min && p.Rights.Known {
+				p.Rights.Forum, p.Rights.ForumTabs, p.Rights.ForumSidebar = ch.Forum, ch.ForumTabs, ch.ForumSidebar
+				p.Rights.HasGeo = ch.HasGeo
 				p.Rights.Default = bannedKinds(ch.DefaultBannedRights)
 				if _, ok := ch.GetDefaultBannedRights(); ok {
 					p.Rights.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)

@@ -18,6 +18,7 @@ func channelRights(ch *tg.Channel) peerRights {
 	r.Admin = ch.Creator || admin
 	r.Megagroup, r.Forum = ch.Megagroup, ch.Forum
 	if ch.Megagroup {
+		r.HasGeo, r.ForumTabs, r.ForumSidebar = ch.HasGeo, ch.ForumTabs, ch.ForumSidebar
 		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
 		r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
 		r.InviteBlocked = ch.BannedRights.InviteUsers || ch.BannedRights.ViewMessages

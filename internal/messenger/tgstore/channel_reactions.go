@@ -58,7 +58,7 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 	}
 	a = managedReactions(f, s.manageLimits().ReactionMax)
 	if !p.Rights.Broadcast {
-		s.history.rememberGroupLink(id, f.LinkedChatID)
+		s.history.rememberGroupInfo(id, f)
 		a.Paid = false
 	}
 	res, err := api.MessagesGetAvailableReactions(ctx, 0)
