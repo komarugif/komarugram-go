@@ -163,6 +163,10 @@ type App struct {
 	// steps the stickers of sets were left at.
 	set     *shownSet
 	stopped map[string]int
+	// picker is that of the emoji, the stickers and the GIFs, and composed are
+	// the custom emoji put in the fields, by their marks.
+	picker   picker
+	composed []emojiAt
 	// dialog is the question asked over the chat, nil for none.
 	dialog *dialog
 	// panel is the panel of commands over everything, nil while it is closed,
@@ -235,7 +239,7 @@ func newApp(o Options, later func(func())) *App {
 	if o.Viewable == nil {
 		o.Viewable = func(model.Message) bool { return false }
 	}
-	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, stopped: map[string]int{},
+	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, stopped: map[string]int{}, picker: newPicker(),
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
 	a.film = a.decode
 	if a.later = later; later == nil {
@@ -408,6 +412,8 @@ func (a *App) forget() {
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
 	a.shown, a.set, a.dragged, a.dialog, a.panel = nil, nil, nil, nil, nil
+	a.closePicker()
+	a.picker = picker{field: a.picker.field, filling: map[int64]bool{}, version: a.picker.version + 1, asked: a.picker.asked}
 	a.pictures.dropAll()
 	a.marked = nil
 	clear(a.views)
@@ -527,6 +533,9 @@ func (a *App) retry() {
 		return
 	}
 	a.retryGlobal()
+	if a.picker.open && a.picker.err != nil {
+		a.fillPicker(false)
+	}
 	if a.set != nil && a.set.err != nil {
 		a.loadSet(a.set)
 	}

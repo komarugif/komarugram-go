@@ -258,6 +258,7 @@ func (a *App) openChat(c model.Chat) {
 	if a.chat != nil && a.chat.chat.ID == c.ID {
 		return
 	}
+	a.closePicker()
 	if a.chat != nil {
 		// Spoilers uncovered are covered again, as in the client with windows.
 		a.chat.concealAll()

@@ -11,6 +11,7 @@ import (
 	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
 
+	"komarugram/internal/messenger/emojis"
 	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/model"
 )
@@ -28,7 +29,7 @@ type emojiDrawn struct {
 	seen map[string]bool
 	// sections are the static sections without what is not drawn, asked up
 	// to item at of section.
-	sections    [len(emojiSections)][]model.PickerItem
+	sections    [emojis.Count][]model.PickerItem
 	section, at int
 	// slice is how many emoji of the sections are laid out to be asked in
 	// one call of staticSections, 0 for all of them.
@@ -143,8 +144,8 @@ func (d *emojiDrawn) filter(items []model.PickerItem) []model.PickerItem {
 
 // staticSections are the emoji of the static sections that are drawn: of
 // those asked so far, while asking.
-func (d *emojiDrawn) staticSections() [len(emojiSections)][]model.PickerItem {
-	all := emojiSectionItems()
+func (d *emojiDrawn) staticSections() [emojis.Count][]model.PickerItem {
+	all := emojis.Sections()
 	if d.shaper == nil {
 		return all
 	}
@@ -174,7 +175,7 @@ func (d *emojiDrawn) staticSections() [len(emojiSections)][]model.PickerItem {
 }
 
 // asking reports whether staticSections has more to ask.
-func (d *emojiDrawn) asking() bool { return d.shaper != nil && d.section < len(emojiSections) }
+func (d *emojiDrawn) asking() bool { return d.shaper != nil && d.section < emojis.Count }
 
 // askAll asks what staticSections has left at once.
 func (d *emojiDrawn) askAll() {

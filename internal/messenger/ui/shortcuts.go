@@ -57,13 +57,27 @@ func (a *App) quitClient() {
 	}
 }
 
+// composerShown is the composer whose field the window shows, nil for none.
+func (a *App) composerShown() *messageComposer {
+	p := a.history
+	if a.thread != nil {
+		p = a.comments
+	} else if !a.section.showsChats() || !a.chatOpen() {
+		return nil
+	}
+	if p == nil || p.composer == nil || !p.composer.editorLaid || p.composer.editorChat != p.composer.chat {
+		return nil
+	}
+	return p.composer
+}
+
 func (a *App) shortcutEvents(gtx layout.Context) {
 	if a.section.kind == sectionSettings && a.settings.shortcuts.Capturing() {
 		a.settings.shortcuts.UpdateCapture(gtx)
 		return
 	}
 	for {
-		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.commands", "app.settings", "app.search", "app.saved", "app.profile", "app.theme")
+		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.commands", "app.picker", "app.settings", "app.search", "app.saved", "app.profile", "app.theme")
 		if !ok {
 			break
 		}
@@ -79,6 +93,10 @@ func (a *App) shortcutEvents(gtx layout.Context) {
 		switch id {
 		case "app.commands":
 			a.panel.toggle(gtx)
+		case "app.picker":
+			if c := a.composerShown(); c != nil {
+				c.togglePicker(gtx)
+			}
 		case "app.settings":
 			a.openSection(gtx, section{kind: sectionSettings})
 		case "app.search":

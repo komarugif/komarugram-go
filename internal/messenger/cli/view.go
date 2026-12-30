@@ -37,6 +37,8 @@ type widgets struct {
 	reading            *tview.Pages
 	picture            *pictureView
 	stickerSet         *setView
+	pickerView         *pickerView
+	pickerEdge         *bar
 	asked              *dialogView
 	prompt             *bar
 	refused            *bar
@@ -47,6 +49,8 @@ type widgets struct {
 	arranged arrangement
 	// pictureOpen, setOpen and dialogOpen are whether their pages show.
 	pictureOpen, setOpen, dialogOpen bool
+	// pickerOver is whether the picker's does: it may have a column.
+	pickerOver bool
 }
 
 // arrangement is what the layout of the chats depends on.
@@ -56,6 +60,8 @@ type arrangement struct {
 	searching            bool
 	composer             *tview.TextArea
 	composerRows         int
+	// docked has the picker in a column of its own.
+	docked bool
 }
 
 // view is the whole screen. Its frame starts with the state: see refresh.
@@ -74,13 +80,7 @@ func (a *App) build() {
 	a.buildList()
 	a.buildChat()
 	a.buildLock()
-	a.divider = newBar(plain, func(int) []line {
-		rows := make([]line, 512)
-		for i := range rows {
-			rows[i] = styled(string(tcell.RuneVLine), dim)
-		}
-		return rows
-	})
+	a.divider, a.pickerEdge = newDivider(), newDivider()
 	a.empty = newBar(plain, func(int) []line {
 		key := "cli.no_chat"
 		switch {
@@ -117,6 +117,17 @@ func (a *App) build() {
 	a.setFocus()
 }
 
+// newDivider is a line down a column.
+func newDivider() *bar {
+	return newBar(plain, func(int) []line {
+		rows := make([]line, 512)
+		for i := range rows {
+			rows[i] = styled(string(tcell.RuneVLine), dim)
+		}
+		return rows
+	})
+}
+
 // key takes the keys that work everywhere, and has the focus follow what the
 // others do.
 func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
@@ -129,6 +140,10 @@ func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case tcell.KeyF1:
 		a.openPanel()
+		a.setFocus()
+		return nil
+	case tcell.KeyF2:
+		a.togglePicker()
 		a.setFocus()
 		return nil
 	}
@@ -168,6 +183,9 @@ func (a *App) wantsFocus() tview.Primitive {
 		}
 		if a.set != nil {
 			return a.stickerSet
+		}
+		if a.picker.open && a.picker.keys {
+			return a.picker.field
 		}
 		if a.shown != nil {
 			return a.picture
@@ -223,6 +241,7 @@ func (a *App) setFocus() {
 		})
 	}
 	over("picture", a.shown != nil, &a.pictureOpen)
+	over("picker", a.picker.open && !a.picker.docked, &a.pickerOver)
 	over("set", a.set != nil, &a.setOpen)
 	over("dialog", a.dialog != nil, &a.dialogOpen)
 	if p := a.wantsFocus(); p != a.focus {
@@ -250,6 +269,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	v.Flex.Draw(screen)
 	// tview draws what has the keys last, and the line of the keys tells of it.
 	a.status.Draw(screen)
+	a.drawComposed(screen)
 	if a.panel != nil {
 		// Under the title, over the keys.
 		a.panelView.draw(screen, image.Rect(x, y+1, x+w, y+h-1))
@@ -261,20 +281,26 @@ func (v *view) Draw(screen tcell.Screen) {
 	if a.waving {
 		time.AfterFunc(frameTime, a.Changed)
 	}
-	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.set != nil) != a.setOpen || (a.dialog != nil) != a.dialogOpen {
+	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.set != nil) != a.setOpen || (a.picker.open && !a.picker.docked) != a.pickerOver || (a.dialog != nil) != a.dialogOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.
 		a.later(a.setFocus)
 	}
 }
 
-// HasFocus implements tview.Primitive: the panel is over the view, not in it.
-func (v *view) HasFocus() bool { return v.a.panel != nil || v.Flex.HasFocus() }
+// HasFocus implements tview.Primitive: the panel is over the view, not in it, and
+// the search of the picker is drawn by it.
+func (v *view) HasFocus() bool {
+	return v.a.panel != nil || v.a.picker.field.HasFocus() || v.Flex.HasFocus()
+}
 
 // PasteHandler implements tview.Primitive.
 func (v *view) PasteHandler() func(string, func(tview.Primitive)) {
 	if v.a.panel != nil {
 		return v.a.panelView.field.PasteHandler()
+	}
+	if v.a.picker.field.HasFocus() {
+		return v.a.picker.field.PasteHandler()
 	}
 	return v.Flex.PasteHandler()
 }
@@ -331,6 +357,11 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 			if !narrow {
 				chatWidth -= listWidth(w) + 1
 			}
+			if a.picker.docked = !narrow && a.docksPicker(w); a.picker.open && !a.composerShown() {
+				a.closePicker()
+			} else if n.docked = a.picker.open && a.picker.docked; n.docked {
+				chatWidth -= pickerWidth + 1
+			}
 			n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l)
 		}
 		if n != a.arranged {
@@ -370,6 +401,9 @@ func (a *App) arrange(n arrangement) {
 	switch {
 	case !n.narrow:
 		a.chats.AddItem(a.listed, listWidth(n.w), 0, true).AddItem(a.divider, 1, 0, false).AddItem(a.opened, 0, 1, false)
+		if n.docked {
+			a.chats.AddItem(a.pickerEdge, 1, 0, false).AddItem(a.pickerView, pickerWidth, 0, false)
+		}
 	case n.inChat || a.session == nil:
 		a.chats.AddItem(a.opened, 0, 1, true)
 	default:
@@ -440,6 +474,8 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_dialog"
 	case a.inChat && a.set != nil:
 		hint = "cli.hint_set"
+	case a.inChat && a.picker.open && a.picker.keys:
+		hint = "cli.hint_picker"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
 	case a.inChat:
@@ -475,7 +511,7 @@ func (a *App) statusLine() line {
 func helpText(l localization.Catalog) string {
 	rows := [][2]string{
 		{"", "cli.help_everywhere"},
-		{"F1", "cli.help_panel"}, {"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"Ctrl+C", "cli.help_quit"},
+		{"F1", "cli.help_panel"}, {"F2", "cli.help_picker"}, {"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"Ctrl+C", "cli.help_quit"},
 		{"", "cli.help_chats"},
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
 		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"?", "cli.help_title"}, {"q", "cli.help_quit"},

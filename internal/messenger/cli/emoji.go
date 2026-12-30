@@ -173,6 +173,11 @@ func onGround(im *image.RGBA, size image.Point, ground color.Color) image.Image 
 
 // emojiSpans are the cells of a custom emoji in a text of style.
 func (a *App) emojiSpans(e emojiAt, style tcell.Style) line {
+	return emojiCell(e, style, a.emoji(e.id))
+}
+
+// emojiCell are the cells of e by the picture there is of it.
+func emojiCell(e emojiAt, style tcell.Style, p *picture) line {
 	words := e.words
 	if w := terminal.Width(words); w < emojiCells.X {
 		words += repeat(" ", emojiCells.X-w)
@@ -180,7 +185,6 @@ func (a *App) emojiSpans(e emojiAt, style tcell.Style) line {
 		words = emojiToken
 	}
 	plain := styled(words, style)
-	p := a.emoji(e.id)
 	if p.rows == nil {
 		return plain
 	}

@@ -16,6 +16,7 @@ import (
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/emojipacks"
+	"komarugram/internal/messenger/emojis"
 	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
@@ -37,7 +38,7 @@ func withEmojiPack(t *testing.T, more ...string) {
 			order = append(order, []string{emoji})
 		}
 	}
-	for _, items := range emojiSectionItems() {
+	for _, items := range emojis.Sections() {
 		for _, item := range items {
 			add(item.Emoji)
 		}
@@ -110,7 +111,7 @@ func TestPickerLeavesOutEmojiNotDrawn(t *testing.T) {
 	start := time.Now()
 	sections := d.staticSections()
 	took := time.Since(start)
-	all := emojiSectionItems()
+	all := emojis.Sections()
 	shown, total := 0, 0
 	for i := range sections {
 		shown += len(sections[i])
@@ -177,7 +178,7 @@ func TestPackAnswersForItsEmoji(t *testing.T) {
 	withEmojiPack(t)
 	var d emojiDrawn
 	d.use(testTheme(layout.Context{}, schemes.SchemeBaselineLight()))
-	for _, items := range emojiSectionItems() {
+	for _, items := range emojis.Sections() {
 		for _, item := range items {
 			if !fonts.Pictured(item.Emoji) {
 				t.Errorf("the pack does not tell of %q", item.Emoji)

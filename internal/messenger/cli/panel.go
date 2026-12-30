@@ -106,6 +106,11 @@ func (a *App) commands(l localization.Catalog) []offer {
 		}
 		out = append(out, command(l.T("cli.accounts"), func() { a.leaveFor(screenAccounts) }))
 	}
+	if a.composerShown() {
+		o := command(l.T("panel.picker"), a.togglePicker)
+		o.about = l.T("panel.picker_about")
+		out = append(out, o)
+	}
 	out = append(out, command(l.T("panel.help"), func() { a.help = true }), command(l.T("panel.quit"), a.stop))
 	if a.locked {
 		return out

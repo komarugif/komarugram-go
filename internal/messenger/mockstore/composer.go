@@ -107,6 +107,9 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 		return page, nil
 	}
 	if r.Tab == model.PickerEmoji {
+		if s.stickers != nil {
+			page.Packs = []model.PickerPack{s.stickers.emojiPack()}
+		}
 		return page, nil
 	}
 	packs := s.packs()

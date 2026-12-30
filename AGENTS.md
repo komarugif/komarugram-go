@@ -35,6 +35,7 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, on [tview](https://github.com/rivo/tview) with tcell v2, and the terminal under it: today's and old ones, their character sets, the focus, pictures by kitty's graphics protocol or by sixels, text cleaned for it. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal, and given to tview's widgets through `tview.Escape`, or its brackets are tags. A frame (`view.Draw`) holds tview's lock: nothing in it may move the focus or switch `Pages` |
 | `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
 | `internal/messenger/settingrules` | What the settings of both clients share but for the drawing: choices, what goes with what, texts. A setting both offer is described here, not in `ui` or `cli` |
+| `internal/messenger/emojis` | The ordinary emoji of both clients' pickers: their sections, and the search by names and keywords. Written by `cmd/emoji-sections` |
 | `internal/filelock` | A lock between processes on a file of its own |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |

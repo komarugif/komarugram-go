@@ -186,6 +186,9 @@ func (s *Store) CachedPeerProfile(chat int64) (model.PeerProfile, bool) {
 // CustomEmoji is every custom emoji of the demo, as the cover's pattern:
 // its sticker.
 func (s *Store) CustomEmoji(_ context.Context, id int64) (model.Message, error) {
+	if m, ok := s.stickers.emoji(id); ok {
+		return m, nil
+	}
 	return model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}}, nil
 }
 

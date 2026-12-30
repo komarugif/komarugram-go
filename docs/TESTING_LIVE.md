@@ -15,7 +15,8 @@ platforms' own behaviour.
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
 - **Real stickers in the demo:** the chat Rigby has the hundred video stickers
-  of `assets/rigby`, one set, in the client with windows and in `cmd/cli`
+  of `assets/rigby`, one set, in the client with windows and in `cmd/cli`; some
+  of them are a set of custom emoji in the picker too
   (`mockstore.Store.UseStickers`). They are read from the repository, not built
   in: run the demo from its root, or there is no such chat, as in a browser and
   on Android.

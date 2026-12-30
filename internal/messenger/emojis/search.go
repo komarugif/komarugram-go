@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package ui
+package emojis
 
 import (
 	"slices"
@@ -21,11 +21,11 @@ type emojiEntry struct {
 	words []string
 }
 
-// emojiIndexes are the entries of every language of emojiKeywords, in the
+// emojiIndexes are the entries of every language of keywords, in the
 // order of the picker's sections.
 var emojiIndexes = sync.OnceValue(func() map[string][]emojiEntry {
 	out := map[string][]emojiEntry{}
-	for lang, lines := range emojiKeywords {
+	for lang, lines := range keywords {
 		entries := make([]emojiEntry, 0, len(lines))
 		for _, line := range lines {
 			emoji, text, _ := strings.Cut(line, "\t")
@@ -116,10 +116,10 @@ func coversWords(words, query []string) bool {
 	return true
 }
 
-// searchEmoji returns the emoji that match query, by their names and keywords
+// Search returns the emoji that match query, by their names and keywords
 // in the language and in English: the best matches first, and those of a rank
 // in the order of the sections. An emoji typed is found itself.
-func searchEmoji(query, language string) []model.PickerItem {
+func Search(query, language string) []model.PickerItem {
 	words := searchWords(query)
 	typed := strings.TrimSpace(query)
 	if len(words) == 0 && typed == "" {

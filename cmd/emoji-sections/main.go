@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-// Command emoji-sections writes, into internal/messenger/ui, the data of the
-// picker's emoji: emoji_sections.go, the emoji of its static sections, and
-// emoji_keywords.go, their names and keywords for the search.
+// Command emoji-sections writes, into internal/messenger/emojis, the data of the
+// picker's emoji: sections.go, the emoji of its static sections, and
+// keywords.go, their names and keywords for the search.
 //
 //	go run ./cmd/emoji-sections -unicode emoji-test.txt -cldr cldr/common
 //
@@ -80,7 +80,7 @@ var line = regexp.MustCompile(`^([0-9A-F ]+?)\s*; fully-qualified\s*#`)
 func main() {
 	unicode := flag.String("unicode", "", "Unicode's emoji-test.txt")
 	cldr := flag.String("cldr", "", "the common directory of CLDR")
-	out := flag.String("out", "internal/messenger/ui", "where the files are written")
+	out := flag.String("out", "internal/messenger/emojis", "where the files are written")
 	flag.Parse()
 	if *unicode == "" || *cldr == "" {
 		flag.Usage()
@@ -97,10 +97,10 @@ func run(unicode, cldr, out string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeSections(filepath.Join(out, "emoji_sections.go"), sections, version); err != nil {
+	if err := writeSections(filepath.Join(out, "sections.go"), sections, version); err != nil {
 		return err
 	}
-	return writeKeywords(filepath.Join(out, "emoji_keywords.go"), cldr, sections, version)
+	return writeKeywords(filepath.Join(out, "keywords.go"), cldr, sections, version)
 }
 
 // readSections reads the emoji of the sections and the version of the file.
@@ -165,11 +165,11 @@ func writeSections(path string, sections [sectionCount][]string, version string)
 //
 // Emoji data files, © Unicode®, Inc.: https://www.unicode.org/terms_of_use.html
 
-package ui
+package emojis
 
-// emojiSections are the emoji of the picker's static sections, separated by
+// sections are the emoji of the picker's static sections, separated by
 // spaces: people, nature, food, activity, travel, objects, symbols and flags.
-var emojiSections = [%d]string{
+var sections = [%d]string{
 `, version, sectionCount)
 	for _, s := range sections {
 		fmt.Fprintf(&b, "\t%q,\n", strings.Join(s, " "))
@@ -198,11 +198,11 @@ func writeKeywords(path, cldr string, sections [sectionCount][]string, version s
 //
 // CLDR data, © Unicode®, Inc.: https://www.unicode.org/terms_of_use.html
 
-package ui
+package emojis
 
-// emojiKeywords are the names and the keywords of the emoji, per language:
+// keywords are the names and the keywords of the emoji, per language:
 // a line has the emoji, a tab, and the name and the keywords between bars.
-var emojiKeywords = map[string][]string{
+var keywords = map[string][]string{
 `, version)
 	for _, lang := range keywordLanguages {
 		names := map[string]string{}

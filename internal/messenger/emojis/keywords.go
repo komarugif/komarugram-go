@@ -4,11 +4,11 @@
 //
 // CLDR data, © Unicode®, Inc.: https://www.unicode.org/terms_of_use.html
 
-package ui
+package emojis
 
-// emojiKeywords are the names and the keywords of the emoji, per language:
+// keywords are the names and the keywords of the emoji, per language:
 // a line has the emoji, a tab, and the name and the keywords between bars.
-var emojiKeywords = map[string][]string{
+var keywords = map[string][]string{
 	"en": {
 		"😀\tgrinning face|cheerful|cheery|face|grin|grinning|happy|laugh|nice|smile|smiling|teeth",
 		"😃\tgrinning face with big eyes|awesome|big|eyes|face|grin|grinning|happy|mouth|open|smile|smiling|teeth|yay",

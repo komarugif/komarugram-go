@@ -28,6 +28,9 @@ const (
 	DemoStickers = "assets/rigby"
 	// demoStickerFile begins the IDs of its media.
 	demoStickerFile = "demo/rigby/"
+	// demoStickerEmoji is before the documents of the same stickers as custom
+	// emoji, of which demoEmojiCount are in a set.
+	demoStickerEmoji, demoEmojiCount = 7000, 40
 )
 
 // stickerChat is the set of the chat of stickers, and where its files are.
@@ -91,4 +94,23 @@ func (s *Store) UseStickers(dir string) error {
 	s.setLast(DemoStickerChat, messages)
 	model.Renumbered(s.chats)
 	return nil
+}
+
+// emojiPack is a set of custom emoji for the picker: the first of the stickers,
+// drawn small.
+func (c *stickerChat) emojiPack() model.PickerPack {
+	pack := model.PickerPack{ID: demoStickerEmoji, Title: "Rigby emoji", Ref: *demoSetRef(demoStickerEmoji), Complete: true}
+	for i, item := range c.pack.Items[:min(len(c.pack.Items), demoEmojiCount)] {
+		item.ID, item.DocumentID, item.Custom = item.ID+"/emoji", int64(demoStickerEmoji+i), true
+		pack.Items = append(pack.Items, item)
+	}
+	return pack
+}
+
+// emoji is the sticker that custom emoji id is, false for another's.
+func (c *stickerChat) emoji(id int64) (model.Message, bool) {
+	if c == nil || id < demoStickerEmoji || id >= demoStickerEmoji+int64(min(len(c.pack.Items), demoEmojiCount)) {
+		return model.Message{}, false
+	}
+	return c.pack.Items[id-demoStickerEmoji].Media, true
 }

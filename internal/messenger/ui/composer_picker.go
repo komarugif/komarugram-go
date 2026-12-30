@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"image"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf16"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
+	"komarugram/internal/messenger/emojis"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/pagevideo"
@@ -32,28 +32,15 @@ import (
 
 // emojiCategories are the static sections of the emoji tab, as Telegram
 // Desktop's are: a title of the catalog and the icon of the footer's button.
-var emojiCategories = [len(emojiSections)]struct {
+var emojiCategories = func() (out [emojis.Count]struct {
 	title string
 	icon  wdk.IconWidget
-}{
-	{"composer.emoji_category1", iconEmojiPeople},
-	{"composer.emoji_category2", iconEmojiNature},
-	{"composer.emoji_category3", iconEmojiFood},
-	{"composer.emoji_category4", iconEmojiActivity},
-	{"composer.emoji_category5", iconEmojiTravel},
-	{"composer.emoji_category6", iconEmojiObjects},
-	{"composer.emoji_category7", iconEmojiSymbols},
-}
-
-// emojiSectionItems returns the emoji of static section i, from 0.
-var emojiSectionItems = sync.OnceValue(func() (out [len(emojiSections)][]model.PickerItem) {
-	for i, section := range emojiSections {
-		for _, e := range strings.Fields(section) {
-			out[i] = append(out[i], model.PickerItem{ID: "emoji/" + e, Emoji: e})
-		}
+}) {
+	for i, icon := range [emojis.Count]wdk.IconWidget{iconEmojiPeople, iconEmojiNature, iconEmojiFood, iconEmojiActivity, iconEmojiTravel, iconEmojiObjects, iconEmojiSymbols} {
+		out[i].title, out[i].icon = emojis.Titles[i], icon
 	}
 	return out
-})
+}()
 
 type pickerRow struct {
 	title    string
@@ -81,7 +68,7 @@ func (c *messageComposer) searching() bool {
 func (c *messageComposer) searchedEmoji(l localization.Catalog) []model.PickerItem {
 	if lang := string(l.Language()); c.local == nil || c.localQuery != c.query || c.localLanguage != lang {
 		c.localQuery, c.localLanguage = c.query, lang
-		c.local = searchEmoji(c.query, lang)
+		c.local = emojis.Search(c.query, lang)
 		if c.local == nil {
 			c.local = []model.PickerItem{}
 		}

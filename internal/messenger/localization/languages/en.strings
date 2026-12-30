@@ -432,7 +432,10 @@
 "cli.emoji_moving" = "Animated custom emoji";
 "cli.gifs_moving" = "Animated GIFs";
 "cli.help_panel" = "commands: what the client does, accounts and every setting by its name";
+"cli.help_picker" = "emoji, stickers and GIFs for the open chat; Ctrl+← → there, another set";
 "cli.hint_panel" = "↑↓ choose · Enter do · ←→ value · Esc close";
+"cli.hint_picker" = "Enter choose · ← → ↑ ↓ · Tab tab · Ctrl+← → set · letters search · Esc close";
+"cli.picker_none" = "Emoji, stickers and GIFs open where a message can be written.";
 "cli.stickers_moving" = "Animated stickers";
 "cli.spoiler_dust" = "Animated spoilers";
 "cli.taken" = "The account is open in KomaruGram.";
@@ -1697,6 +1700,7 @@
 "keys.mute" = "Turn a video's sound off or on";
 "keys.next" = "Next item";
 "keys.paste" = "Paste text or attachments";
+"keys.picker" = "Emoji, stickers and GIFs";
 "keys.play_pause" = "Play or pause a video";
 "keys.portal" = "The desktop supports global shortcuts; this page configures shortcuts for the focused window.";
 "keys.press" = "Press a key combination";
@@ -3607,6 +3611,8 @@
 "page.end" = "end of text";
 "panel.about" = "A command, an account or a setting";
 "panel.help" = "Help";
+"panel.picker" = "Emoji, Stickers and GIFs";
+"panel.picker_about" = "picker smileys";
 "panel.quit" = "Quit";
 "panel.search" = "Global Search";
 

@@ -192,6 +192,9 @@ func (a *App) commands(l localization.Catalog) []offer {
 	if a.settings.accounts != nil {
 		out = append(out, offer{icon: iconProfile, text: l.T("cli.accounts"), act: settings(settingsMain)})
 	}
+	if c := a.composerShown(); c != nil {
+		out = append(out, offer{icon: iconEmoji, text: l.T("panel.picker"), about: l.T("panel.picker_about"), keys: keys("app.picker"), act: c.togglePicker})
+	}
 	if a.settings.shortcuts != nil {
 		out = append(out, offer{icon: iconKeyboard, text: l.T("panel.help"), where: l.T("keys.title"), act: settings(settingsShortcuts)})
 	}

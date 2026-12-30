@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/emojis"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 
@@ -190,7 +191,7 @@ type messageComposer struct {
 	stripDrag   stripDrag
 	packClicks  map[int64]*surface
 	// sectionClicks are the footer's buttons of the static emoji sections.
-	sectionClicks [len(emojiSections) + 1]surface
+	sectionClicks [emojis.Count + 1]surface
 	// pageLoaded is whether the tab has had its page: what follows changes
 	// it, not replaces it. local is what the search of emoji found for
 	// localQuery, in localLanguage.
@@ -565,6 +566,13 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if d := c.drafts[chat]; d != nil && !gtx.Focused(&d.editor) {
 		gtx.Execute(key.FocusCmd{Tag: &d.editor})
 	}
+}
+
+// togglePicker opens the picker of emoji, stickers and GIFs, or closes it, as a
+// click on its button does.
+func (c *messageComposer) togglePicker(gtx layout.Context) {
+	c.smile.click.Click()
+	gtx.Execute(op.InvalidateCmd{})
 }
 
 // paidHidden reports whether the panel leaves out the paid stickers and emoji in

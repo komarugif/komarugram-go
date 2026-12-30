@@ -54,6 +54,10 @@ func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
 	default:
 		return false
 	}
+	if click && a.picker.docked && !a.pickerView.has(x, y) {
+		// What is beside it takes the keys.
+		a.picker.keys = false
+	}
 	switch {
 	case click && a.problems.InRect(x, y):
 		a.retry()
@@ -75,6 +79,12 @@ func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
 		a.asked.mouse(x, y, click, wheel)
 	case a.set != nil:
 		a.stickerSet.mouse(x, y, click, wheel)
+	case a.picker.open && a.pickerView.has(x, y):
+		a.pickerView.mouse(x, y, click, wheel)
+	case a.picker.open && !a.picker.docked:
+		if click {
+			a.closePicker()
+		}
 	case a.shown != nil:
 		a.picture.mouse(x, y, click, wheel)
 	case a.onScreen(a.listed) && a.listed.InRect(x, y):
@@ -110,6 +120,9 @@ func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
 		switch action {
 		case tview.MouseLeftDown:
 			a.inChat, a.dragged = true, field
+			if a.picker.keys = false; !a.picker.docked {
+				a.closePicker()
+			}
 			a.chat.selected = 0
 		case tview.MouseLeftClick:
 			return true

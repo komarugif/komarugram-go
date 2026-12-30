@@ -353,7 +353,8 @@ func (a *App) buildChat() {
 	a.picture = newPictureView(a)
 	a.stickerSet = newSetView(a)
 	a.asked = newDialogView(a)
-	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false).AddPage("set", a.stickerSet, true, false).AddPage("dialog", a.asked, true, false)
+	a.pickerView = newPickerView(a)
+	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picker", a.pickerView, true, false).AddPage("picture", a.picture, true, false).AddPage("set", a.stickerSet, true, false).AddPage("dialog", a.asked, true, false)
 	a.prompt = newBar(plain, func(int) []line { return []line{styled("> ", accent)} })
 	a.refused = newBar(plain, func(w int) []line {
 		var out []line
@@ -542,23 +543,37 @@ func (a *App) send() {
 		a.tell(why)
 		return
 	}
-	v, field, store := a.chat, a.composer(), a.session.Store
-	msg := model.OutgoingMessage{RandomID: model.RandomID(), Text: terminal.Clean(field.GetText())}
+	field := a.composer()
+	raw := field.GetText()
+	msg := model.OutgoingMessage{RandomID: model.RandomID()}
+	msg.Text, msg.Entities = a.written(raw)
 	if err := msg.Validate(); err != nil {
 		a.tell(l.T("composer.send_failed") + ": " + err.Error())
 		return
 	}
 	field.SetText("", false)
-	v.toEnd(store)
-	chat, ctx := v.chat.ID, a.ctx
-	failed := func(err error) {
-		a.tell(l.T("composer.send_failed") + ": " + err.Error())
+	store := a.session.Store
+	a.deliver(msg, func() {
 		// The text comes back, unless another was begun.
 		if a.session != nil && a.session.Store == store && field.GetText() == "" {
-			field.SetText(msg.Text, true)
+			field.SetText(raw, true)
+		}
+	})
+}
+
+// deliver sends msg to the open chat, and shows its end. failed, unless nil, is
+// called once it is told that it was not.
+func (a *App) deliver(msg model.OutgoingMessage, failed func()) {
+	l, v, store := a.catalog(), a.chat, a.session.Store
+	v.toEnd(store)
+	chat, ctx := v.chat.ID, a.ctx
+	refused := func(err error) {
+		a.tell(l.T("composer.send_failed") + ": " + err.Error())
+		if failed != nil {
+			failed()
 		}
 	}
-	a.do("send", failed, func() func() {
+	a.do("send", refused, func() func() {
 		ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 		defer cancel()
 		var err error
@@ -570,7 +585,7 @@ func (a *App) send() {
 		if err == nil {
 			return a.Changed
 		}
-		return func() { failed(err) }
+		return func() { refused(err) }
 	})
 }
 

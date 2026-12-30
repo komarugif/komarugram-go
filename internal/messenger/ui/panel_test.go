@@ -329,3 +329,40 @@ func TestPanelRecovers(t *testing.T) {
 		t.Errorf("after it: %q", got)
 	}
 }
+
+// F2 opens and closes the picker of the field shown, and so does the panel;
+// without a field it does nothing.
+func TestPickerByKey(t *testing.T) {
+	w := newPanelTest(t)
+	c := w.a.history.composer
+	w.press(key.NameF2)
+	if c.pickerOpen || slices.Contains(w.write("пикер"), "Эмодзи, стикеры и GIF") {
+		t.Error("the picker opens without a chat")
+	}
+	w.press(key.NameEscape)
+	w.a.selected = 2
+	w.draw(20)
+	if w.press(key.NameF2); !c.pickerOpen {
+		t.Fatal("F2 does not open it")
+	}
+	w.draw(10)
+	w.router.Queue(key.EditEvent{Text: "кот"})
+	if w.draw(3); c.search.Text() != "кот" {
+		t.Errorf("the search has %q", c.search.Text())
+	}
+	if w.press(key.NameF2); c.pickerOpen {
+		t.Error("F2 does not close it")
+	}
+	w.draw(20)
+	w.write("пикер")
+	if w.press(key.NameReturn); !c.pickerOpen {
+		t.Error("the panel does not open it")
+	}
+	w.draw(20)
+	w.press(key.NameEscape)
+	w.a.section = section{kind: sectionSettings}
+	w.draw(3)
+	if w.press(key.NameF2); c.pickerOpen {
+		t.Error("it opens under the settings")
+	}
+}

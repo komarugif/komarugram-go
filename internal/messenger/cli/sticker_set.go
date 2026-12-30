@@ -124,6 +124,15 @@ func (a *App) loadSet(s *shownSet) {
 func (a *App) setPicture(item model.PickerItem, box image.Point, chosen bool) *picture {
 	p, m := &a.pictures, item.Media
 	of, key, ok := p.keyOf(m, box)
+	bare := !ok && a.plays(m)
+	if bare {
+		// A GIF Telegram gives no still of tells its size itself.
+		media := *m.Media
+		media.Thumbnail = m.Media
+		whole := m
+		whole.Media = &media
+		of, key, ok = p.keyOf(whole, box)
+	}
 	switch {
 	case !ok:
 		return nil
@@ -143,6 +152,13 @@ func (a *App) setPicture(item model.PickerItem, box image.Point, chosen bool) *p
 			return one
 		}
 	}
+	if bare {
+		return nil
+	}
+	if m.Kind != model.MessageSticker {
+		// It has one still, at whatever frame it was left.
+		at = 0
+	}
 	first := p.kept[key]
 	key.step = at
 	one := a.draw(m, of, key, false)
@@ -153,9 +169,13 @@ func (a *App) setPicture(item model.PickerItem, box image.Point, chosen bool) *p
 }
 
 // holdReels has the GIFs and the stickers stand still that are not to play:
-// all but the sticker chosen in the set open, and without one those of sets.
+// all but the sticker chosen in the set open, or in the picker, and without one
+// those of these.
 func (a *App) holdReels() {
 	playing := a.set.chosen()
+	if playing == "" {
+		playing = a.pickerView.playing()
+	}
 	for _, one := range a.pictures.kept {
 		r := one.reel
 		if r == nil || r.graphic == nil || r.held == (r.item != playing) {

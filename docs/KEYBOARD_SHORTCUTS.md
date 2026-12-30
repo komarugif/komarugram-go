@@ -8,7 +8,8 @@ recording. Save replaces the command's bindings, remove disables them, and reset
 restores that command's defaults. Changes are saved atomically with preferences.
 An absent override means defaults; a present empty list means disabled.
 F1 opens the command panel, which finds every function and setting by its name
-(`UI_COMPONENTS.md`, "Command panel").
+(`UI_COMPONENTS.md`, "Command panel"). F2 opens and closes the picker of emoji,
+stickers and GIFs of the message field shown, as a click on its button does.
 
 The registry is `internal/messenger/shortcuts`. Application, history, composer,
 media-viewer and article commands use the same routing and stable IDs. Contexts

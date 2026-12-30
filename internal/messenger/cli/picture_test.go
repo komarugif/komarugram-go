@@ -289,13 +289,16 @@ func (s *pixelScreen) PassReel(*terminal.Graphic) {
 	s.passing = true
 }
 
-func (s *pixelScreen) ReelRoom(ctx context.Context, g *terminal.Graphic, _ time.Duration) (bool, error) {
-	for ctx.Err() == nil {
+func (s *pixelScreen) ReelRoom(ctx context.Context, g *terminal.Graphic, wait time.Duration) (bool, error) {
+	for end := time.Now().Add(wait); ctx.Err() == nil; {
 		s.mu.Lock()
-		room := !s.passing || s.reels[g] < s.played+5
+		room := !s.held[g] && (!s.passing || s.reels[g] < s.played+5)
 		s.mu.Unlock()
 		if room {
 			return true, nil
+		}
+		if time.Now().After(end) {
+			return false, nil
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -313,6 +316,8 @@ func (s *pixelScreen) sent() (frames, reels int) {
 }
 
 func (s *pixelScreen) HoldReel(g *terminal.Graphic, held bool) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.held == nil {
 		s.held = map[*terminal.Graphic]bool{}
 	}
