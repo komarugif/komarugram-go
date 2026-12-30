@@ -397,12 +397,18 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		}
 		settings = append(settings, v.row("type", iconSettings, m.text(l, "type"), m.text(l, key), func() { m.openType(nil) }))
 	}
-	if !m.draft.Group() && (m.draft.Can(model.AdminInfo) || m.draft.Discussion.Chat.ID != 0) {
+	if m.draft.Discussion.Chat.ID != 0 || !m.draft.Group() && m.draft.Can(model.AdminInfo) {
 		name := m.draft.Discussion.Chat.Title
 		if name == "" {
-			name = l.T("manage.addGroup")
+			name = m.text(l, "addGroup")
 		}
-		settings = append(settings, v.row("discussion", iconDiscussion, l.T("manage.discussion"), name, m.discussion))
+		settings = append(settings, v.row("discussion", iconDiscussion, m.text(l, "discussion"), name, m.discussion))
+	}
+	if m.draft.CanEdit(model.ChannelHistory) {
+		settings = append(settings, v.row("historyVisibility", iconHistory, m.text(l, "historyRow"), m.historyLabel(l, m.draft.HiddenHistory), m.historyVisibility))
+	}
+	if m.draft.ShowsForum() {
+		settings = append(settings, m.forumRows(l)...)
 	}
 	if m.draft.CanEditInfo() {
 		fields = m.fields(l)

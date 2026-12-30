@@ -1379,6 +1379,14 @@ settings with it off are read with the three off
   for an exception, so a change returns to the list within permissions.
   `GROUP_MANAGE_PNG_DIR` also covers media, locked permissions, boosts,
   terms, exceptions, removed users and their confirmations.
+  The linked channel uses the discussion page without its group picker.
+  Unlinking edits the home draft. In a linked group the type editor
+  shows approval only while sending requires membership. In a private
+  group without a link, location or topics, the history editor uses
+  the same radio buttons with descriptions as the type editor.
+  Enabling topics makes history visible first. Turning topics back off
+  before saving restores the draft choice. The locked switch explains
+  the link or the minimum group size. The demo links group 3 to channel 4.
   Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for

@@ -125,16 +125,17 @@ func (e *permissionEditor) permission(l localization.Catalog, bit model.Restrict
 		model.PermissionPublic: "publicLock", model.PermissionLinked: "linkedLock",
 		model.PermissionAdmin: "cantEdit", model.PermissionEveryone: "defaultLock",
 	}[lock]
-	return e.lockedToggle(key, title, on, e.m.text(l, reason))
+	return e.m.lockedToggle(key, title, on, e.m.text(l, reason))
 }
 
 // Leave the switch disabled and offer its explanation on the entire row.
-func (e *permissionEditor) lockedToggle(key, title string, on bool, why string) layout.Widget {
-	button := &e.item("lock-" + key).surface
-	draw := e.toggle(key, title, on, nil)
+func (m *managePage) lockedToggle(key, title string, on bool, why string) layout.Widget {
+	v := m.top()
+	button := &v.item("lock-" + key).surface
+	draw := v.toggle(key, title, on, nil)
 	return func(gtx layout.Context) layout.Dimensions {
 		if button.Clicked(gtx) {
-			e.m.info.modal.Toast(why)
+			m.info.modal.Toast(why)
 		}
 		rec := op.Record(gtx.Ops)
 		d := draw(gtx)

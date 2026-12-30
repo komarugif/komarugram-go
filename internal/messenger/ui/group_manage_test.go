@@ -65,6 +65,7 @@ func TestGroupManageHome(t *testing.T) {
 		{false, false, true, 0, []string{"admins", "members"}},
 	} {
 		m.draft.Creator, m.draft.Admin, m.draft.ChangeInfo, m.draft.Rights = role.creator, role.admin, role.info, role.rights
+		role.rows = append(role.rows, "discussion")
 		clear(m.top().rows)
 		h.frames(2)
 		for _, key := range []string{"type", "reactions", "permissions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
@@ -293,6 +294,7 @@ func TestRenderGroupManage(t *testing.T) {
 					}
 				}
 				shot("home")
+				h.renderGroupDiscussion(m, shot, hover, loaded)
 				hover("type", m.text(l, "type"))
 				m.top().scroll.list.Position.Offset = 5000
 				shot("actions")
@@ -452,4 +454,180 @@ func TestRenderGroupManage(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestGroupDiscussion(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageGroup()
+	l := h.a.catalog()
+	if !h.shows(m.text(l, "discussion")) || h.shows(m.text(l, "historyRow")) {
+		t.Fatal("wrong linked settings")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	if m.draft.Forum || m.dirty() {
+		t.Fatal("enabled topics while linked")
+	}
+	h.tap(m.text(l, "discussion"))
+	if m.top().job != nil || !h.shows("Новости Go") {
+		t.Fatal("expected the linked channel, not the group picker")
+	}
+	h.tap(m.text(l, "unlink"))
+	waitFor(t, "unlink confirmation", h.frame, m.question.Entered)
+	h.escape()
+	waitFor(t, "canceled unlink", h.frame, func() bool { return !m.question.Shown() })
+	if m.dirty() {
+		t.Fatal("cancel detached the group")
+	}
+	h.tap(m.text(l, "unlink"))
+	waitFor(t, "unlink again", h.frame, m.question.Entered)
+	h.tap(m.text(l, "unlink"))
+	if m.draft.Linked || !m.original.Linked || !h.shows(m.text(l, "historyRow")) {
+		t.Fatal("unlink did not expose history in the draft")
+	}
+	h.tap(m.text(l, "historyRow"))
+	h.tap(m.text(l, "historyHidden"))
+	h.tap(l.T("page.save"))
+	if !m.draft.HiddenHistory || m.original.HiddenHistory || !m.dirty() {
+		t.Fatal("history did not stay in the draft")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	if m.draft.Forum || !h.shows("Для включения тем в группе должно быть хотя бы 200 участников.") {
+		t.Fatal("missing forum minimum")
+	}
+	s := &failingPermissionStore{ChannelManager: m.store}
+	m.store = s
+	m.save()
+	waitFor(t, "history failure", h.frame, func() bool { return !m.saving })
+	if m.original.Linked || m.original.HiddenHistory || !m.dirty() {
+		t.Fatal("wrong resume point", s.sent)
+	}
+	m.save()
+	waitFor(t, "history saved", h.frame, func() bool { return m.info.manage == nil })
+	if !slices.Equal(s.sent, []model.ChannelEdit{model.ChannelLink, model.ChannelHistory, model.ChannelHistory}) {
+		t.Fatal(s.sent)
+	}
+}
+
+func TestGroupJoinToSend(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageGroup()
+	l := h.a.catalog()
+	e := m.openType(nil)
+	waitFor(t, "linked group type", h.frame, func() bool { return e.job == nil })
+	for _, public := range []bool{false, true} {
+		e.choice.SetValue(public)
+		h.frames(2)
+		h.tap(m.text(l, "onlyMembers"))
+		if e.value.JoinToSend || h.shows(m.text(l, "approve")) {
+			t.Fatal("approval without membership", public)
+		}
+		h.tap(m.text(l, "onlyMembers"))
+		if !e.value.JoinToSend || !h.shows(m.text(l, "approve")) {
+			t.Fatal("missing approval", public)
+		}
+	}
+	e.choice.SetValue(false)
+	h.frames(2)
+	h.tap(m.text(l, "approve"))
+	h.tap(m.text(l, "onlyMembers"))
+	e.commit()
+	if len(m.stack) != 1 || m.draft.JoinRequest || m.draft.JoinToSend {
+		t.Fatal("saved a hidden approval setting")
+	}
+	m.save()
+	waitFor(t, "membership saved", h.frame, func() bool { return m.info.manage == nil })
+	if b, err := m.store.ChannelManage(t.Context(), m.id); err != nil || b.JoinToSend || b.JoinRequest {
+		t.Fatal(b, err)
+	}
+}
+
+func (h *columnHarness) renderGroupDiscussion(m *managePage, shot func(string), hover func(string, string), loaded func()) {
+	l := h.a.catalog()
+	hover("discussion", m.text(l, "discussion"))
+	m.discussion()
+	shot("linked")
+	hover("unlink", m.text(l, "unlink"))
+	h.tap(m.text(l, "unlink"))
+	waitFor(h.t, "unlink", h.frame, m.question.Entered)
+	shot("unlink")
+	m.question.Hide()
+	m.accept()
+	shot("history-home")
+	hover("history", m.text(l, "historyRow"))
+	m.historyVisibility()
+	shot("history")
+	hover("hidden", m.text(l, "historyHidden"))
+	h.tap(m.text(l, "historyHidden"))
+	shot("history-hidden")
+	m.top().apply()
+	m.draft.Members = m.draft.Limits.ForumMin
+	m.original.HiddenHistory = true
+	h.frames(3)
+	hover("forum", m.text(l, "forumSwitch"))
+	h.tap(m.text(l, "forumSwitch"))
+	shot("forum-on")
+	m.original.HiddenHistory = false
+	m.draft = m.original
+	m.openType(nil)
+	loaded()
+	hover("only-members", m.text(l, "onlyMembers"))
+	h.tap(m.text(l, "onlyMembers"))
+	shot("nonmembers")
+	m.back()
+}
+
+func TestGroupForumHistory(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageSupergroup(mockstore.DemoForum)
+	l := h.a.catalog()
+	if h.shows(m.text(l, "historyRow")) {
+		t.Fatal("forum offered to hide history")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	h.tap(m.text(l, "historyRow"))
+	h.tap(m.text(l, "historyHidden"))
+	h.tap(l.T("page.save"))
+	m.save()
+	waitFor(t, "forum disabled", h.frame, func() bool { return m.info.manage == nil })
+	p := m.info
+	p.openManagement()
+	waitFor(t, "reopen", h.frame, func() bool { return p.manage != nil && p.manage.ready })
+	m = p.manage
+	if !m.original.HiddenHistory || m.original.Forum {
+		t.Fatal("failed to hide history after disabling topics")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	if h.shows(m.text(l, "historyRow")) || !h.shows(l.T("manage.history")) {
+		t.Fatal("no explanation of history change")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	if m.dirty() || !m.draft.HiddenHistory {
+		t.Fatal("toggling twice exposed history")
+	}
+	h.tap(m.text(l, "forumSwitch"))
+	s := &failingPermissionStore{ChannelManager: m.store}
+	m.store = s
+	m.save()
+	waitFor(t, "forum failed", h.frame, func() bool { return !m.saving })
+	if m.original.HiddenHistory || m.original.Forum || !m.dirty() {
+		t.Fatal("history did not stay visible after a partial save")
+	}
+	m.save()
+	waitFor(t, "forum saved", h.frame, func() bool { return p.manage == nil })
+	if !slices.Equal(s.sent, []model.ChannelEdit{model.ChannelHistory, model.ChannelForum, model.ChannelForum}) {
+		t.Fatal(s.sent)
+	}
+}
+
+func TestGroupOpenLinkedChannel(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageGroup()
+	m.draft.Creator, m.draft.Rights = false, model.AdminInfo
+	waitFor(t, "admin settings", h.frame, func() bool { return !h.shows(m.text(h.a.catalog(), "type")) })
+	h.tap(m.text(h.a.catalog(), "discussion"))
+	if len(m.stack) != 2 || h.shows(m.text(h.a.catalog(), "unlink")) {
+		t.Fatal("expected a read-only link without pin rights")
+	}
+	h.tap("Новости Go")
+	waitFor(t, "linked channel", h.frame, func() bool { return h.a.history.chat == 4 })
 }

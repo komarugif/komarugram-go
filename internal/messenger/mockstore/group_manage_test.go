@@ -53,3 +53,37 @@ func TestGroupManageIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupDiscussionChanges(t *testing.T) {
+	s := New(time.Unix(100000, 0), 0)
+	ctx := t.Context()
+	group, err := s.ChannelManage(ctx, 3)
+	if err != nil || !group.Linked || group.Discussion.Chat.ID != 4 || !group.JoinToSend {
+		t.Fatal(group, err)
+	}
+	group.JoinToSend = false
+	if err := s.SaveChannel(ctx, 3, model.ChannelJoinToSend, group); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveChannel(ctx, 3, model.ChannelJoin, group); err != model.ErrChatInaccessible {
+		t.Fatal("approval without joining", err)
+	}
+	group.Discussion = model.DiscussionGroup{}
+	if err := s.SaveChannel(ctx, 3, model.ChannelLink, group); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := s.ChannelManage(ctx, 3); err != nil || g.Linked || !g.CanEdit(model.ChannelHistory) || s.SendPermissions(4).DiscussionID != 0 {
+		t.Fatal(g, err)
+	}
+	forum, err := s.ChannelManage(ctx, DemoForum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forum.Forum = false
+	if err := s.SaveChannel(ctx, DemoForum, model.ChannelForum, forum); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := s.chatOf(DemoForum); !ok || c.Forum {
+		t.Fatal("demo dialog is still a forum")
+	}
+}

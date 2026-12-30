@@ -129,6 +129,9 @@ func (e *typeEditor) check(name string, probe bool) {
 }
 
 func (e *typeEditor) edit(gtx layout.Context, l localization.Catalog) {
+	if t := e.toggles["onlyMembers"]; t != nil {
+		t.Update(gtx)
+	}
 	e.field.Submitted(gtx)
 	if e.choice.GetValue() && e.field.Text() != e.checked {
 		e.check(e.field.Text(), false)
@@ -230,7 +233,7 @@ func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.D
 		rows = append(rows, m.linkRows(gtx, l, e.value.Permanent)...)
 	}
 	approve := e.toggle("approve", m.text(l, "approve"), e.value.JoinRequest, func(on bool) { e.value.JoinRequest = on })
-	if !e.choice.GetValue() && e.value.CanApprove(false) {
+	if !e.value.Group() && !e.choice.GetValue() && e.value.CanApprove(false) {
 		rows = append(rows, approve)
 	}
 	if e.status != "" && (e.choice.GetValue() || e.status == "publicLimit" || e.status == "publicDisabled") {
@@ -239,7 +242,14 @@ func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.D
 	for _, ch := range e.blocked {
 		rows = append(rows, e.row(ch.Username, iconLink, ch.Chat.Title, "@"+ch.Username, func() { e.release(ch) }))
 	}
-	if e.choice.GetValue() && e.value.CanApprove(true) {
+	if e.value.CanEdit(model.ChannelJoinToSend) {
+		rows = append(rows, manageHint(m.text(l, "sendTitle")),
+			e.toggle("onlyMembers", m.text(l, "onlyMembers"), e.value.JoinToSend, func(on bool) { e.value.JoinToSend = on }))
+		if !e.value.JoinToSend {
+			rows = append(rows, manageHint(m.text(l, "onlyMembersHint")))
+		}
+	}
+	if e.value.Group() && e.value.CanApprove(e.choice.GetValue()) {
 		rows = append(rows, approve)
 	}
 	return manageColumn(gtx, e.card(0, choice), e.card(1, rows...), e.card(2, e.toggle("protect", l.T("manage.protect"), e.value.NoForwards, func(on bool) { e.value.NoForwards = on }), manageHint(m.text(l, "protectHint"))))

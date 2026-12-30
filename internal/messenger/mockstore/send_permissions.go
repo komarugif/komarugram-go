@@ -11,7 +11,13 @@ import (
 func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	switch chat {
 	case 4:
-		return model.SendPermissions{Unavailable: true, Broadcast: true, DiscussionID: 3, DirectMessagesID: demoDirectMessages}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		p := model.SendPermissions{Unavailable: true, Broadcast: true, DirectMessagesID: demoDirectMessages}
+		if group := s.managed[3]; group == nil || group.Linked {
+			p.DiscussionID = 3
+		}
+		return p
 	case 8:
 		return model.SendPermissions{Unavailable: true, Broadcast: true}
 	case 7:

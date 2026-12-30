@@ -50,6 +50,9 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 	if !m.ready {
 		return
 	}
+	if t := m.top().toggles["forum"]; t != nil {
+		t.Update(gtx)
+	}
 	if m.draft.CanEditInfo() {
 		m.title.Submitted(gtx)
 		m.about.Submitted(gtx)
@@ -98,6 +101,9 @@ func (m *managePage) sendNext() {
 		m.saving = false
 		p := m.info
 		p.chat.Title = b.Title
+		if b.Group() {
+			p.chat.Forum = b.Forum
+		}
 		p.stopManagement()
 		p.loadProfile()
 		return
@@ -135,7 +141,7 @@ func (m *managePage) errorText(err error, l localization.Catalog) string {
 	if m.info.chat.Kind == model.KindGroup {
 		var key string
 		switch {
-		case errors.Is(err, model.ErrChatInaccessible), tgerr.Is(err, "CHAT_ADMIN_REQUIRED", "CHAT_WRITE_FORBIDDEN", "RIGHT_FORBIDDEN", "CHANNEL_PRIVATE"):
+		case errors.Is(err, model.ErrChatInaccessible), tgerr.Is(err, "CHAT_ADMIN_REQUIRED", "CHAT_WRITE_FORBIDDEN", "RIGHT_FORBIDDEN", "CHANNEL_PRIVATE", "BROADCAST_ID_INVALID", "CHANNEL_INVALID", "CHAT_ID_INVALID", "MEGAGROUP_ID_INVALID"):
 			key = "denied"
 		case tgerr.Is(err, "USER_PRIVACY_RESTRICTED", "USER_NOT_MUTUAL_CONTACT"):
 			key = "privacy"
@@ -151,6 +157,10 @@ func (m *managePage) errorText(err error, l localization.Catalog) string {
 			key = "blockedInvite"
 		case tgerr.Is(err, "PARTICIPANTS_TOO_FEW", "CHAT_TOO_SMALL"):
 			key = "tooSmall"
+		case tgerr.Is(err, "CHAT_DISCUSSION_UNALLOWED"):
+			key = "forumLinked"
+		case tgerr.Is(err, "FORUM_ENABLED", "CHAT_LINK_EXISTS", "LINK_NOT_MODIFIED", "MEGAGROUP_PREHISTORY_HIDDEN", "CHAT_PUBLIC_REQUIRED"):
+			key = "settingsChanged"
 		case tgerr.Is(err, "USERS_TOO_MUCH"):
 			key = "full"
 		case tgerr.Is(err, "ADMINS_TOO_MUCH"):

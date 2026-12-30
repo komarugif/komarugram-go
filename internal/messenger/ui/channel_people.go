@@ -116,7 +116,7 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	v, b := m.top(), m.draft
 	var rows []layout.Widget
 	if b.CanEditPermissions() {
-		rows = append(rows, v.row("permissions", iconPrivacy, m.text(l, "permissions"), permissionFraction(b.PermissionCount()), func() { m.permissions() }))
+		rows = append(rows, v.row("permissions", iconPrivacy, m.text(l, "permissions"), permissionFraction(m.original.PermissionCount()), func() { m.permissions() }))
 	}
 	if b.Can(model.AdminAdd) {
 		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
@@ -666,8 +666,15 @@ var adminRightKey = map[model.AdminRights]string{
 func (p *peoplePage) rights(a model.ChannelPerson) {
 	m := p.m
 	v := m.push("rights")
-	r := m.draft.InitialAdminRights(a)
-	shared := m.draft.SharedAdminRights()
+	// Rights are saved immediately. The home draft may still be turning
+	// topics on or off, which changes the mask of editable rights.
+	rules := m.draft
+	if rules.Group() {
+		rules.Forum = m.original.Forum
+		rules.Username, rules.Names = m.original.Username, m.original.Names
+	}
+	r := rules.InitialAdminRights(a)
+	shared := rules.SharedAdminRights()
 	edit := m.draft.Allows(a, model.GrantAdmin)
 	if edit {
 		v.apply = func() {
@@ -689,7 +696,7 @@ func (p *peoplePage) rights(a model.ChannelPerson) {
 		if m.draft.Group() && !edit {
 			cards = append(cards, manageHint(l.T("manage.readonly")))
 		}
-		for group, section := range m.draft.AdminSections() {
+		for group, section := range rules.AdminSections() {
 			var rows []layout.Widget
 			for _, flag := range section {
 				key := adminRightKey[flag]

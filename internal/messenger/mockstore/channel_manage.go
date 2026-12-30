@@ -70,7 +70,17 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 					state.Kicked = 19
 					state.Restricted = 3
 					state.Restrictions.Flags = model.RestrictPolls
+					if id == 3 {
+						for _, channel := range s.chats {
+							if channel.ID == 4 {
+								state.Discussion.Chat = channel
+								state.Linked, state.JoinToSend = true, true
+								break
+							}
+						}
+					}
 					if c.Forum {
+						state.ForumTabs = true
 						state.Restrictions.Flags = model.RestrictInfo | model.RestrictPin | model.RestrictInvite
 					}
 					break
@@ -107,6 +117,10 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		return model.ErrChatInaccessible
 	}
 	switch k {
+	case model.ChannelLink:
+		if state.Group() && b.Discussion.Chat.ID != 0 {
+			return model.ErrChatInaccessible
+		}
 	case model.ChannelPermissions:
 		r, ok := state.MergePermissions(state.Restrictions, b.Restrictions, false)
 		if !ok {
@@ -140,11 +154,12 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		}
 		s.usernames[id] = names
 	}
-	if k == model.ChannelTitle {
+	if k == model.ChannelTitle || k == model.ChannelForum {
 		s.chats = slices.Clone(s.chats)
 		for i := range s.chats {
 			if s.chats[i].ID == id {
-				s.chats[i].Title = b.Title
+				s.chats[i].Title = state.Title
+				s.chats[i].Forum = state.Forum
 			}
 		}
 	}
