@@ -39,7 +39,7 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 	m.Kind = model.Supergroup
 	m.Username, m.Members = p.Username, p.Metadata.Members
 	m.InviteBlocked, m.Unrestricted = r.InviteBlocked, r.Unrestricted
-	m.Restrictions.Flags = r.GroupDefaults
+	m.Restrictions = model.GroupRestrictions{Flags: r.GroupDefaults, Until: r.GroupDefaultsUntil}
 	return m, r.Megagroup && r.Known && (m.Admin || m.CanEditInfo())
 }
 
@@ -107,7 +107,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		m.CanViewMembers = f.CanViewParticipants
 		m.Members, m.Admins, m.Kicked, m.Requests = f.ParticipantsCount, f.AdminsCount, f.KickedCount, f.RequestsPending
 		if m.Group() {
-			m.Restrictions.Until = ch.DefaultBannedRights.UntilDate
+			m.SlowMode, m.BoostsToLift = f.SlowmodeSeconds, f.BoostsUnrestrict
 			m.MembersHidden, m.AntiSpam = f.ParticipantsHidden, f.Antispam
 			m.Restricted = f.BannedCount
 			m.CanViewMembers = m.CanList(model.Subscribers)
@@ -282,6 +282,9 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	if !ok || !m.CanEdit(k) {
 		return model.ErrChatInaccessible
 	}
+	if k == model.ChannelBoosts {
+		return s.SetBoostsToLift(ctx, id, b.BoostsToLift)
+	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
 	if err != nil {
 		return err
@@ -304,6 +307,24 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		updates, err = api.ChannelsToggleJoinRequest(ctx, &tg.ChannelsToggleJoinRequestRequest{Channel: ch, Enabled: b.JoinRequest, ApplyToInvites: b.ApplyToInvites})
 	case model.ChannelProtect:
 		updates, err = api.MessagesToggleNoForwards(ctx, &tg.MessagesToggleNoForwardsRequest{Peer: p.input(), Enabled: b.NoForwards})
+	case model.ChannelPermissions:
+		r, allowed := m.MergePermissions(m.Restrictions, b.Restrictions, false)
+		if !allowed {
+			return model.ErrChatInaccessible
+		}
+		updates, err = api.MessagesEditChatDefaultBannedRights(ctx, &tg.MessagesEditChatDefaultBannedRightsRequest{
+			Peer: p.input(), BannedRights: telegramRestrictions(r),
+		})
+		if err = s.channelChanged(ctx, id, updates, err); err != nil {
+			return err
+		}
+		s.history.rememberGroupDefaults(id, r)
+		return nil
+	case model.ChannelSlowMode:
+		if !model.ValidSlowMode(b.SlowMode) {
+			return model.ErrChatInaccessible
+		}
+		updates, err = api.ChannelsToggleSlowMode(ctx, &tg.ChannelsToggleSlowModeRequest{Channel: ch, Seconds: b.SlowMode})
 	case model.ChannelDirect:
 		price := int64(-1)
 		if b.Direct.Enabled {

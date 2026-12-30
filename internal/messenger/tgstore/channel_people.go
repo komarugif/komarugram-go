@@ -115,6 +115,8 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 	switch kind {
 	case model.Administrators:
 		filter = &tg.ChannelParticipantsAdmins{}
+	case model.Exceptions:
+		filter = &tg.ChannelParticipantsBanned{Q: q}
 	case model.Blacklist:
 		filter = &tg.ChannelParticipantsKicked{Q: q}
 	default:
@@ -218,7 +220,7 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, person model.Channel
 			req.SetRank("")
 		}
 		updates, err = api.ChannelsEditAdmin(ctx, req)
-	case model.BanSubscriber, model.UnbanSubscriber:
+	case model.BanSubscriber, model.UnbanSubscriber, model.ClearException:
 		ban := tg.ChatBannedRights{ViewMessages: a == model.BanSubscriber}
 		if c.Group() && a == model.BanSubscriber {
 			restrictions := person.Restrictions

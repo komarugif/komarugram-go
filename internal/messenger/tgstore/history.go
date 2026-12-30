@@ -84,6 +84,7 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	GroupDefaultsUntil                    int               `json:",omitempty"`
 	GroupDefaults                         model.Restriction `json:",omitempty"`
 	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
@@ -737,6 +738,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 					p.Rights.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
 					if p.Rights.Megagroup {
 						p.Rights.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+						p.Rights.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
 					}
 				}
 				p.Rights.JoinToSend = ch.JoinToSend
@@ -2135,6 +2137,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
 			if p.Rights.Megagroup {
 				p.Rights.GroupDefaults = groupRestrictions(u.DefaultBannedRights).Flags
+				p.Rights.GroupDefaultsUntil = u.DefaultBannedRights.UntilDate
 			}
 			c.setPeer(id, p)
 			c.mu.Unlock()

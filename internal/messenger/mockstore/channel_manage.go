@@ -67,7 +67,9 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 						Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
 					}
 					state.Rights = state.AdminMask()
-					state.Kicked = 18
+					state.Kicked = 19
+					state.Restricted = 3
+					state.Restrictions.Flags = model.RestrictPolls
 					if c.Forum {
 						state.Restrictions.Flags = model.RestrictInfo | model.RestrictPin | model.RestrictInvite
 					}
@@ -82,6 +84,9 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 		s.initInvites(state)
 	}
 	m := state.ChannelManage
+	if m.Group() {
+		m.BoostsToLift = s.boosted().toLift[id]
+	}
 	m.Names = slices.Clone(s.channelUsernames(id))
 	for _, n := range m.Names {
 		if !n.Collectible && n.Active {
@@ -100,6 +105,23 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	state := s.managed[id]
 	if !state.CanEdit(k) {
 		return model.ErrChatInaccessible
+	}
+	switch k {
+	case model.ChannelPermissions:
+		r, ok := state.MergePermissions(state.Restrictions, b.Restrictions, false)
+		if !ok {
+			return model.ErrChatInaccessible
+		}
+		b.Restrictions = r
+	case model.ChannelSlowMode:
+		if !model.ValidSlowMode(b.SlowMode) {
+			return model.ErrChatInaccessible
+		}
+	case model.ChannelBoosts:
+		if b.BoostsToLift < 0 || b.BoostsToLift > model.MaxBoostsToLift {
+			return model.ErrChatInaccessible
+		}
+		s.boosted().toLift[id] = b.BoostsToLift
 	}
 	state.Accept(k, b)
 	switch k {

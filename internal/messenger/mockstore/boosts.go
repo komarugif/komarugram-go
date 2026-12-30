@@ -208,6 +208,9 @@ func (s *Store) BoostTarget(chat int64) model.Chat {
 func (s *Store) BoostRules(ctx context.Context, chat int64) (model.BoostRules, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if state := s.managed[chat]; state != nil && state.Group() {
+		return model.BoostRules{Can: state.CanEditPermissions(), Limited: state.HasSendRestrictions(), ToLift: s.boosted().toLift[chat]}, ctx.Err()
+	}
 	return model.BoostRules{Can: chat == 3, Limited: true, ToLift: s.boosted().toLift[chat]}, ctx.Err()
 }
 

@@ -327,7 +327,7 @@ func (s *Store) BoostRules(ctx context.Context, chat int64) (out model.BoostRule
 	for _, raw := range res.Chats {
 		if ch, ok := raw.(*tg.Channel); ok && ch.ID == p.ID {
 			out.Can = ch.Creator || ch.AdminRights.BanUsers
-			out.Limited = ch.SlowmodeEnabled || bannedKinds(ch.DefaultBannedRights) != 0
+			out.Limited = ch.SlowmodeEnabled || (model.ChannelManage{Restrictions: groupRestrictions(ch.DefaultBannedRights), SlowMode: full.SlowmodeSeconds}).HasSendRestrictions()
 		}
 	}
 	return out, nil
@@ -342,7 +342,7 @@ func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) err
 		return err
 	}
 	defer done()
-	if p.Kind != "channel" || p.Rights.Broadcast {
+	if m, ok := p.management(); !ok || !m.CanEditPermissions() {
 		return model.ErrChatInaccessible
 	}
 	updates, err := api.ChannelsSetBoostsToUnblockRestrictions(ctx, &tg.ChannelsSetBoostsToUnblockRestrictionsRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Boosts: boosts})

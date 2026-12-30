@@ -15,6 +15,8 @@ const (
 	Blacklist
 	Promote
 	Invite
+	Exceptions
+	RestrictionPicker
 )
 
 type ChannelPerson struct {
@@ -42,6 +44,7 @@ const (
 	BanSubscriber
 	UnbanSubscriber
 	InviteSubscriber
+	ClearException
 )
 
 // GroupOption is changed immediately above a list, independently of the
@@ -96,6 +99,10 @@ func (c ChannelManage) CanList(k PeopleKind) bool {
 			return c.CanViewMembers && (!c.MembersHidden || c.Admin || c.Creator)
 		}
 		return c.Creator || c.CanViewMembers
+	case Exceptions:
+		return c.CanEditPermissions()
+	case RestrictionPicker:
+		return c.CanEditPermissions() && c.CanList(Subscribers)
 	case Blacklist:
 		return !c.Group() || c.Can(AdminBlock)
 	case Promote:
@@ -104,6 +111,11 @@ func (c ChannelManage) CanList(k PeopleKind) bool {
 		return c.CanAddMembers()
 	}
 	return false
+}
+
+func (c ChannelManage) CanRestrict(p ChannelPerson) bool {
+	return c.CanEditPermissions() && c.Editable(p) && !p.Banned && (p.Member || p.Restricted) &&
+		(!p.Admin || c.Can(AdminGrant))
 }
 
 func (c ChannelManage) Editable(p ChannelPerson) bool {
@@ -193,6 +205,8 @@ func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
 		return c.Can(AdminGrant) && p.Admin
 	case BanSubscriber:
 		return c.Can(AdminBlock) && !p.Admin && (!c.Group() || !p.Banned && p.Member)
+	case ClearException:
+		return c.CanRestrict(p) && p.Restricted && !p.Admin
 	case UnbanSubscriber:
 		return c.Can(AdminBlock) && p.Banned
 	case InviteSubscriber:
@@ -205,6 +219,7 @@ var ErrInviteMissing = errors.New("could not invite user")
 
 type ChannelPeople interface {
 	SetGroupOption(context.Context, int64, GroupOption, bool) error
+	SetMemberRestrictions(context.Context, int64, ChannelPerson, GroupRestrictions) error
 	People(context.Context, int64, PeopleKind, string, int) (PeoplePage, error)
 	ChannelPerson(context.Context, int64, Chat) (ChannelPerson, error)
 	ChangePerson(context.Context, int64, ChannelPerson, PersonAction, AdminRights) error

@@ -55,6 +55,18 @@ func (s *Store) initRoster(state *managedChat) {
 		}
 		state.roster = append(state.roster, p)
 	}
+	if state.Group() {
+		for i, flags := range []model.Restriction{model.RestrictPhotos, model.StickerPermissions} {
+			p := &state.roster[i+3]
+			p.Restricted, p.By = true, "Елена Волкова"
+			p.Restrictions.Flags = flags
+			if i > 0 {
+				p.Restrictions.Until = int(s.created.Unix()) + i*7*86400
+			}
+		}
+		state.roster = append(state.roster, model.ChannelPerson{Restricted: true, By: "Елена Волкова", Restrictions: model.GroupRestrictions{Flags: model.RestrictVoice}, Chat: model.Chat{ID: 680, Title: "Чат сообщества", Kind: model.KindGroup}})
+		state.roster = append(state.roster, model.ChannelPerson{Banned: true, By: "Елена Волкова", Chat: model.Chat{ID: 681, Title: "Лента событий", Kind: model.KindChannel}})
+	}
 	for i, name := range []string{"Валентин", "Настя Иванова", "Fiona", "Олег Громов", "Mark", "Игорь", "Елизавета", "Mia", "Михаил Петров", "Марина", "Sam", "Марта", "Ксения", "Victor", "Марат", "Ольга", "Max"} {
 		state.roster = append(state.roster, model.ChannelPerson{
 			Chat: model.Chat{ID: int64(650 + i), Title: name, Kind: model.KindUser},
@@ -77,12 +89,16 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 		switch k {
 		case model.Administrators:
 			match = p.Admin
+		case model.Exceptions:
+			match = p.Restricted
+		case model.RestrictionPicker:
+			match = p.Member && state.CanRestrict(p)
 		case model.Blacklist:
 			match = p.Banned
 		case model.Promote:
-			match = p.Member || q != "" && (!state.Group() || state.CanAddMembers())
+			match = p.Chat.Kind == model.KindUser && (p.Member || q != "" && (!state.Group() || state.CanAddMembers()))
 		case model.Invite:
-			match = !p.Member && !p.Banned
+			match = p.Chat.Kind == model.KindUser && !p.Member && !p.Banned
 		}
 		if match && strings.Contains(strings.ToLower(p.Chat.Title), strings.ToLower(q)) {
 			all = append(all, p)
@@ -131,6 +147,10 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 		}
 		switch a {
 		case model.GrantAdmin:
+			if x.Restricted {
+				x.Restricted, x.Restrictions = false, model.GroupRestrictions{}
+				state.Restricted = max(0, state.Restricted-1)
+			}
 			if !x.Admin {
 				state.Admins++
 			}
@@ -145,6 +165,9 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 			if state.Group() {
 				x.Rank, x.By, x.CanEdit = "", "", false
 			}
+		case model.ClearException:
+			x.Restricted, x.By, x.Restrictions = false, "", model.GroupRestrictions{}
+			state.Restricted = max(0, state.Restricted-1)
 		case model.UnbanSubscriber:
 			x.Banned = false
 			if state.Group() {
@@ -185,4 +208,42 @@ func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOptio
 	}
 	state.SetGroupOption(k, on)
 	return nil
+}
+
+func (s *Store) SetMemberRestrictions(ctx context.Context, id int64, a model.ChannelPerson, next model.GroupRestrictions) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.managed[id]
+	if state == nil || next.Flags&model.RestrictView != 0 {
+		return model.ErrChatInaccessible
+	}
+	for i := range state.roster {
+		p := &state.roster[i]
+		if p.Chat.ID != a.Chat.ID {
+			continue
+		}
+		if !state.CanRestrict(*p) || p.Admin {
+			return model.ErrChatInaccessible
+		}
+		r, ok := state.MergePermissions(p.Restrictions, next, true)
+		if !ok {
+			return model.ErrChatInaccessible
+		}
+		if (r.Flags != 0) != p.Restricted {
+			if p.Restricted {
+				state.Restricted--
+			} else {
+				state.Restricted++
+			}
+		}
+		p.Restrictions, p.Restricted, p.By = r, r.Flags != 0, ""
+		if p.Restricted {
+			p.By = s.me.Name()
+		}
+		return nil
+	}
+	return model.ErrChatInaccessible
 }

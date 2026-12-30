@@ -52,6 +52,7 @@ type ChannelManage struct {
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
 	Restrictions                                                            GroupRestrictions
 	Restricted                                                              int
+	SlowMode, BoostsToLift                                                  int
 	Style                                                                   ChannelStyle
 	Reactions                                                               AllowedReactions
 	Owners                                                                  []InviteOwner
@@ -85,6 +86,8 @@ func (c ChannelManage) CanEdit(k ChannelEdit) bool {
 		return c.Creator
 	case ChannelJoin:
 		return c.Creator && (!c.Group() || c.CanApprove(c.PublicName() != ""))
+	case ChannelPermissions, ChannelSlowMode, ChannelBoosts:
+		return c.CanEditPermissions()
 	case ChannelTitle, ChannelAbout:
 		return c.CanEditInfo()
 	case ChannelLink, ChannelDirect, ChannelTranslation, ChannelSignatures:
@@ -135,6 +138,9 @@ const (
 	ChannelAbout
 	ChannelTranslation
 	ChannelSignatures
+	ChannelPermissions
+	ChannelSlowMode
+	ChannelBoosts
 )
 
 // NextEdit orders the RPCs. The caller advances only after acknowledgement.
@@ -160,6 +166,12 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelTranslation
 	case a.Signatures != b.Signatures || a.SignatureProfiles != b.SignatureProfiles:
 		return ChannelSignatures
+	case a.Group() && a.Restrictions.Flags.Expanded() != b.Restrictions.Flags.Expanded():
+		return ChannelPermissions
+	case a.Group() && a.SlowMode != b.SlowMode:
+		return ChannelSlowMode
+	case a.Group() && a.BoostsToLift != b.BoostsToLift:
+		return ChannelBoosts
 	case a.NoForwards != b.NoForwards:
 		return ChannelProtect
 	case a.JoinRequest != b.JoinRequest:
@@ -184,6 +196,12 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.Username = b.Username
 	case ChannelJoin:
 		a.JoinRequest = b.JoinRequest
+	case ChannelPermissions:
+		a.Restrictions = b.Restrictions
+	case ChannelSlowMode:
+		a.SlowMode = b.SlowMode
+	case ChannelBoosts:
+		a.BoostsToLift = b.BoostsToLift
 	case ChannelProtect:
 		a.NoForwards = b.NoForwards
 	case ChannelLink:
