@@ -160,6 +160,9 @@ type App struct {
 	// emojiPacks keeps the emoji packs installed, beside the settings.
 	emojiPacks *emojipacks.Store
 
+	// panel is the panel of commands, by F1.
+	panel commandPanel
+
 	section section
 	// beforeSearch is the section search was opened from; opening search
 	// again goes back there.
@@ -1715,6 +1718,12 @@ func (a *App) Update(gtx layout.Context) {
 	if a.compacting() {
 		return
 	}
+	if a.panel.modal.Shown() {
+		// It is over all else, and takes the keys: of the shortcuts too, which
+		// close it.
+		a.panel.update(gtx, a)
+		a.shortcutEvents(gtx)
+	}
 	if d := a.inline.dialog; d != nil {
 		d.picker.modal.Update(gtx, d.picker.busy)
 		gtx = gtx.Disabled()
@@ -2728,6 +2737,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
+	a.panel.layout(inlineGtx, a, a.catalog())
 	a.toast.bd = nil
 	if overlays.toasts {
 		call := under.Stop()
@@ -3319,7 +3329,9 @@ func (a *App) takeUsername(r usernameResult) {
 
 // dialogOver tells whether a dialog drawn over the whole window, with input of
 // its own, is shown.
-func (a *App) dialogOver() bool { return a.gifts.shown() || a.stats.shown() || a.boosts.shown() }
+func (a *App) dialogOver() bool {
+	return a.gifts.shown() || a.stats.shown() || a.boosts.shown() || a.panel.modal.Shown()
+}
 
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
 

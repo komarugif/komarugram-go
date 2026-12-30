@@ -147,6 +147,10 @@ type settingsPage struct {
 	cardHeights map[string]*heightTransition
 	scrollPage
 	section settingsSection
+	// reveal is a row the page is to be scrolled to, and lit the one it was,
+	// which shows for a while.
+	reveal *revealed
+	lit    litRow
 	// layingOut stays set on panic, identifying the failed page to RecoverFrame.
 	layingOut bool
 	items     map[settingsSection]*settingsItem
@@ -1232,6 +1236,11 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		)
 	})
 	p.layingOut = false
+	if !reading(gtx) {
+		p.revealRow(gtx, func() settingsLook {
+			return settingsLook{mode: mode, system: system, dark: dark, language: p.language.GetValue(), catalog: l}
+		})
+	}
 	p.followLogOut(gtx)
 	if p.section == settingsNetwork {
 		p.network.overlay(gtx, l)
@@ -1325,6 +1334,51 @@ func (p *settingsPage) layoutVisualPrivacy(gtx layout.Context, l localization.Ca
 		)
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+// sections are those the main page leads to, in its order, but for the
+// last, about the program.
+func (p *settingsPage) sections() []settingsSection {
+	sections := []settingsSection{settingsAppearance}
+	if p.menus != nil {
+		sections = append(sections, settingsMenuOrder)
+	}
+	if p.shortcuts != nil {
+		sections = append(sections, settingsShortcuts)
+	}
+	if p.chats.available() || p.composerStyle != nil || p.lookView.look != nil {
+		sections = append(sections, settingsChats)
+	}
+	if p.folders != nil {
+		sections = append(sections, settingsFolders)
+	}
+	if p.hasVisibility() {
+		sections = append(sections, settingsVisibility)
+	}
+	if p.notifyView.get != nil {
+		sections = append(sections, settingsNotify)
+	}
+	sections = append(sections, settingsPrivacy)
+	if p.usage.service != nil {
+		sections = append(sections, settingsData)
+	}
+	sections = append(sections, settingsPower)
+	if !p.inBrowser {
+		sections = append(sections, settingsGraphics)
+	}
+	if p.proxy != nil {
+		sections = append(sections, settingsProxy)
+	}
+	if p.sessions != nil {
+		sections = append(sections, settingsDevices)
+	}
+	if !p.inBrowser {
+		sections = append(sections, settingsIntegrations)
+	}
+	if p.premium != nil {
+		sections = append([]settingsSection{settingsPremium}, sections...)
+	}
+	return sections
 }
 
 func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool, l localization.Catalog) layout.Dimensions {
@@ -1442,46 +1496,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.cardHeight("layoutMain-2").Card(gtx, func(gtx layout.Context) layout.Dimensions {
 				var rows []layout.FlexChild
-				sections := []settingsSection{settingsAppearance}
-				if p.menus != nil {
-					sections = append(sections, settingsMenuOrder)
-				}
-				if p.shortcuts != nil {
-					sections = append(sections, settingsShortcuts)
-				}
-				if p.chats.available() || p.composerStyle != nil || p.lookView.look != nil {
-					sections = append(sections, settingsChats)
-				}
-				if p.folders != nil {
-					sections = append(sections, settingsFolders)
-				}
-				if p.hasVisibility() {
-					sections = append(sections, settingsVisibility)
-				}
-				if p.notifyView.get != nil {
-					sections = append(sections, settingsNotify)
-				}
-				sections = append(sections, settingsPrivacy)
-				if p.usage.service != nil {
-					sections = append(sections, settingsData)
-				}
-				sections = append(sections, settingsPower)
-				if !p.inBrowser {
-					sections = append(sections, settingsGraphics)
-				}
-				if p.proxy != nil {
-					sections = append(sections, settingsProxy)
-				}
-				if p.sessions != nil {
-					sections = append(sections, settingsDevices)
-				}
-				if !p.inBrowser {
-					sections = append(sections, settingsIntegrations)
-				}
-				if p.premium != nil {
-					sections = append([]settingsSection{settingsPremium}, sections...)
-				}
-				for _, section := range sections {
+				for _, section := range p.sections() {
 					rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return p.items[section].Layout(gtx, settingsIcons[section], titles[section], subtitles[section])
 					}))

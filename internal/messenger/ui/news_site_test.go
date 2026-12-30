@@ -294,6 +294,16 @@ func TestNewsSitePanel(t *testing.T) {
 	if !host.visible {
 		t.Fatal("the webview did not come back after the gifts")
 	}
+	a.panel.open()
+	frame()
+	if host.visible {
+		t.Fatal("the panel of commands did not hide the webview")
+	}
+	a.panel.modal.Hide()
+	frame()
+	if !host.visible {
+		t.Fatal("the webview did not come back after the panel of commands")
+	}
 	a.stats.open(model.Chat{ID: 8, Kind: model.KindChannel})
 	frame()
 	if host.visible {

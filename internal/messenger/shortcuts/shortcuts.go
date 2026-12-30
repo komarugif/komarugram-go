@@ -52,6 +52,7 @@ func command(id, scope, label string, chords ...Chord) Command {
 func primary(k key.Name) Chord { return Chord{k, key.ModShortcut} }
 
 var builtinCommands = []Command{
+	command("app.commands", "app", "keys.commands", Chord{"F1", 0}),
 	command("app.settings", "app", "keys.settings", primary(",")),
 	command("app.quit", "app", "keys.quit", primary("Q")),
 	command("app.search", "app", "keys.search"), command("app.saved", "app", "keys.saved"), command("app.profile", "app", "keys.profile"), command("app.theme", "app", "keys.theme"),

@@ -61,6 +61,9 @@ type modal struct {
 	toast toast
 	// visible is how much the dialog showed in the frame drawn last.
 	visible float32
+	// top, if set, is how far from the top the dialog is, rather than in the
+	// middle: one that grows as it is typed in stays where it is.
+	top unit.Dp
 }
 
 // Entered tells whether the dialog has animated in: what animates in it
@@ -69,7 +72,7 @@ func (m *modal) Entered() bool { return m.shown && !m.closing && m.visible >= 1 
 
 // Open shows the dialog, animating in.
 func (m *modal) Open() {
-	*m = modal{shown: true, focus: true, back: m.back, canClose: m.canClose, field: m.field}
+	*m = modal{shown: true, focus: true, back: m.back, canClose: m.canClose, field: m.field, top: m.top}
 }
 
 // Close animates the dialog out; Layout reports when it is done.
@@ -167,7 +170,11 @@ func (m *modal) Layout(gtx layout.Context, locked bool, content layout.Widget) b
 	inner.Constraints = layout.Constraints{Max: size}
 	dims := content(inner)
 	call := macro.Stop()
-	defer op.Offset(size.Sub(dims.Size).Div(2)).Push(gtx.Ops).Pop()
+	at := size.Sub(dims.Size).Div(2)
+	if m.top > 0 {
+		at.Y = min(at.Y, gtx.Dp(m.top))
+	}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.panel)
 	area.Pop()

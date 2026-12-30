@@ -52,6 +52,9 @@ func (h *heightTransition) card(gtx layout.Context, content layout.Widget, paddi
 	call := macro.Stop()
 	dims.Size.Y = h.Value(gtx, dims.Size.Y, true)
 	fillRounded(gtx, color, dims.Size, gtx.Dp(16))
+	if reading(gtx) {
+		markRead(gtx, markCard, "", image.Pt(1, 1))
+	}
 	area := clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(16)).Push(gtx.Ops)
 	call.Add(gtx.Ops)
 	area.Pop()

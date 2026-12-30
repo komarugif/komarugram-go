@@ -433,10 +433,6 @@
 "cli.gifs_moving" = "Animated GIFs";
 "cli.help_panel" = "commands: what the client does, accounts and every setting by its name";
 "cli.hint_panel" = "↑↓ choose · Enter do · ←→ value · Esc close";
-"cli.panel_about" = "A command, an account or a setting";
-"cli.panel_help" = "Help";
-"cli.panel_quit" = "Quit";
-"cli.panel_search" = "Global Search";
 "cli.stickers_moving" = "Animated stickers";
 "cli.spoiler_dust" = "Animated spoilers";
 "cli.taken" = "The account is open in KomaruGram.";
@@ -1680,6 +1676,7 @@
 "keys.chat_search" = "Search current chat";
 "keys.check_system" = "Check system shortcuts";
 "keys.checking" = "Checking…";
+"keys.commands" = "Command panel";
 "keys.conflict" = "Already assigned to “%s” in an overlapping context. Choose another combination or remove its binding.";
 "keys.copy" = "Copy";
 "keys.dismiss" = "Close menu, dialog or viewer";
@@ -3608,6 +3605,10 @@
 "page.space" = "space";
 "page.line" = "new line";
 "page.end" = "end of text";
+"panel.about" = "A command, an account or a setting";
+"panel.help" = "Help";
+"panel.quit" = "Quit";
+"panel.search" = "Global Search";
 
 "journal.menu" = "Journal";
 "journal.title" = "Event journal";

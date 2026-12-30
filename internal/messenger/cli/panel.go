@@ -6,13 +6,13 @@ import (
 	"image"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/terminal"
 )
 
@@ -44,8 +44,8 @@ type branch struct {
 type offer struct {
 	text, value string
 	mark        mark
-	// where is what it is of, beside it, and find what a search looks in.
-	where, find string
+	// where is what it is of, beside it, and about what else it is found by.
+	where, about string
 	// act does it. One that stays is a setting changed right here, with the
 	// panel open, and steps has ← and → do it too.
 	act          func(dir int) error
@@ -81,19 +81,19 @@ func (a *App) offers(l localization.Catalog) []offer {
 		}
 		all = append(all, a.settingOffers(l, p.settings, nil, []string{l.T("settings.title")})...)
 	}
-	return matching(all, a.panelView.field.GetText())
+	return settingrules.Matching(all, a.panelView.field.GetText(), func(o offer) (string, string) { return o.text, o.about })
 }
 
 // commands are what the client does, and the accounts.
 func (a *App) commands(l localization.Catalog) []offer {
 	// command closes the panel, and does it.
 	command := func(text string, act func()) offer {
-		return offer{text: text, find: text, act: func(int) error { a.panel = nil; act(); return nil }}
+		return offer{text: text, act: func(int) error { a.panel = nil; act(); return nil }}
 	}
 	var out []offer
 	if !a.locked {
 		if _, ok := storeAs[model.Searcher](a); ok {
-			out = append(out, command(l.T("cli.panel_search"), func() {
+			out = append(out, command(l.T("panel.search"), func() {
 				a.leaveFor(screenChats)
 				a.leaveChat()
 				a.endSearch()
@@ -106,7 +106,7 @@ func (a *App) commands(l localization.Catalog) []offer {
 		}
 		out = append(out, command(l.T("cli.accounts"), func() { a.leaveFor(screenAccounts) }))
 	}
-	out = append(out, command(l.T("cli.panel_help"), func() { a.help = true }), command(l.T("cli.panel_quit"), a.stop))
+	out = append(out, command(l.T("panel.help"), func() { a.help = true }), command(l.T("panel.quit"), a.stop))
 	if a.locked {
 		return out
 	}
@@ -116,7 +116,7 @@ func (a *App) commands(l localization.Catalog) []offer {
 			r.act(1)
 		})
 		o.mark, o.where = r.mark, l.T("cli.accounts")
-		o.find += " " + o.where
+		o.about = o.where
 		out = append(out, o)
 	}
 	return out
@@ -166,7 +166,7 @@ func (a *App) settingOffers(l localization.Catalog, b *branch, to []way, names [
 		if group != "" && group != names[len(names)-1] {
 			where = append(slices.Clone(names), group)
 		}
-		o.find = o.text + " " + strings.Join(where, " ") + " " + r.also
+		o.about = strings.Join(where, " ") + " " + r.also
 		if o.where = where[0]; len(where) > 1 {
 			// That it is of the settings, the page tells.
 			o.where = strings.Join(where[1:], " › ")
@@ -217,54 +217,6 @@ func (a *App) goToRow(to []way, i int, text string, act bool) error {
 		return nil
 	}
 	return rows[i].act(1)
-}
-
-// folded is text as the panel compares it: "ё" is written as "е" too, and so
-// is "э", as in "кэш".
-func folded(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r = unicode.ToLower(r); r == 'ё' || r == 'э' {
-			return 'е'
-		}
-		return r
-	}, text)
-}
-
-// matching are the offers that have every word of a text, those that say it
-// themselves before those of a page or a group that does.
-func matching(all []offer, text string) []offer {
-	text = strings.Join(strings.Fields(folded(text)), " ")
-	if text == "" {
-		return all
-	}
-	words := strings.Fields(text)
-	has := func(in string) bool {
-		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) })
-	}
-	const ranks = 7
-	var found [ranks][]offer
-	for _, o := range all {
-		if !has(folded(o.find)) {
-			continue
-		}
-		own, rank := folded(o.text), ranks-1
-		switch {
-		case own == text:
-			rank = 0
-		case strings.HasPrefix(own, text):
-			rank = 1
-		case strings.Contains(" "+own, " "+text):
-			rank = 2
-		case strings.Contains(own, text):
-			rank = 3
-		case has(own):
-			rank = 4
-		case slices.ContainsFunc(words, func(w string) bool { return strings.Contains(own, w) }):
-			rank = 5
-		}
-		found[rank] = append(found[rank], o)
-	}
-	return slices.Concat(found[:]...)
 }
 
 // panelView draws the panel, and takes its keys.
@@ -399,7 +351,7 @@ func (p *panelView) draw(screen tcell.Screen, area image.Rectangle) {
 	left := area.Min.X + (area.Dx()-w)/2
 	p.frame.SetRect(left, area.Min.Y, w, rows+3)
 	p.frame.Draw(screen)
-	p.field.SetPlaceholder(terminal.Cut(l.T("cli.panel_about"), w-5))
+	p.field.SetPlaceholder(terminal.Cut(l.T("panel.about"), w-5))
 	p.field.SetRect(left+2, area.Min.Y+1, w-4, 1)
 	p.field.Draw(screen)
 	p.list = image.Rect(left+1, area.Min.Y+2, left+w-1, area.Min.Y+2+rows)

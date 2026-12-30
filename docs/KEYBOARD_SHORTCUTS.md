@@ -7,6 +7,8 @@ combination before the application receives a key event. Escape cancels the
 recording. Save replaces the command's bindings, remove disables them, and reset
 restores that command's defaults. Changes are saved atomically with preferences.
 An absent override means defaults; a present empty list means disabled.
+F1 opens the command panel, which finds every function and setting by its name
+(`UI_COMPONENTS.md`, "Command panel").
 
 The registry is `internal/messenger/shortcuts`. Application, history, composer,
 media-viewer and article commands use the same routing and stable IDs. Contexts

@@ -12,6 +12,13 @@ import "komarugram/internal/messenger/model"
 // on its panic screen.
 func (a *App) RecoverFrame() bool {
 	a.cancelRecordings()
+	if a.panel.reading {
+		// A section of the settings that is not shown.
+		a.panel.reading = false
+		a.panel.modal.Hide()
+		a.chats.toast.Show(a.catalog().T("window.recovered"))
+		return true
+	}
 	if a.info != nil && a.info.manage != nil && a.info.manage.drawing {
 		a.info.stopManagement()
 		a.info.modal.Toast(a.catalog().T("window.recovered"))

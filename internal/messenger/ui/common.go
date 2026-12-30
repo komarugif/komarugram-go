@@ -33,7 +33,11 @@ func scheme(gtx layout.Context) *token.Scheme {
 // label draws single or multi line text; maxLines 1 truncates with an
 // ellipsis.
 func label(gtx layout.Context, txt string, style token.Typestyle, color token.MatColor, maxLines int) layout.Dimensions {
-	return wdk.LayoutLabel(gtx, wdk.LabelStyle{Typestyle: style, Color: color, MaxLines: maxLines}, txt)
+	dims := wdk.LayoutLabel(gtx, wdk.LabelStyle{Typestyle: style, Color: color, MaxLines: maxLines}, txt)
+	if reading(gtx) {
+		readLabel(gtx, style, txt, dims.Size)
+	}
+	return dims
 }
 
 // centeredLabel draws text centered in the available width.
@@ -188,6 +192,9 @@ func card(gtx layout.Context, content layout.Widget, padding unit.Dp) layout.Dim
 
 // cardIn is a card filled with fill.
 func cardIn(gtx layout.Context, fill token.MatColor, content layout.Widget, padding unit.Dp) layout.Dimensions {
+	if reading(gtx) {
+		markRead(gtx, markCard, "", image.Pt(1, 1))
+	}
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, fill, gtx.Constraints.Min, gtx.Dp(16))

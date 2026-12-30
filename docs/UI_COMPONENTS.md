@@ -2082,6 +2082,29 @@ Use `SETTINGS_SECTION` with `folders`, `folders-hover`, `folders-empty`, `folder
 `TestRenderSettingsAccounts` renders the selected view.
 [Folder behavior and API references](CHAT_FOLDERS.md)
 
+### Command panel
+
+`commandPanel` (`panel.go`), by F1 (`app.commands`, to be assigned another), is a
+`modal` at the top of the window (`modal.top`) over everything: a search field, and
+under it the functions, the accounts, the sidebar's entries and the sections of
+the settings; with something written, every setting too. `cmd/cli` has the same
+(`internal/messenger/cli/panel.go`), and both find by `settingrules.Matching`.
+
+The settings are not listed for it. `settingsPage.read` (`panel_index.go`) lays a
+section out aside, in a router of its own, and takes the rows from its semantic
+tree: a new switch, box or button is in the panel once it is on its page and says
+what it is ("Semantics"). While a section is read (`reading`), `label` and the
+cards mark in the tree the titles and the names of sliders. A switch, a box or a
+radio button is changed by a click in that layout, on the page's own widget; one
+that did not change asks for something first, and its page opens. All else
+opens its section scrolled to it (`settingsPage.reveal`), and is not pressed.
+Reading all sections takes about 17 ms, ten times that the first time, as the
+texts are shaped: it goes over several frames (`readTime`). A section whose layout
+asks for something, not only its opening (`settingsPage.show`), would do so with
+the panel. What loads once its page is open is not found before: Storage Usage.
+
+`PANEL_PNG_DIR` with `TestRenderPanel`, or `cmd/render-all -only panel`.
+
 ### Keyboard shortcuts
 
 `shortcutSettings` lists shared stable command IDs from `internal/messenger/shortcuts`,

@@ -40,15 +40,20 @@ func (a *App) quitShortcut(gtx layout.Context) bool {
 		if id != "app.quit" || e.State != key.Press {
 			continue
 		}
-		if a.quit != nil {
-			go func() {
-				defer crash.Recover("quit from keyboard", nil)
-				a.quit()
-			}()
-		} else if a.window != nil {
-			a.window.PerformLater(system.ActionClose)
-		}
+		a.quitClient()
 		return true
+	}
+}
+
+// quitClient ends the client, or closes the window where that is all of it.
+func (a *App) quitClient() {
+	if a.quit != nil {
+		go func() {
+			defer crash.Recover("quit from keyboard", nil)
+			a.quit()
+		}()
+	} else if a.window != nil {
+		a.window.PerformLater(system.ActionClose)
 	}
 }
 
@@ -58,7 +63,7 @@ func (a *App) shortcutEvents(gtx layout.Context) {
 		return
 	}
 	for {
-		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.settings", "app.search", "app.saved", "app.profile", "app.theme")
+		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.commands", "app.settings", "app.search", "app.saved", "app.profile", "app.theme")
 		if !ok {
 			break
 		}
@@ -68,7 +73,12 @@ func (a *App) shortcutEvents(gtx layout.Context) {
 		if a.viewer != nil && a.viewer.open {
 			a.viewer.Close()
 		}
+		if id != "app.commands" {
+			a.panel.modal.Close()
+		}
 		switch id {
+		case "app.commands":
+			a.panel.toggle(gtx)
 		case "app.settings":
 			a.openSection(gtx, section{kind: sectionSettings})
 		case "app.search":
