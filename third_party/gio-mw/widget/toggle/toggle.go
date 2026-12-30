@@ -80,7 +80,7 @@ func (t *Toggle[T]) LayoutWithLabel(gtx layout.Context, label func(layout.Contex
 // LayoutNamed is LayoutWithLabel with the name each switch has to
 // accessibility, the text of its label.
 func (t *Toggle[T]) LayoutNamed(gtx layout.Context, name func(T) string, label func(layout.Context, T) layout.Dimensions) layout.Dimensions {
-	t.update(gtx)
+	t.Update(gtx)
 	style := widgetStyle[T]{
 		Toggle: t,
 		tLabel: label,
@@ -90,7 +90,9 @@ func (t *Toggle[T]) LayoutNamed(gtx layout.Context, name func(T) string, label f
 	return style.layout(gtx)
 }
 
-func (t *Toggle[T]) update(gtx layout.Context) {
+// Update consumes clicks before drawing other controls that depend on the
+// switch. Layout also calls it for callers that only need the switch itself.
+func (t *Toggle[T]) Update(gtx layout.Context) {
 	changed := false
 	for value, clickable := range t.clickable {
 		if clickable.Clicked(gtx) {

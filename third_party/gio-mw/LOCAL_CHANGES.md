@@ -152,6 +152,8 @@ animate as Material 3 describes, and every animation can be turned off.
 - `widget/checkbox`, `widget/toggle`, `widget/radio`: the function told of
   a change may be nil; a click on one made without it panicked
   (`checkbox_test.go`).
+- `widget/toggle`: expose `Update` so screens can process clicks before
+  laying out dependent controls. Layout still consumes input on its own.
 - `widget/radio`: `LayoutWithDescriptions` takes optional supporting text
   per option. It wraps under the title, belongs to the same click target
   and is the radio button's accessibility description. The circle lines

@@ -31,18 +31,28 @@ type boostRules struct {
 	chat       int64
 	invalidate func()
 
-	on     *toggle.Toggle[string]
-	boosts *slider.Slider
+	*boostControls
 	height heightTransition
-	// saved is what Telegram has, want the choice, made at changed.
-	saved, want int
-	changed     time.Time
-	saving      chan error
-	asked       int
+	saved  int
+	saving chan error
+	asked  int
 }
 
 func newBoostRules(store model.BoostStore, chat int64, rules model.BoostRules, invalidate func()) *boostRules {
-	r := &boostRules{store: store, chat: chat, invalidate: invalidate, saved: rules.ToLift, want: rules.ToLift}
+	return &boostRules{store: store, chat: chat, invalidate: invalidate, saved: rules.ToLift, boostControls: newBoostControls(rules.ToLift)}
+}
+
+// boostControls tracks the choice. The boosts page debounces it, while
+// group permissions commit it with the other settings on Save.
+type boostControls struct {
+	on      *toggle.Toggle[string]
+	boosts  *slider.Slider
+	want    int
+	changed time.Time
+}
+
+func newBoostControls(want int) *boostControls {
+	r := &boostControls{want: want}
 	r.on = toggle.NewToggle([]string{"on"}, nil, func(values []string) {
 		if len(values) == 0 {
 			r.want = 0
@@ -55,13 +65,13 @@ func newBoostRules(store model.BoostStore, chat int64, rules model.BoostRules, i
 	for i := range options {
 		options[i] = i + 1
 	}
-	r.boosts = slider.StandardSlider(options, max(1, rules.ToLift), func(n int) { r.want, r.changed = n, time.Time{} })
+	r.boosts = slider.StandardSlider(options, max(1, want), func(n int) { r.want, r.changed = n, time.Time{} })
 	r.show()
 	return r
 }
 
 // show puts the controls at the choice.
-func (r *boostRules) show() {
+func (r *boostControls) show() {
 	if r.want == 0 {
 		r.on.SetValues(nil)
 		return
@@ -110,6 +120,7 @@ func (r *boostRules) update(gtx layout.Context, failed func(error)) {
 		}
 	default:
 	}
+	r.on.Update(gtx)
 	if r.want == r.saved || r.saving != nil {
 		return
 	}
@@ -123,7 +134,7 @@ func (r *boostRules) update(gtx layout.Context, failed func(error)) {
 	r.save()
 }
 
-func (r *boostRules) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (r *boostControls) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	inset := layout.Inset{Left: 8, Right: 8}
 	hint := "boost.free_about"
@@ -150,5 +161,10 @@ func (r *boostRules) layout(gtx layout.Context, l localization.Catalog) layout.D
 			return label(gtx, l.T(hint), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 		})
 	}), vspace(6))
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	before := r.want
+	d := layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	if r.want != before {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	return d
 }

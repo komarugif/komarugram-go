@@ -61,6 +61,13 @@ func (b *banPicker) row(gtx layout.Context, m *managePage, a model.ChannelPerson
 	return b.list.row(gtx, a.Chat, l.ChatTitle(a.Chat), detail, m.info.drawAvatar, b.list.selection[id], locked)
 }
 
+func (p *peoplePage) banAction(l localization.Catalog) string {
+	if p.kind == model.Blacklist && p.m.draft.Group() {
+		return l.T("blocked.unblock")
+	}
+	return l.T("manage.kick")
+}
+
 func (p *peoplePage) confirmBans(l localization.Catalog) {
 	m := p.m
 	people := slices.Clone(p.bans.picked)
@@ -87,7 +94,7 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 	} else if len(admins) > 0 {
 		text += "\n" + m.format(l, "removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
 	}
-	m.ask(text, l.T("manage.kick"), func() { p.startBans(people) })
+	m.ask(text, p.banAction(l), func() { p.startBans(people) })
 }
 
 const banPause = 200 * time.Millisecond
@@ -260,6 +267,12 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 
 // dismissed shows those of ids as what they are now, no administrators.
 func (p *peoplePage) dismissed(ids ...int64) {
+	// Dismissal is already final if the next restriction fails and the
+	// editor is closed without a retry.
+	if p.kind == model.Administrators && p.m.draft.Group() {
+		p.removePeople(ids)
+		return
+	}
 	lists := [][]model.ChannelPerson{p.people}
 	if p.bans != nil {
 		lists = append(lists, p.bans.picked)
@@ -286,10 +299,14 @@ func (p *peoplePage) removePeople(ids []int64) {
 	removed := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		removed[id] = true
-		delete(p.bans.list.selection, id)
+		if p.bans != nil {
+			delete(p.bans.list.selection, id)
+		}
 	}
 	gone := func(a model.ChannelPerson) bool { return removed[a.Chat.ID] }
-	p.bans.picked = slices.DeleteFunc(p.bans.picked, gone)
+	if p.bans != nil {
+		p.bans.picked = slices.DeleteFunc(p.bans.picked, gone)
+	}
 	pos := &p.scroll.list.Position
 	first := pos.First
 	for _, a := range p.people[:min(first, len(p.people))] {
@@ -310,7 +327,7 @@ func (d *banDialog) layout(gtx layout.Context, l localization.Catalog) {
 	s := d.progress.Load()
 	title := d.page.m.text(l, "removing")
 	if d.page.bans.unblock {
-		title = l.T("manage.unblocking")
+		title = d.page.m.text(l, "unblocking")
 	}
 	done := s.succeeded + s.failed
 	status := l.Format("manage.banProgress", map[string]string{"done": groupDigits(done), "total": groupDigits(s.total)})

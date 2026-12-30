@@ -115,6 +115,9 @@ func (b *personButtons) context(gtx layout.Context, size image.Point) bool {
 func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	v, b := m.top(), m.draft
 	var rows []layout.Widget
+	if b.CanEditPermissions() {
+		rows = append(rows, v.row("permissions", iconPrivacy, m.text(l, "permissions"), permissionFraction(b.PermissionCount()), func() { m.permissions() }))
+	}
 	if b.Can(model.AdminAdd) {
 		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
 	}
@@ -125,10 +128,10 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	if b.Can(model.AdminAdd) && b.Requests > 0 {
 		rows = append(rows, v.row("requests", iconRequests, m.text(l, "requests"), groupDigits(b.Requests), func() { m.importers(nil, true) }))
 	}
-	if b.Group() {
+	if b.Group() && (!b.Gigagroup || !b.CanList(model.Blacklist)) {
 		return rows
 	}
-	return append(rows, v.row("blacklist", iconBlock, l.T("manage.blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
+	return append(rows, v.row("blacklist", iconBlock, m.text(l, "blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
 }
 
 type peoplePage struct {
@@ -140,6 +143,7 @@ type peoplePage struct {
 	m               *managePage
 	store           model.ChannelPeople
 	kind            model.PeopleKind
+	parent          *peoplePage
 	people          []model.ChannelPerson
 	buttons         map[int64]*personButtons
 	search          widget.Editor
@@ -151,7 +155,7 @@ type peoplePage struct {
 }
 
 func (m *managePage) people(k model.PeopleKind) *peoplePage {
-	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "invite"}[k])
+	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "invite", "exceptions", "addException"}[k])
 	p := &peoplePage{manageSection: v, m: m, store: m.store.(model.ChannelPeople), kind: k, buttons: map[int64]*personButtons{}}
 	if (k == model.Subscribers || k == model.Blacklist) && m.draft.Can(model.AdminBlock) {
 		p.bans = &banPicker{unblock: k == model.Blacklist}
@@ -205,6 +209,9 @@ func (p *peoplePage) load(more, delay bool) {
 		before := len(p.people)
 		candidates := 0
 		for _, a := range page.People {
+			if p.kind == model.RestrictionPicker && (!m.draft.CanRestrict(a) || a.Restricted) {
+				continue
+			}
 			if p.kind == model.Promote && m.draft.Group() && !m.draft.Editable(a) {
 				continue
 			}
@@ -282,17 +289,21 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 			rows = append(rows, p.groupOption(model.AggressiveAntiSpam, l))
 		}
 		if b.Can(model.AdminGrant) {
-			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { m.people(model.Promote) }))
+			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { p.picker(model.Promote) }))
 		}
 	case model.Subscribers:
 		if b.ShowsGroupOption(model.HideMembers) {
 			rows = append(rows, p.groupOption(model.HideMembers, l))
 		}
 		if b.CanAddMembers() && b.Members < p.maximum {
-			rows = append(rows, v.row("add", iconAddAccount, m.text(l, "invite"), "", func() { m.people(model.Invite) }))
+			rows = append(rows, v.row("add", iconAddAccount, m.text(l, "invite"), "", func() { p.picker(model.Invite) }))
+		}
+	case model.Exceptions:
+		if b.CanList(model.RestrictionPicker) {
+			rows = append(rows, v.row("add", iconAddAccount, m.text(l, "addException"), "", func() { p.picker(model.RestrictionPicker) }))
 		}
 	case model.Blacklist:
-		rows = append(rows, manageHint(l.T("manage.blocked")))
+		rows = append(rows, manageHint(m.text(l, "blocked")))
 	}
 	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -345,7 +356,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 				if p.bans.next.Clicked(gtx) {
 					p.confirmBans(l)
 				}
-				return tonalButton(gtx, &p.bans.next, l.T("manage.kick"), len(p.bans.picked))
+				return tonalButton(gtx, &p.bans.next, p.banAction(l), len(p.bans.picked))
 			})
 		}))
 	})
@@ -400,6 +411,12 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		}
 		detail = m.format(l, key, map[string]string{"user": a.By})
 	}
+	if p.kind == model.Exceptions {
+		detail = restrictionUntil(l, a.Restrictions.Until)
+		if a.By != "" {
+			detail += " · " + a.By
+		}
+	}
 	if m.draft.Group() && a.Rank != "" {
 		if detail != "" {
 			detail += " · "
@@ -421,7 +438,11 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		case model.Promote, model.Invite:
 			p.choose(a, l)
 		default:
-			m.profile(a.Chat)
+			if m.draft.CanRestrict(a) {
+				p.restrict(a)
+			} else {
+				m.profile(a.Chat)
+			}
 		}
 	}
 	// Asked for before the buttons are drawn, which take their clicks.
@@ -431,14 +452,14 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	}
 	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
 		switch {
-		case p.kind == model.Administrators || p.kind == model.Subscribers && m.draft.Group():
+		case p.kind == model.Administrators || m.draft.Group() && (p.kind == model.Subscribers || p.kind == model.Exceptions || p.kind == model.Blacklist):
 			return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
 		case p.removable(a):
 			return textButton(gtx, &b.remove, l.T("manage.kick"))
 		}
 		return layout.Dimensions{}
 	})
-	if p.kind <= model.Blacklist && (b.context(gtx, d.Size) || asked) {
+	if (p.kind <= model.Blacklist || p.kind == model.Exceptions) && (b.context(gtx, d.Size) || asked) {
 		p.actions(a, l)
 	}
 	return d
@@ -467,7 +488,7 @@ func (p *peoplePage) removePerson(a model.ChannelPerson, l localization.Catalog)
 		p.ban(a, l)
 		return
 	}
-	p.m.ask(p.personText(l, "unlistAsk", a), l.T("manage.kick"), func() { p.change(a, model.UnbanSubscriber, 0, nil) })
+	p.m.ask(p.personText(l, "unlistAsk", a), p.banAction(l), func() { p.change(a, model.UnbanSubscriber, 0, nil) })
 }
 
 func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
@@ -484,6 +505,15 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 	}
 	if m.draft.Allows(a, model.RemoveAdmin) {
 		items = append(items, manageAction{iconDelete, l.T("manage.removeAdmin"), func() { p.demote(a, l) }})
+	}
+	if m.draft.CanRestrict(a) {
+		items = append(items, manageAction{iconPrivacy, m.text(l, "restrict"), func() { p.restrict(a) }})
+	}
+	if p.kind == model.Exceptions && m.draft.Allows(a, model.ClearException) {
+		items = append(items, manageAction{iconDelete, m.text(l, "clearException"), func() { p.clearException(a, l) }})
+	}
+	if p.kind == model.Blacklist && m.draft.Group() && a.Chat.Kind == model.KindUser && m.draft.CanAddMembers() && m.draft.Allows(a, model.UnbanSubscriber) {
+		items = append(items, manageAction{iconAddAccount, m.text(l, "addBack"), func() { p.addBack(a, l) }})
 	}
 	if p.removable(a) {
 		text := "remove"
@@ -583,6 +613,9 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 		b := &m.draft
 		switch action {
 		case model.GrantAdmin:
+			if a.Restricted {
+				b.Restricted = max(0, b.Restricted-1)
+			}
 			if !a.Admin {
 				b.Admins++
 			}
@@ -602,6 +635,8 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 			if a.Member {
 				b.Members = max(0, b.Members-1)
 			}
+		case model.ClearException:
+			b.Restricted = max(0, b.Restricted-1)
 		case model.UnbanSubscriber:
 			b.Kicked = max(0, b.Kicked-1)
 		}
@@ -615,10 +650,7 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 			p.removePeople([]int64{a.Chat.ID})
 			return
 		}
-		for len(m.stack) > 2 {
-			m.back()
-		}
-		m.top().reload()
+		p.returnToList()
 	})
 }
 

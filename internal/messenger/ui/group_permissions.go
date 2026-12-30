@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"slices"
+	"time"
+
+	"gio-mw/token"
+	"gio-mw/widget/slider"
+	"gioui.org/layout"
+	"gioui.org/op"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+// permissionEditor is shared by the default and individual editors. Only
+// the former has slow mode, boosts and the lists of exceptions and removals.
+type permissionEditor struct {
+	*manageSection
+	m                  *managePage
+	rules              model.ChannelManage
+	value              model.GroupRestrictions
+	personal, expanded bool
+	expand             surface
+	slow               *slider.Slider
+	boost              *boostControls
+}
+
+func (m *managePage) permissions() *permissionEditor {
+	v := m.push("permissions")
+	b := m.original
+	e := &permissionEditor{manageSection: v, m: m, rules: b, value: b.Restrictions}
+	options := model.SlowModeValues()
+	if !model.ValidSlowMode(b.SlowMode) {
+		options = append(options, b.SlowMode)
+		slices.Sort(options)
+	}
+	e.slow = slider.StandardSlider(options, b.SlowMode, func(int) {})
+	e.boost = newBoostControls(min(model.MaxBoostsToLift, max(0, b.BoostsToLift)))
+	v.body = e.layout
+	v.update = e.update
+	v.apply = func() { e.save(e.draft()) }
+	v.valid = func() bool { return m.original.NextEdit(e.draft()) != model.ChannelClean }
+	return e
+}
+
+// A switch can change another row above it, including the media counter.
+// Apply the input before building any of the rows for this frame.
+func (e *permissionEditor) update(gtx layout.Context, _ localization.Catalog) {
+	for _, t := range e.toggles {
+		t.Update(gtx)
+	}
+	if e.expand.Clicked(gtx) {
+		e.expanded = !e.expanded
+	}
+	if e.boost != nil {
+		e.boost.on.Update(gtx)
+	}
+}
+
+// Start with the acknowledged snapshot, so saving here never sends the
+// title or username still being edited on the page behind this one.
+func (e *permissionEditor) draft() model.ChannelManage {
+	b := e.m.original
+	b.Restrictions, b.SlowMode = e.value, e.slow.GetValue()
+	b.BoostsToLift = e.boost.want
+	if !b.HasSendRestrictions() {
+		b.BoostsToLift = 0
+	}
+	return b
+}
+
+func (e *permissionEditor) save(b model.ChannelManage) {
+	m := e.m
+	step := m.original.NextEdit(b)
+	if step == model.ChannelClean {
+		m.back()
+		return
+	}
+	manageWrite(m, func(ctx context.Context) error {
+		return m.store.SaveChannel(ctx, m.id, step, b)
+	}, func(err error, l localization.Catalog) {
+		if err != nil {
+			m.toast(err, l)
+			return
+		}
+		m.original.Accept(step, b)
+		m.draft.Accept(step, b)
+		e.save(b)
+	})
+}
+
+var permissionKeys = map[model.Restriction]string{
+	model.RestrictText: "sendText", model.MediaPermissions: "sendMedia",
+	model.RestrictPhotos: "photos", model.RestrictVideos: "videos", model.RestrictRoundVideos: "roundVideos",
+	model.RestrictMusic: "music", model.RestrictVoice: "voices", model.RestrictFiles: "files",
+	model.StickerPermissions: "stickers", model.RestrictLinks: "embedLinks", model.RestrictPolls: "polls", model.RestrictReactions: "sendReactions",
+	model.RestrictInvite: "right8", model.RestrictTopics: "createTopics", model.RestrictPin: "pin",
+	model.RestrictRank: "ownTag", model.RestrictInfo: "right0",
+}
+
+func (e *permissionEditor) permission(l localization.Catalog, bit model.Restriction) layout.Widget {
+	key := permissionKeys[bit]
+	if e.personal && bit == model.RestrictRank {
+		key = "ownTagSingle"
+	}
+	title := e.m.text(l, key)
+	flags := e.rules.EffectiveRestrictions(e.value, e.personal)
+	on := flags&bit == 0
+	lock := e.rules.PermissionLock(bit, e.personal)
+	if bit == model.MediaPermissions {
+		on = flags&bit != bit
+	}
+	if lock == model.PermissionOpen {
+		return e.toggle(key, title, on, func(value bool) {
+			e.rules.SetPermission(&e.value, bit, value, e.personal)
+		})
+	}
+	reason := map[model.PermissionLock]string{
+		model.PermissionPublic: "publicLock", model.PermissionLinked: "linkedLock",
+		model.PermissionAdmin: "cantEdit", model.PermissionEveryone: "defaultLock",
+	}[lock]
+	return e.lockedToggle(key, title, on, e.m.text(l, reason))
+}
+
+// Leave the switch disabled and offer its explanation on the entire row.
+func (e *permissionEditor) lockedToggle(key, title string, on bool, why string) layout.Widget {
+	button := &e.item("lock-" + key).surface
+	draw := e.toggle(key, title, on, nil)
+	return func(gtx layout.Context) layout.Dimensions {
+		if button.Clicked(gtx) {
+			e.m.info.modal.Toast(why)
+		}
+		rec := op.Record(gtx.Ops)
+		d := draw(gtx)
+		call := rec.Stop()
+		area := image.Rectangle{Max: d.Size}.Inset(gtx.Dp(2))
+		return button.Layout(gtx, d.Size, surfaceStyle{button: title, content: scheme(gtx).Surface.OnColor, area: area, radius: gtx.Dp(10)}, func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return d
+		})
+	}
+}
+
+func permissionFraction(on, total int) string { return fmt.Sprintf("%d/%d", on, total) }
+
+func (e *permissionEditor) media(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	icon, action := iconExpandMore, "expandMedia"
+	if e.expanded {
+		icon, action = iconExpandLess, "collapseMedia"
+	}
+	flags := e.rules.EffectiveRestrictions(e.value, e.personal)
+	media := model.MediaPermissionRows()
+	count := permissionFraction(model.AllowedPermissions(flags, media), len(media))
+	rows := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, e.permission(l, model.MediaPermissions)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, count, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return navigationButtonColor(gtx, &e.expand, icon, e.m.text(l, action), scheme(gtx).Primary.Color)
+			}))
+	}}
+	if e.expanded {
+		for _, bit := range media {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 20}.Layout(gtx, e.permission(l, bit))
+			})
+		}
+	}
+	return manageColumn(gtx, rows...)
+}
+
+func (e *permissionEditor) controls(l localization.Catalog) layout.Widget {
+	var other []layout.Widget
+	for _, bit := range e.rules.OtherPermissionRows() {
+		other = append(other, e.permission(l, bit))
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return manageColumn(gtx, e.card(0, e.permission(l, model.RestrictText), func(gtx layout.Context) layout.Dimensions {
+			return e.media(gtx, l)
+		}), e.card(1, other...))
+	}
+}
+
+func (e *permissionEditor) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	m := e.m
+	b := e.draft()
+	e.slow.Label = m.text(l, "slow")
+	e.boost.boosts.Label = l.T("boost.free")
+	interval := l.T("manage.off")
+	if b.SlowMode > 0 {
+		interval = waitText(time.Duration(b.SlowMode)*time.Second, l)
+		if !model.ValidSlowMode(b.SlowMode) {
+			interval = l.Count("duration.seconds", b.SlowMode, nil)
+		}
+	}
+	slow := e.card(2, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 14, Right: 14, Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, m.text(l, "slow"), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, interval, token.TypestyleBodyMedium, scheme(gtx).Primary.Color, 1)
+				}))
+		})
+	}, func(gtx layout.Context) layout.Dimensions {
+		d := layout.Inset{Left: 16, Right: 16}.Layout(gtx, e.slow.Layout)
+		if b.SlowMode != e.slow.GetValue() {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return d
+	}, manageHint(m.text(l, "slowHint")))
+	var boosts layout.Widget
+	if b.HasSendRestrictions() {
+		boosts = e.card(3, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return e.boost.layout(gtx, l) })
+		})
+	}
+	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts,
+		e.card(4, e.row("exceptions", iconEdit, m.text(l, "exceptions"), groupDigits(b.Restricted), func() { m.people(model.Exceptions) }),
+			e.row("blacklist", iconBlock, m.text(l, "blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) })))
+}

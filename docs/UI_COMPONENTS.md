@@ -1367,6 +1367,18 @@ settings with it off are read with the three off
   a member, the type editor, reaction modes, links, requests and prompts.
   It also covers member and admin lists, pickers, searches, bulk selection,
   admin rights and the two list settings in a small group and a forum.
+  `permissionEditor` in `group_permissions.go` draws both the defaults
+  and a member's overrides. The media row has a switch and an independent
+  expand button. A locked switch explains the reason when clicked.
+  `model.GroupRestrictions` keeps the original flags and term separately
+  from what the inherited permissions disable on screen. Save uses
+  `NextEdit` and `Accept` to commit defaults, slow mode and the boost
+  threshold in order. `boostControls` is shared with the boosts page,
+  which retains its own delayed save. A member's term uses `calendar`
+  and `timePicker`. `peoplePage` keeps its parent when picking a member
+  for an exception, so a change returns to the list within permissions.
+  `GROUP_MANAGE_PNG_DIR` also covers media, locked permissions, boosts,
+  terms, exceptions, removed users and their confirmations.
   Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for

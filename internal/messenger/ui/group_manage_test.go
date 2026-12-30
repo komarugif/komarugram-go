@@ -58,15 +58,16 @@ func TestGroupManageHome(t *testing.T) {
 		rights               model.AdminRights
 		rows                 []string
 	}{
-		{true, true, true, 0, []string{"type", "reactions", "links", "admins", "members", "requests", "recent", "delete"}},
+		{true, true, true, 0, []string{"type", "reactions", "permissions", "links", "admins", "members", "requests", "recent", "delete"}},
 		{false, true, false, model.AdminAdd, []string{"links", "admins", "members", "requests", "recent"}},
+		{false, true, false, model.AdminBlock, []string{"permissions", "admins", "members", "recent"}},
 		{false, true, true, model.AdminInfo, []string{"reactions", "admins", "members", "recent"}},
 		{false, false, true, 0, []string{"admins", "members"}},
 	} {
 		m.draft.Creator, m.draft.Admin, m.draft.ChangeInfo, m.draft.Rights = role.creator, role.admin, role.info, role.rights
 		clear(m.top().rows)
 		h.frames(2)
-		for _, key := range []string{"type", "reactions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
+		for _, key := range []string{"type", "reactions", "permissions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
 			if (m.top().rows[key] != nil) != slices.Contains(role.rows, key) {
 				t.Errorf("role %+v, row %s", role, key)
 			}
@@ -371,6 +372,7 @@ func TestRenderGroupManage(t *testing.T) {
 				h = newColumnHarnessLanguage(t, size, lang)
 				h.dark = mode == "dark"
 				m = h.manageSupergroup(mockstore.DemoForum)
+				h.renderGroupPermissions(m, shot, hover, loaded)
 				members := m.people(model.Subscribers)
 				loaded()
 				shot("members")
