@@ -183,6 +183,8 @@ func (r *peerRights) setDiscussion(linked int64) {
 
 func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 	r.setDiscussion(f.LinkedChatID)
+	r.Unrestricted = f.BoostsUnrestrict > 0 && f.BoostsApplied >= f.BoostsUnrestrict
+	r.BoostsToLift = max(0, f.BoostsUnrestrict-f.BoostsApplied)
 	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
 }
 
@@ -213,8 +215,6 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		p.Metadata.rememberCount(c.GetParticipantsCount())
 		p.Rights.CanViewStats, p.Rights.StatsDC = c.CanViewStats, c.StatsDC
 		p.Rights.setGroupInfo(c)
-		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
-		p.Rights.BoostsToLift = max(0, c.BoostsUnrestrict-c.BoostsApplied)
 		s.history.setPeer(chat, p)
 		s.history.mu.Unlock()
 	}

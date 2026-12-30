@@ -3957,6 +3957,7 @@
 "manage_group.linked" = "New posts from this channel are automatically forwarded to the group.";
 "manage_group.linkedLock" = "This permission is unavailable in discussion groups.";
 "manage_group.memberPermissions" = "Member permissions";
+"manage_group.membersHidden" = "This group’s member list is hidden.";
 "manage_group.music" = "Music";
 "manage_group.name" = "Group name";
 "manage_group.none" = "No reactions";

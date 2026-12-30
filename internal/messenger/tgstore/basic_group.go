@@ -18,52 +18,69 @@ func basicReactions(f *tg.ChatFull, max int) model.AllowedReactions {
 	return a
 }
 
-func (s *Store) basicManage(ctx context.Context, api *tg.Client, id, chat int64) (model.ChannelManage, error) {
-	var m model.ChannelManage
+func (s *Store) readBasicGroup(ctx context.Context, api *tg.Client, id, chat int64, membersOnly bool) (model.GroupRoster, error) {
+	var result model.GroupRoster
 	rev := s.ManageRevision(id)
 	data, err := api.MessagesGetFullChat(ctx, chat)
 	if err != nil {
-		return m, err
+		return result, err
 	}
 	s.rememberPeers(data.Users, data.Chats)
 	f, ok := data.FullChat.(*tg.ChatFull)
 	if !ok || f.ID != chat {
-		return m, model.ErrChatInaccessible
+		return result, model.ErrChatInaccessible
 	}
 	p := s.managePeer(id)
-	m, ok = p.management()
+	m, ok := p.management()
+	if membersOnly {
+		ok = p.groupMember()
+	}
 	if !ok {
-		return m, model.ErrChatInaccessible
+		return result, model.ErrChatInaccessible
 	}
 	m.Limits = s.manageLimits()
 	m.About, m.Requests, m.CanSetUsername = f.About, f.RequestsPending, f.CanSetUsername
 	m.Reactions = basicReactions(f, m.Limits.ReactionMax)
 	access := memberAccess{revision: rev}
-	if list, ok := f.Participants.(*tg.ChatParticipants); ok && list.ChatID == chat {
-		m.CanViewMembers, access.view = true, true
-		m.Members = len(list.Participants)
-		for _, raw := range list.Participants {
-			a := model.ChannelPerson{Member: true}
-			var user, by int64
-			switch v := raw.(type) {
-			case *tg.ChatParticipantCreator:
-				user, a.Rank, a.Admin, a.Owner, a.Rights = v.UserID, v.Rank, true, true, model.BasicAdminRights|model.AdminGrant
-			case *tg.ChatParticipantAdmin:
-				user, a.Rank, a.Date, by = v.UserID, v.Rank, v.Date, v.InviterID
-				a.Admin, a.CanEdit, a.Rights = true, m.Creator, model.BasicAdminRights
-			case *tg.ChatParticipant:
-				user, a.Rank, a.Date = v.UserID, v.Rank, v.Date
-			default:
-				continue
-			}
-			a.Chat = s.personChat(user)
-			a.Self = user == s.Me().ID || s.managePeer(user).Rights.Self
-			if a.Admin {
-				m.Admins++
-			}
-			if by != 0 {
-				a.By = s.managePeer(by).Name
-			}
+	var participants []tg.ChatParticipantClass
+	switch list := f.Participants.(type) {
+	case *tg.ChatParticipants:
+		if list.ChatID == chat {
+			participants = list.Participants
+			m.CanViewMembers, access.view = true, true
+			m.Members = len(participants)
+		}
+	case *tg.ChatParticipantsForbidden:
+		if list.ChatID == chat && list.SelfParticipant != nil {
+			participants = []tg.ChatParticipantClass{list.SelfParticipant}
+		}
+	}
+	for _, raw := range participants {
+		a := model.ChannelPerson{Member: true}
+		var user, by int64
+		switch v := raw.(type) {
+		case *tg.ChatParticipantCreator:
+			user, a.Rank, a.Admin, a.Owner, a.Rights = v.UserID, v.Rank, true, true, model.BasicAdminRights|model.AdminGrant
+		case *tg.ChatParticipantAdmin:
+			user, a.Rank, a.Date, by = v.UserID, v.Rank, v.Date, v.InviterID
+			a.Admin, a.CanEdit, a.Rights = true, m.Creator, model.BasicAdminRights
+		case *tg.ChatParticipant:
+			user, a.Rank, a.Date = v.UserID, v.Rank, v.Date
+		default:
+			continue
+		}
+		a.Chat = s.personChat(user)
+		a.Self = user == s.Me().ID || s.managePeer(user).Rights.Self
+		if a.Admin {
+			m.Admins++
+		}
+		if by != 0 {
+			a.By = s.managePeer(by).Name
+		}
+		if a.Self {
+			result.Self = a
+		}
+		if access.view {
 			access.basic = append(access.basic, a)
 		}
 	}
@@ -74,8 +91,11 @@ func (s *Store) basicManage(ctx context.Context, api *tg.Client, id, chat int64)
 	}
 	c.manageView[id] = access
 	c.mu.Unlock()
-	s.manageInvites(ctx, api, p, f.ExportedInvite, &m)
-	return m, nil
+	if !membersOnly {
+		s.manageInvites(ctx, api, p, f.ExportedInvite, &m)
+	}
+	result.Group = m
+	return result, nil
 }
 
 // The basic roster is a single snapshot. Typing in search never fetches a
@@ -91,14 +111,20 @@ func (s *Store) basicPeople(ctx context.Context, id int64, kind model.PeopleKind
 	stale := !loaded || access.revision != c.manageRev[id]
 	c.mu.Unlock()
 	if stale {
-		if _, err := s.ChannelManage(ctx, id); err != nil {
+		var err error
+		if kind == model.Subscribers {
+			_, err = s.GroupRoster(ctx, id)
+		} else {
+			_, err = s.ChannelManage(ctx, id)
+		}
+		if err != nil {
 			return page, err
 		}
 		c.mu.Lock()
 		access = c.manageView[id]
 		c.mu.Unlock()
 	}
-	m, ok := c.peopleAccess(id)
+	m, ok := c.peopleAccess(id, kind == model.Subscribers)
 	if !ok || !m.CanList(kind) {
 		return page, model.ErrChatInaccessible
 	}

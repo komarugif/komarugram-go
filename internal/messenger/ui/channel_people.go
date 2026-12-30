@@ -146,6 +146,8 @@ type peoplePage struct {
 	store           model.ChannelPeople
 	kind            model.PeopleKind
 	parent          *peoplePage
+	directory       model.GroupDirectory
+	self            model.ChannelPerson
 	people          []model.ChannelPerson
 	buttons         map[int64]*personButtons
 	search          widget.Editor
@@ -157,8 +159,14 @@ type peoplePage struct {
 }
 
 func (m *managePage) people(k model.PeopleKind) *peoplePage {
+	p := m.newPeople(k, m.store.(model.ChannelPeople))
+	p.reload()
+	return p
+}
+
+func (m *managePage) newPeople(k model.PeopleKind, store model.ChannelPeople) *peoplePage {
 	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "invite", "exceptions", "addException"}[k])
-	p := &peoplePage{manageSection: v, m: m, store: m.store.(model.ChannelPeople), kind: k, buttons: map[int64]*personButtons{}}
+	p := &peoplePage{manageSection: v, m: m, store: store, kind: k, buttons: map[int64]*personButtons{}}
 	if (k == model.Subscribers || k == model.Blacklist) && m.draft.Can(model.AdminBlock) {
 		p.bans = &banPicker{unblock: k == model.Blacklist}
 		p.bans.list.reset()
@@ -171,7 +179,6 @@ func (m *managePage) people(k model.PeopleKind) *peoplePage {
 	v.reload = func() { p.load(false, false) }
 	v.body = p.layout
 	v.update = p.edit
-	v.reload()
 	return p
 }
 
@@ -202,6 +209,9 @@ func (p *peoplePage) load(more, delay bool) {
 		}
 		if offset == 0 && q == "" {
 			p.maximum = page.Max
+			if p.directory != nil && p.self.Member {
+				p.people = append(p.people, p.self)
+			}
 		}
 		p.more, p.offset = page.More, page.Offset
 		seen := map[int64]bool{}
@@ -223,7 +233,7 @@ func (p *peoplePage) load(more, delay bool) {
 				seen[a.Chat.ID] = true
 			}
 		}
-		if candidates > 0 && len(p.people) == before {
+		if offset > 0 && candidates > 0 && len(p.people) == before {
 			// The same people once more: Telegram has no others, and the
 			// end of the list would ask for them for ever.
 			p.more = false
@@ -233,6 +243,15 @@ func (p *peoplePage) load(more, delay bool) {
 }
 
 func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
+	if p.directory != nil {
+		if p.job == nil && p.m.revision != p.directory.ManageRevision(p.m.id) {
+			p.reload()
+			return
+		}
+		if !p.m.draft.CanList(model.Subscribers) {
+			return
+		}
+	}
 	if p.keys.Entered(fieldSubmitted(gtx, &p.search)) && len(p.people) > 0 {
 		p.keys.EnterFirst()
 	}
@@ -294,6 +313,12 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { p.picker(model.Promote) }))
 		}
 	case model.Subscribers:
+		if p.directory != nil {
+			if !b.CanList(model.Subscribers) {
+				return p.hiddenMembers(gtx, l)
+			}
+			break
+		}
 		if b.ShowsGroupOption(model.HideMembers) {
 			rows = append(rows, p.groupOption(model.HideMembers, l))
 		}
@@ -403,7 +428,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		if p.kind != model.Administrators || a.Rank == "" {
 			detail = m.text(l, "admin")
 		}
-	} else if a.By != "" {
+	} else if a.By != "" && p.directory == nil {
 		key := "by"
 		if a.Banned {
 			key = "kicked"
@@ -432,6 +457,9 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	if b == nil {
 		b = new(personButtons)
 		p.buttons[a.Chat.ID] = b
+	}
+	if p.directory != nil {
+		return p.directoryRow(gtx, l, a, detail, b)
 	}
 	if b.open.Clicked(gtx) {
 		switch p.kind {

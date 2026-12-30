@@ -88,7 +88,7 @@ func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson 
 }
 
 func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q string, offset int) (page model.PeoplePage, err error) {
-	m, ok := s.history.peopleAccess(id)
+	m, ok := s.history.peopleAccess(id, kind == model.Subscribers)
 	if ok && m.Kind == model.BasicGroup {
 		return s.basicPeople(ctx, id, kind, q, offset)
 	}
@@ -105,7 +105,7 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 	if m.Group() {
 		page.Max = 200000
 	}
-	if kind == model.Subscribers && offset == 0 && q == "" && m.CanAddMembers() {
+	if kind == model.Subscribers && offset == 0 && q == "" && m.CanAddMembers() && s.CanManage(id) {
 		if cfg, e := api.HelpGetConfig(ctx); e == nil {
 			if m.Group() && cfg.MegagroupSizeMax > 0 {
 				page.Max = cfg.MegagroupSizeMax
@@ -271,7 +271,7 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, person model.Channel
 }
 
 func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOption, on bool) error {
-	m, ok := s.history.peopleAccess(id)
+	m, ok := s.history.peopleAccess(id, false)
 	m.Limits = s.manageLimits()
 	if !ok || !m.CanSetGroupOption(k, on) {
 		return model.ErrChatInaccessible
@@ -311,11 +311,19 @@ func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOptio
 // SetMemberTag rechecks the target (an admin may have been promoted while
 // the editor was open) and our own rights before issuing the write.
 func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerson, tag string) error {
-	m, ok := s.managePeer(id).management()
-	if !ok || !m.CanEditTag(a) || tag != strings.TrimSpace(model.FilterMemberTag(tag)) {
+	group := s.managePeer(id)
+	m, manage := group.management()
+	self := a.Chat.ID == s.Me().ID && a.Chat.ID != 0
+	if !group.groupMember() || (!self && !manage) || a.Self != self || !m.CanEditTag(a) || tag != strings.TrimSpace(model.FilterMemberTag(tag)) {
 		return model.ErrChatInaccessible
 	}
-	target, err := s.lookupParticipant(ctx, id, a.Chat, m)
+	var target model.ChannelPerson
+	var err error
+	if self {
+		target, err = s.ownParticipant(ctx, id, m)
+	} else {
+		target, err = s.lookupParticipant(ctx, id, a.Chat, m)
+	}
 	if err != nil {
 		return err
 	}
@@ -324,13 +332,21 @@ func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerso
 		return err
 	}
 	defer done()
-	m, ok = s.managePeer(id).management()
-	peer := s.managePeer(a.Chat.ID)
-	if !ok || target.Chat.ID != a.Chat.ID || !m.CanEditTag(target) || peer.Kind != "user" || peer.ID == 0 {
+	group = s.managePeer(id)
+	m, manage = group.management()
+	if !group.groupMember() || (!self && !manage) || target.Chat.ID != a.Chat.ID || target.Self != self || !m.CanEditTag(target) {
 		return model.ErrChatInaccessible
 	}
+	var participant tg.InputPeerClass = &tg.InputPeerSelf{}
+	if !self {
+		peer := s.managePeer(a.Chat.ID)
+		if peer.Kind != "user" || peer.ID == 0 || peer.Rights.Self {
+			return model.ErrChatInaccessible
+		}
+		participant = peer.input()
+	}
 	updates, err := api.MessagesEditChatParticipantRank(ctx, &tg.MessagesEditChatParticipantRankRequest{
-		Peer: p.input(), Participant: peer.input(), Rank: tag,
+		Peer: p.input(), Participant: participant, Rank: tag,
 	})
 	if err = s.channelChanged(ctx, id, updates, err); err != nil {
 		return err

@@ -94,7 +94,8 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 	}
 	defer done()
 	if p.Kind == "chat" {
-		return s.basicManage(ctx, api, chat, p.ID)
+		r, err := s.readBasicGroup(ctx, api, chat, p.ID, false)
+		return r.Group, err
 	}
 	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
@@ -199,10 +200,13 @@ func (c *conversation) rememberMemberAccess(chat int64, m model.ChannelManage) {
 }
 
 // Check the current rights even when the list was opened before an update.
-func (c *conversation) peopleAccess(chat int64) (model.ChannelManage, bool) {
+func (c *conversation) peopleAccess(chat int64, roster bool) (model.ChannelManage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	m, ok := c.peers[chat].management()
+	if roster && c.peers[chat].groupMember() {
+		ok = true
+	}
 	v := c.manageView[chat]
 	m.CanViewMembers, m.MembersHidden, m.AntiSpam = v.view, v.hidden, v.antiSpam
 	return m, ok

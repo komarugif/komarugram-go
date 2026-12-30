@@ -4158,6 +4158,7 @@
 "manage_group.linked" = "Новые публикации из этого канала автоматически пересылаются в группу.";
 "manage_group.linkedLock" = "Это разрешение недоступно в группе обсуждения канала.";
 "manage_group.memberPermissions" = "Права участника";
+"manage_group.membersHidden" = "Список участников этой группы скрыт.";
 "manage_group.music" = "Музыка";
 "manage_group.name" = "Название группы";
 "manage_group.none" = "Отключить реакции";

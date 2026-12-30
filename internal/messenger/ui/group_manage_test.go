@@ -492,6 +492,10 @@ func TestRenderGroupManage(t *testing.T) {
 				waitFor(t, "migration", h.frame, m.question.Entered)
 				shot("basic-confirm")
 				hover("convert", m.text(l, "convert"))
+
+				h = newColumnHarnessLanguage(t, size, lang)
+				h.dark = mode == "dark"
+				h.renderDirectory(shot, hover)
 			})
 		})
 	}

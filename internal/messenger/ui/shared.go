@@ -44,6 +44,7 @@ type chatInfo struct {
 	manage       *managePage
 	photo        photoChange
 	manageEdit   surface
+	members      settingsItem
 	manageOpen   func(model.Chat, bool)
 	manageDelete func(model.Chat)
 	// askBoosts tells that a channel lacks a level, and asks for boosts; nil
@@ -735,6 +736,9 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.updatePhoto(gtx, l) {
 		return true
 	}
+	if p.members.click.Clicked(gtx) && !p.inSection() {
+		p.openMembers()
+	}
 	if p.manageEdit.Clicked(gtx) {
 		p.openManagement()
 	}
@@ -1088,6 +1092,21 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return p.cardHeights[4].Card(gtx, func(gtx layout.Context) layout.Dimensions {
 						return p.goToChat.Layout(gtx, iconChats, l.T("info.open_chat"), l.T("info.open_chat_new"))
+					}, 6)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.groupDirectory() == nil {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return card(gtx, func(gtx layout.Context) layout.Dimensions {
+						count := ""
+						if p.chat.Members > 0 {
+							count = groupDigits(p.chat.Members)
+						}
+						p.members.alignValue = true
+						return p.members.Layout(gtx, iconGroups, l.T("manage_group.subscribers"), count)
 					}, 6)
 				})
 			}),

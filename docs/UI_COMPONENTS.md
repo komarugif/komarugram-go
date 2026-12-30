@@ -1396,6 +1396,11 @@ settings with it off are read with the three off
   Enabling topics makes history visible first. Turning topics back off
   before saving restores the draft choice. The locked switch explains
   the link or the minimum group size. The demo links group 3 to channel 4.
+  The group profile opens the member list directly (`group_roster.go`),
+  even for accounts that cannot manage the group. The directory uses
+  the same search and paginated list, with the account first and no
+  administrative actions. A hidden roster can still show the account
+  and its own tag. Demo groups 7 and 10 show the non-admin view.
   The participant menu opens the member tag editor (`group_tag.go`)
   in either kind of group. Its message preview uses the sender colour
   and a badge. Removing the tag clears the field until Save. The write

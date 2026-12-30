@@ -38,6 +38,9 @@ func (p *peoplePage) editTag(a model.ChannelPerson) *textField {
 				m.toast(err, l)
 				return
 			}
+			if a.Self && p.directory != nil {
+				p.self.Rank = tag
+			}
 			// Preserve the search and scroll position, including on later pages.
 			for i, x := range p.people {
 				if x.Chat.ID == a.Chat.ID {

@@ -284,3 +284,54 @@ func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerso
 	}
 	return model.ErrChatInaccessible
 }
+
+// The neighbours and the book club exercise membership without admin rights.
+func (s *Store) HasGroupRoster(id int64) bool {
+	if id == 7 || id == 10 {
+		return true
+	}
+	kind, ok := s.ManageKind(id)
+	return ok && kind == model.KindGroup
+}
+
+func (s *Store) GroupRoster(ctx context.Context, id int64) (model.GroupRoster, error) {
+	if !s.HasGroupRoster(id) {
+		return model.GroupRoster{}, model.ErrChatInaccessible
+	}
+	if s.CanManage(id) {
+		if _, err := s.ChannelManage(ctx, id); err != nil {
+			return model.GroupRoster{}, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.managed == nil {
+		s.managed = make(map[int64]*managedChat)
+	}
+	state := s.managed[id]
+	if state == nil {
+		for _, chat := range s.chats {
+			if chat.ID != id {
+				continue
+			}
+			kind := model.Supergroup
+			if id == 10 {
+				kind = model.BasicGroup
+			}
+			state = &managedChat{ChannelManage: model.ChannelManage{Kind: kind, Title: chat.Title, Members: chat.Members, CanViewMembers: true}}
+			state.Restrictions.Flags = model.RestrictInfo | model.RestrictInvite
+			s.initRoster(state)
+			state.roster[0] = model.ChannelPerson{Chat: s.myself(), Member: true, Self: true}
+			state.roster[1].Owner = true
+			state.roster[1].CanEdit = false
+			state.roster[1].By = ""
+			s.managed[id] = state
+			break
+		}
+	}
+	if state == nil {
+		return model.GroupRoster{}, model.ErrChatInaccessible
+	}
+	s.initRoster(state)
+	return model.GroupRoster{Group: state.ChannelManage, Self: state.roster[0]}, ctx.Err()
+}

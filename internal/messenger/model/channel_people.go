@@ -30,6 +30,20 @@ type ChannelPerson struct {
 	Date                                        int
 }
 
+// GroupRoster describes the member view of a group. The account's own
+// participant is independent of the first page and of list visibility.
+type GroupRoster struct {
+	Group ChannelManage
+	Self  ChannelPerson
+}
+
+type GroupDirectory interface {
+	ChannelPeople
+	HasGroupRoster(int64) bool
+	ManageRevision(int64) uint64
+	GroupRoster(context.Context, int64) (GroupRoster, error)
+}
+
 type PeoplePage struct {
 	People      []ChannelPerson
 	Offset, Max int
