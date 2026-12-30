@@ -1408,7 +1408,13 @@ settings with it off are read with the three off
   Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for
-  actions. The blocked list, channel participants and join requests use it.
+  actions. The blocked list, admin list and join requests use it.
+  Channel subscribers and both group member lists use `memberRow`
+  (`member_row.go`). One surface spans the row including the action,
+  which takes its own clicks. Activity comes from cached presence and
+  follows the online visibility setting. The tag is right-aligned, in a
+  green pill for admins and owners. When the name needs the first line
+  the tag moves beside the status, which can elide to make room.
 - **A chat's info** (`shared.go`, `profile_cover.go`,
   `collectible_username.go`): a `modal` whose first page scrolls under its
   header, which shows the name only once the cover's has gone under it.

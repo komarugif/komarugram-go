@@ -421,6 +421,14 @@ func (p *chatInfo) leaveDraft(exit func()) bool {
 
 func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a model.ChannelPerson) layout.Dimensions {
 	m := p.m
+	b := p.buttons[a.Chat.ID]
+	if b == nil {
+		b = new(personButtons)
+		p.buttons[a.Chat.ID] = b
+	}
+	if p.kind == model.Subscribers {
+		return p.memberRow(gtx, l, a, b)
+	}
 	detail := ""
 	if a.Owner {
 		detail = l.T("manage.owner")
@@ -428,7 +436,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		if p.kind != model.Administrators || a.Rank == "" {
 			detail = m.text(l, "admin")
 		}
-	} else if a.By != "" && p.directory == nil {
+	} else if a.By != "" {
 		key := "by"
 		if a.Banned {
 			key = "kicked"
@@ -453,14 +461,6 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	if p.picking() {
 		return p.bans.row(gtx, m, a, detail, l)
 	}
-	b := p.buttons[a.Chat.ID]
-	if b == nil {
-		b = new(personButtons)
-		p.buttons[a.Chat.ID] = b
-	}
-	if p.directory != nil {
-		return p.directoryRow(gtx, l, a, detail, b)
-	}
 	if b.open.Clicked(gtx) {
 		switch p.kind {
 		case model.Administrators:
@@ -482,7 +482,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	}
 	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
 		switch {
-		case p.kind == model.Administrators || m.draft.Group() && (p.kind == model.Subscribers || p.kind == model.Exceptions || p.kind == model.Blacklist):
+		case p.kind == model.Administrators || m.draft.Group() && (p.kind == model.Exceptions || p.kind == model.Blacklist):
 			return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
 		case p.removable(a):
 			return textButton(gtx, &b.remove, l.T("manage.kick"))

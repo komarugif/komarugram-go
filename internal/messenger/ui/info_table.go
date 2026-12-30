@@ -120,13 +120,16 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int) layout.Dimens
 
 // infoBadge is the pill after a value of an infoTable.
 func infoBadge(gtx layout.Context, text string) layout.Dimensions {
-	sc := scheme(gtx)
+	return coloredInfoBadge(gtx, text, scheme(gtx).Primary.Color)
+}
+
+func coloredInfoBadge(gtx layout.Context, text string, col token.MatColor) layout.Dimensions {
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, text, token.TypestyleLabelSmall, sc.Primary.Color, 1)
+		return label(gtx, text, token.TypestyleLabelSmall, col, 1)
 	})
 	call := macro.Stop()
-	fillRounded(gtx, sc.Primary.Color.SetOpacity(.16), dims.Size, dims.Size.Y/2)
+	fillRounded(gtx, col.SetOpacity(.16), dims.Size, dims.Size.Y/2)
 	call.Add(gtx.Ops)
 	return dims
 }

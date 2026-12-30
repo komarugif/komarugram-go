@@ -62,25 +62,3 @@ func (p *peoplePage) hiddenMembers(gtx layout.Context, l localization.Catalog) l
 		return manageColumn(gtx, own, manageHint(p.m.text(l, "membersHidden")))
 	})
 }
-
-func (p *peoplePage) directoryRow(gtx layout.Context, l localization.Catalog, a model.ChannelPerson, detail string, b *personButtons) layout.Dimensions {
-	edit := a.Self && p.m.original.CanEditTag(a)
-	action := "editMyTag"
-	if edit && a.Rank == "" {
-		action = "addMyTag"
-		detail = p.m.text(l, action)
-	}
-	if b.open.Clicked(gtx) || b.more.Clicked(gtx) {
-		if edit {
-			p.editTag(a)
-		} else {
-			p.m.profile(a.Chat)
-		}
-	}
-	return personRow(gtx, l, a.Chat, detail, p.m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
-		if !edit {
-			return layout.Dimensions{}
-		}
-		return navigationButtonColor(gtx, &b.more, iconEdit, p.m.text(l, action), scheme(gtx).Primary.Color)
-	})
-}

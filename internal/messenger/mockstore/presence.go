@@ -24,11 +24,19 @@ const (
 // online, the others were at times that show each way of telling it.
 func demoPresence(now time.Time) map[int64]model.Presence {
 	return map[int64]model.Presence{
-		2:  {Seen: model.SeenAt, At: now.Add(365 * 24 * time.Hour)},
-		5:  {Seen: model.SeenAt, At: now.Add(-25 * time.Minute)},
-		9:  {Seen: model.SeenAt, At: now.Add(-30 * time.Hour)},
-		12: {Seen: model.SeenRecently},
-		15: {Seen: model.SeenLongAgo},
+		5000000001: {Seen: model.SeenAt, At: now.Add(365 * 24 * time.Hour)},
+		501:        {Seen: model.SeenAt, At: now.Add(-2 * time.Minute)},
+		503:        {Seen: model.SeenAt, At: now.Add(-10 * time.Second)},
+		504:        {Seen: model.SeenAt, At: now.Add(-3 * time.Hour)},
+		505:        {Seen: model.SeenLastWeek},
+		506:        {Seen: model.SeenLastMonth},
+		507:        {Seen: model.SeenAt, At: now.Add(-14 * time.Minute)},
+		508:        {Seen: model.SeenAt, At: now.Add(time.Hour)},
+		2:          {Seen: model.SeenAt, At: now.Add(365 * 24 * time.Hour)},
+		5:          {Seen: model.SeenAt, At: now.Add(-25 * time.Minute)},
+		9:          {Seen: model.SeenAt, At: now.Add(-30 * time.Hour)},
+		12:         {Seen: model.SeenRecently},
+		15:         {Seen: model.SeenLongAgo},
 	}
 }
 

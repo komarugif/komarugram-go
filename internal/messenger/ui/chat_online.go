@@ -42,6 +42,15 @@ func (p *chatPage) chatStatusLine(gtx layout.Context, c model.Chat, full bool, l
 		return p.chatStatusOnline(c, gtx.Now, l), false
 	}
 	source.RefreshPresence(c.ID)
+	return cachedPresenceLine(gtx, source, c, full, l)
+}
+
+// Lists already receive users and status updates from Telegram. Drawing a
+// page should not start a separate users.getUsers request for every row.
+func cachedPresenceLine(gtx layout.Context, source model.PresenceSource, c model.Chat, full bool, l localization.Catalog) (string, bool) {
+	if c.Kind != model.KindUser || source == nil || calmOf(gtx)&calmOnline != 0 {
+		return chatStatus(c, l), false
+	}
 	presence, known := source.Presence(c.ID)
 	if !known {
 		return chatStatus(c, l), false

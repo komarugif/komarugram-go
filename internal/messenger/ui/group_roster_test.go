@@ -59,6 +59,7 @@ func (h *columnHarness) saveOwnTag(m *managePage) {
 
 type hiddenDirectory struct {
 	model.SharedMediaSource
+	model.PresenceSource
 	model.GroupDirectory
 	blocked bool
 }
@@ -106,7 +107,7 @@ func TestGroupDirectoryHidden(t *testing.T) {
 	for _, blocked := range []bool{false, true} {
 		h := newColumnHarness(t, phoneSize)
 		p := h.memberProfile(7)
-		p.source = hiddenDirectory{p.source, p.groupDirectory(), blocked}
+		p.source = hiddenDirectory{p.source, p.source.(model.PresenceSource), p.groupDirectory(), blocked}
 		m := h.showDirectory()
 		l := h.a.catalog()
 		if h.shows("Анна Смирнова") || !h.shows(m.text(l, "membersHidden")) || h.shows(m.text(l, "addMyTag")) == blocked {
@@ -132,8 +133,9 @@ func (h *columnHarness) renderDirectory(shot func(string), hover func(string, st
 	shot("directory-tag")
 	h.saveOwnTag(m)
 	shot("directory-saved")
+	hover("directory-edit", m.text(l, "editMyTag"))
 	m.back()
-	p.source = hiddenDirectory{p.source, p.groupDirectory(), false}
+	p.source = hiddenDirectory{p.source, p.source.(model.PresenceSource), p.groupDirectory(), false}
 	h.frames(4)
 	h.showDirectory()
 	shot("directory-hidden")

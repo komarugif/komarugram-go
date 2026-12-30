@@ -372,12 +372,18 @@ func TestRenderGroupManage(t *testing.T) {
 
 				// The larger forum has topics and enough members for both switches.
 				h = newColumnHarnessLanguage(t, size, lang)
+				h.useMemberClock()
 				h.dark = mode == "dark"
 				m = h.manageSupergroup(mockstore.DemoForum)
 				h.renderGroupPermissions(m, shot, hover, loaded)
 				members := m.people(model.Subscribers)
 				loaded()
 				shot("members")
+				original := members.people[1]
+				members.people[1].Chat.Title = "Елена Волкова · Команда разработки"
+				members.people[1].Rank = "Главный редактор"
+				shot("members-long")
+				members.people[1] = original
 				hover("hide-members", m.text(l, "hideMembers"))
 				h.tap(m.text(l, "hideMembers"))
 				loaded()
@@ -466,6 +472,7 @@ func TestRenderGroupManage(t *testing.T) {
 					m.back()
 				}
 				h = newColumnHarnessLanguage(t, size, lang)
+				h.useMemberClock()
 				h.dark = mode == "dark"
 				m = h.manageSupergroup(mockstore.DemoBasicGroup)
 				shot("basic-home")
@@ -494,6 +501,7 @@ func TestRenderGroupManage(t *testing.T) {
 				hover("convert", m.text(l, "convert"))
 
 				h = newColumnHarnessLanguage(t, size, lang)
+				h.useMemberClock()
 				h.dark = mode == "dark"
 				h.renderDirectory(shot, hover)
 			})
