@@ -40,7 +40,7 @@ type widgets struct {
 	pickerView         *pickerView
 	pickerEdge         *bar
 	asked              *dialogView
-	prompt             *bar
+	prompt, files      *bar
 	refused            *bar
 	settings, accounts *menu
 	helpPage           *tview.TextView
@@ -60,6 +60,7 @@ type arrangement struct {
 	searching            bool
 	composer             *tview.TextArea
 	composerRows         int
+	filesRows            int
 	// docked has the picker in a column of its own.
 	docked bool
 }
@@ -270,6 +271,9 @@ func (v *view) Draw(screen tcell.Screen) {
 	// tview draws what has the keys last, and the line of the keys tells of it.
 	a.status.Draw(screen)
 	a.drawComposed(screen)
+	if a.composerShown() && a.focus == a.arranged.composer && a.attachedTo().keys {
+		screen.HideCursor()
+	}
 	if a.panel != nil {
 		// Under the title, over the keys.
 		a.panelView.draw(screen, image.Rect(x, y+1, x+w, y+h-1))
@@ -299,10 +303,22 @@ func (v *view) PasteHandler() func(string, func(tview.Primitive)) {
 	if v.a.panel != nil {
 		return v.a.panelView.field.PasteHandler()
 	}
+	into := v.Flex.PasteHandler()
 	if v.a.picker.field.HasFocus() {
-		return v.a.picker.field.PasteHandler()
+		into = v.a.picker.field.PasteHandler()
 	}
-	return v.Flex.PasteHandler()
+	return func(text string, focus func(tview.Primitive)) {
+		// Files go with what is written wherever the keys are: they are dropped
+		// on the terminal, not on the field.
+		if v.a.composerShown() && v.a.dialog == nil {
+			if v.a.attachPasted(text) {
+				v.a.setFocus()
+				return
+			}
+			v.a.attachedTo().keys = false
+		}
+		into(text, focus)
+	}
 }
 
 // refresh gives the widgets what the client and its store have now.
@@ -362,7 +378,9 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 			} else if n.docked = a.picker.open && a.picker.docked; n.docked {
 				chatWidth -= pickerWidth + 1
 			}
-			n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l)
+			if n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l); n.composer != nil {
+				n.filesRows = a.layFiles(chatWidth-2, max(min(maxFilesRows, h/4), 1))
+			}
 		}
 		if n != a.arranged {
 			a.arrange(n)
@@ -392,6 +410,9 @@ func (a *App) arrange(n arrangement) {
 		if n.composer == nil {
 			a.opened.AddItem(a.refused, n.composerRows, 0, false)
 		} else {
+			if n.filesRows > 0 {
+				a.opened.AddItem(tview.NewFlex().AddItem(nil, 2, 0, false).AddItem(a.files, 0, 1, false), n.filesRows, 0, false)
+			}
 			a.opened.AddItem(tview.NewFlex().AddItem(a.prompt, 2, 0, false).AddItem(n.composer, 0, 1, true), n.composerRows, 0, false)
 		}
 	} else {
@@ -481,9 +502,16 @@ func (a *App) statusLine() line {
 	case a.inChat:
 		hint = "cli.hint_chat"
 		if a.chat != nil {
+			if a.composerShown() && a.chat.selected == 0 {
+				if f := a.attachedTo(); f.keys {
+					hint = "cli.hint_files"
+				} else if len(f.files) > 0 {
+					hint = "cli.hint_attached"
+				}
+			}
 			if k, ok := a.chat.chosenLink(); ok {
 				key := "cli.link_open"
-				if a.refusal(a.catalog()) == "" && a.composer().GetText() != "" {
+				if a.hasDraft() {
 					// Enter sends what is written.
 					key = "cli.link"
 				}
@@ -494,7 +522,7 @@ func (a *App) statusLine() line {
 			}
 			if m, ok := a.chat.part(a.chat.selected); ok && a.setOf(m) != nil {
 				key := "Enter"
-				if a.refusal(a.catalog()) == "" && a.composer().GetText() != "" {
+				if a.hasDraft() {
 					key = "Ctrl+O"
 				}
 				return styled(" "+a.catalog().Format("cli.hint_sticker", map[string]string{"key": key}), dim)
@@ -516,7 +544,7 @@ func helpText(l localization.Catalog) string {
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
 		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"?", "cli.help_title"}, {"q", "cli.help_quit"},
 		{"", "cli.help_chat"},
-		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"},
+		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"}, {"←", "cli.help_files"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
 		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
 		{"", "cli.help_picture"},

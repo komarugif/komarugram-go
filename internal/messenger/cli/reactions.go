@@ -144,7 +144,7 @@ func (a *App) reactionRows(v *chatView, m model.Message, w int) (rows []line, ar
 func (a *App) reactionHint(r model.Reaction) line {
 	key := "cli.react_add"
 	switch {
-	case a.refusal(a.catalog()) == "" && a.composer().GetText() != "":
+	case a.hasDraft():
 		// Enter sends what is written.
 		key = "cli.react"
 	case r.Chosen:

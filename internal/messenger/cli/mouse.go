@@ -120,6 +120,7 @@ func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
 		switch action {
 		case tview.MouseLeftDown:
 			a.inChat, a.dragged = true, field
+			a.attachedTo().keys = false
 			if a.picker.keys = false; !a.picker.docked {
 				a.closePicker()
 			}
@@ -188,6 +189,13 @@ func (a *App) chatMouse(x, y int, click bool, wheel int) {
 		return
 	}
 	a.inChat = true
+	if a.arranged.composer != nil {
+		if fx, fy, _, _ := a.files.GetRect(); a.arranged.filesRows > 0 && a.files.InRect(x, y) {
+			a.clickFile(x-fx, y-fy)
+			return
+		}
+		a.attachedTo().keys = false
+	}
 	left, top, _, h := a.history.GetRect()
 	switch row := y - top - 1; {
 	case row < 0:

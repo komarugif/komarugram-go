@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/terminal"
 )
 
@@ -363,6 +364,7 @@ func (a *App) buildChat() {
 		}
 		return out
 	})
+	a.files = newBar(plain, func(int) []line { return a.filesLines() })
 	a.opened = tview.NewFlex().SetDirection(tview.FlexRow)
 }
 
@@ -409,7 +411,13 @@ var newLine = tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModNone)
 // composerKey takes a key of the open chat with a field: those of writing go
 // on to field, the others to the history.
 func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.EventKey {
-	written := field.GetText()
+	if a.chat == nil {
+		return k
+	}
+	written, files := field.GetText(), a.attachedTo()
+	if files.keys && files.key(k) {
+		return nil
+	}
 	switch k.Key() {
 	case tcell.KeyCtrlJ:
 		return newLine
@@ -417,7 +425,7 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 		if k.Modifiers()&(tcell.ModAlt|tcell.ModShift|tcell.ModCtrl) != 0 {
 			return newLine
 		}
-		if strings.TrimSpace(written) != "" {
+		if strings.TrimSpace(written) != "" || len(files.files) > 0 {
 			a.send()
 			return nil
 		}
@@ -434,6 +442,11 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 		}
 	case tcell.KeyLeft, tcell.KeyRight:
 		if _, stops, stop := a.chat.chosenStops(); !manyStops(stops, stop) || k.Modifiers() != 0 {
+			if _, from, to := field.GetSelection(); k.Key() == tcell.KeyLeft && k.Modifiers() == 0 && from == 0 && to == 0 && len(files.files) > 0 {
+				a.chat.selected = 0
+				files.enter()
+				return nil
+			}
 			return k
 		}
 	case tcell.KeyEnd:
@@ -536,7 +549,7 @@ func (a *App) refusal(l localization.Catalog) string {
 // a store without an outbox, to be sent.
 const sendTimeout = 10 * time.Minute
 
-// send sends what is written.
+// send sends what is written, as the caption of the files when there are any.
 func (a *App) send() {
 	l := a.catalog()
 	if why := a.refusal(l); why != "" {
@@ -547,16 +560,33 @@ func (a *App) send() {
 	raw := field.GetText()
 	msg := model.OutgoingMessage{RandomID: model.RandomID()}
 	msg.Text, msg.Entities = a.written(raw)
+	files := a.attachedTo()
+	sent := files.files
+	if len(sent) > 0 {
+		msg.Files = &model.OutgoingFiles{Documents: true, Group: true}
+		for _, f := range sent {
+			msg.Files.Paths = append(msg.Files.Paths, f.path)
+		}
+		if strings.TrimSpace(msg.Text) == "" {
+			msg.Text, msg.Entities = "", nil
+		}
+		if over := sendfiles.CaptionLength(msg.Text) - sendfiles.CaptionLimit(a.session.Store); over > 0 {
+			a.tell(l.Count("files.caption_limit", over, nil))
+			return
+		}
+	}
 	if err := msg.Validate(); err != nil {
 		a.tell(l.T("composer.send_failed") + ": " + err.Error())
 		return
 	}
 	field.SetText("", false)
+	*files = attached{}
 	store := a.session.Store
 	a.deliver(msg, func() {
-		// The text comes back, unless another was begun.
-		if a.session != nil && a.session.Store == store && field.GetText() == "" {
+		// It comes back, unless another was begun.
+		if a.session != nil && a.session.Store == store && field.GetText() == "" && len(files.files) == 0 {
 			field.SetText(raw, true)
+			files.files = sent
 		}
 	})
 }
@@ -568,7 +598,12 @@ func (a *App) deliver(msg model.OutgoingMessage, failed func()) {
 	v.toEnd(store)
 	chat, ctx := v.chat.ID, a.ctx
 	refused := func(err error) {
-		a.tell(l.T("composer.send_failed") + ": " + err.Error())
+		why := l.T("composer.send_failed") + ": " + err.Error()
+		var ban *model.SendRestriction
+		if errors.As(err, &ban) {
+			why = l.SendRestriction(ban.Permissions, ban.Kind)
+		}
+		a.tell(why)
 		if failed != nil {
 			failed()
 		}

@@ -145,6 +145,7 @@ type App struct {
 	// it, for as long as the account is open.
 	views     map[int64]*chatView
 	composers map[int64]*tview.TextArea
+	attached  map[int64]*attached
 	filter    *filters.Filter
 	pictures  pictures
 	stickers  stickers
@@ -239,7 +240,7 @@ func newApp(o Options, later func(func())) *App {
 	if o.Viewable == nil {
 		o.Viewable = func(model.Message) bool { return false }
 	}
-	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, stopped: map[string]int{}, picker: newPicker(),
+	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, attached: map[int64]*attached{}, stopped: map[string]int{}, picker: newPicker(),
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
 	a.film = a.decode
 	if a.later = later; later == nil {
@@ -369,6 +370,7 @@ func (a *App) open(id string) {
 	}
 	if id != a.account {
 		clear(a.composers)
+		clear(a.attached)
 	}
 	a.opening, a.account = true, id
 	old := a.session

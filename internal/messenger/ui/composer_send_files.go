@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -335,19 +334,6 @@ func (b *filesBox) ready() bool {
 	return len(b.files) > 0
 }
 
-// captionLimit is how long a caption may be: more with Premium.
-func (c *messageComposer) captionLimit() int {
-	if source, ok := c.source.(model.PremiumSource); ok {
-		if limit := source.Premium().Limit("caption_length_limit"); limit > 0 {
-			return limit
-		}
-	}
-	return 1024
-}
-
-// captionLength is a text's length as Telegram counts it.
-func captionLength(text string) int { return len(utf16.Encode([]rune(text))) }
-
 // sendFiles sends what the box holds, once it can.
 func (c *messageComposer) sendFiles(l localization.Catalog) {
 	b := &c.files
@@ -355,7 +341,7 @@ func (c *messageComposer) sendFiles(l localization.Catalog) {
 		return
 	}
 	caption := strings.TrimSpace(b.caption.Text())
-	if over := captionLength(caption) - c.captionLimit(); over > 0 {
+	if over := sendfiles.CaptionLength(caption) - sendfiles.CaptionLimit(c.source); over > 0 {
 		b.modal.Toast(l.Count("files.caption_limit", over, nil))
 		return
 	}
@@ -662,8 +648,8 @@ func (b *filesBox) title(l localization.Catalog) string {
 func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l localization.Catalog, all []sendfiles.File, titled bool) layout.Dimensions {
 	b := &c.files
 	sc := scheme(gtx)
-	limit := c.captionLimit()
-	length := captionLength(strings.TrimSpace(b.caption.Text()))
+	limit := sendfiles.CaptionLimit(c.source)
+	length := sendfiles.CaptionLength(strings.TrimSpace(b.caption.Text()))
 	options := []layout.FlexChild{}
 	option := func(box *checkbox.Checkboxes[string], key, text string) {
 		options = append(options, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

@@ -27,6 +27,10 @@ type Screen struct {
 	tcell.Screen
 	focused func(bool)
 	pasting bool
+	// ahead are the events to give next, and after the one read past them, nil
+	// for none (typedPath).
+	ahead []tcell.Event
+	after tcell.Event
 	// colorless is a terminal of one color, and braille one that likely has
 	// the characters of Braille.
 	colorless, braille bool
@@ -219,7 +223,15 @@ func (s *Screen) EnableMouse(...tcell.MouseFlags) {
 // tview would leave it out.
 func (s *Screen) PollEvent() tcell.Event {
 	for {
-		e := s.Screen.PollEvent()
+		if len(s.ahead) > 0 {
+			e := s.ahead[0]
+			s.ahead = s.ahead[1:]
+			return e
+		}
+		e := s.after
+		if s.after = nil; e == nil {
+			e = s.Screen.PollEvent()
+		}
 		switch e := e.(type) {
 		case *tcell.EventFocus:
 			s.focused(e.Focused)
@@ -234,6 +246,9 @@ func (s *Screen) PollEvent() tcell.Event {
 				// Alt+Enter of a terminal without the newer key sequences:
 				// tcell takes its carriage return for Ctrl+M.
 				return tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModAlt)
+			}
+			if !s.pasting && beginsPath(e, runtime.GOOS) {
+				return s.typedPath(e)
 			}
 		}
 		return e

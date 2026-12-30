@@ -66,6 +66,8 @@ platforms' own behaviour.
   Pictures in pixels need a real terminal: `QT_QPA_PLATFORM=xcb konsole
   --separate --nofork -e …` is one of its own, whose window can be captured
   under Wayland too.
+  A drop on Konsole is checked with a window that drags `QMimeData` with
+  `setUrls` (PyQt5) and `xdotool mousedown`, `mousemove` in steps, `mouseup`.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.

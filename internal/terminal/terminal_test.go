@@ -214,3 +214,49 @@ func TestNoFrameAfterTheEnd(t *testing.T) {
 		t.Fatal("it is drawn for ever")
 	}
 }
+
+// A path that comes at once is a paste, however it is written, and what comes
+// by the key, or after it, is as it was.
+func TestTypedPathIsPasted(t *testing.T) {
+	inner := tcell.NewSimulationScreen("")
+	if err := inner.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer inner.Fini()
+	s := OnScreen(inner, func(bool) {})
+	poll := func() string {
+		for {
+			switch e := s.PollEvent().(type) {
+			case *tcell.EventPaste:
+				return map[bool]string{true: "<", false: ">"}[e.Start()]
+			case *tcell.EventKey:
+				if e.Key() == tcell.KeyRune {
+					return string(e.Rune())
+				}
+				return e.Name()
+			}
+		}
+	}
+	for _, c := range []struct{ typed, want string }{
+		{"/a/b", "</a/b>"}, {"'/a b' ", "<'/a b' >"}, {"/ab", "/ab"}, {"abcde", "abcde"},
+	} {
+		for _, r := range c.typed {
+			inner.PostEvent(tcell.NewEventKey(tcell.KeyRune, r, 0))
+		}
+		inner.PostEvent(tcell.NewEventKey(tcell.KeyF5, 0, 0))
+		got := ""
+		for k := poll(); k != "F5"; k = poll() {
+			got += k
+		}
+		if got != c.want {
+			t.Errorf("%q came as %q, want %q", c.typed, got, c.want)
+		}
+	}
+	inner.PostEvent(tcell.NewEventKey(tcell.KeyRune, '/', 0))
+	if got := poll(); got != "/" {
+		t.Errorf("a slash alone came as %q", got)
+	}
+	if beginsPath(tcell.NewEventKey(tcell.KeyRune, 'C', 0), "linux") || !beginsPath(tcell.NewEventKey(tcell.KeyRune, 'C', 0), "windows") {
+		t.Error("a drive is one of Windows alone")
+	}
+}
