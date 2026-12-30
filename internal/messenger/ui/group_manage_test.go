@@ -389,6 +389,20 @@ func TestRenderGroupManage(t *testing.T) {
 				h.frames(12)
 				shot("member-menu")
 				m.menu.open = false
+				field := members.editTag(members.people[2])
+				shot("tag-edit")
+				hover("tag-clear", m.text(l, "clearTag"))
+				fillField(&field.editor, "Арт-директор")
+				shot("tag-preview")
+				h.tap(m.text(l, "clearTag"))
+				shot("tag-cleared")
+				m.back()
+				members.editTag(members.people[0])
+				shot("tag-self")
+				m.back()
+				members.editTag(members.people[5])
+				shot("tag-add")
+				m.back()
 				members.ban(members.people[2], l)
 				waitFor(t, "confirm removal", h.frame, m.question.Entered)
 				shot("remove")
@@ -458,6 +472,9 @@ func TestRenderGroupManage(t *testing.T) {
 				people := m.people(model.Subscribers)
 				loaded()
 				shot("basic-members")
+				people.editTag(people.people[1])
+				shot("basic-tag-admin")
+				m.back()
 				people.rights(people.people[2])
 				shot("basic-rights")
 				m.back()
@@ -654,4 +671,46 @@ func TestGroupOpenLinkedChannel(t *testing.T) {
 	}
 	h.tap("Новости Go")
 	waitFor(t, "linked channel", h.frame, func() bool { return h.a.history.chat == 4 })
+}
+
+func TestGroupMemberTag(t *testing.T) {
+	for _, id := range []int64{mockstore.DemoForum, mockstore.DemoBasicGroup} {
+		h := newColumnHarness(t, phoneSize)
+		m := h.manageSupergroup(id)
+		p := m.people(model.Subscribers)
+		waitFor(t, "roster", h.frame, func() bool { return p.job == nil && len(p.people) > 2 })
+		l := h.a.catalog()
+		p.actions(p.people[2], l)
+		h.frames(10)
+		h.tap(m.text(l, "editMemberTag"))
+		if m.top().key != "tagTitle" {
+			t.Fatal("tag entry missing")
+		}
+		h.tap(m.text(l, "clearTag"))
+		h.tap(l.T("page.save"))
+		waitFor(t, "tag removed", h.frame, func() bool { return m.top() == p.manageSection && p.people[2].Rank == "" })
+		a := p.people[2]
+		f := p.editTag(a)
+		fillField(&f.editor, " UI👩‍💻 team ")
+		h.frames(3)
+		if f.Text() != " UI team " {
+			t.Fatal(f.Text())
+		}
+		h.tap(l.T("page.save"))
+		waitFor(t, "tag added", h.frame, func() bool { return m.top() == p.manageSection && p.people[2].Rank == "UI team" })
+		if m.id != id || m.dirty() {
+			t.Fatal("tag changed group")
+		}
+		got, err := p.store.ChannelPerson(t.Context(), id, a.Chat)
+		if err != nil || got.Rank != "UI team" || got.Admin != a.Admin {
+			t.Fatal(got, err)
+		}
+		f = p.editTag(got)
+		fillField(&f.editor, "Discard")
+		h.frames(2)
+		h.tap(l.T("page.cancel"))
+		if m.top() != p.manageSection || p.people[2].Rank != "UI team" {
+			t.Fatal("cancel changed tag")
+		}
+	}
 }

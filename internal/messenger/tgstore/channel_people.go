@@ -179,6 +179,10 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (pers
 	if !ok || m.Group() && !m.CanAddMembers() && !m.Can(model.AdminGrant) {
 		return person, model.ErrChatInaccessible
 	}
+	return s.lookupParticipant(ctx, id, c, m)
+}
+
+func (s *Store) lookupParticipant(ctx context.Context, id int64, c model.Chat, m model.ChannelManage) (person model.ChannelPerson, err error) {
 	peer := s.managePeer(c.ID)
 	if m.Kind == model.BasicGroup {
 		people, e := s.basicPeople(ctx, id, model.Subscribers, "", 0)
@@ -300,6 +304,39 @@ func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOptio
 			v.antiSpam = on
 		}
 		c.manageView[id] = v
+	}
+	return nil
+}
+
+// SetMemberTag rechecks the target (an admin may have been promoted while
+// the editor was open) and our own rights before issuing the write.
+func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerson, tag string) error {
+	m, ok := s.managePeer(id).management()
+	if !ok || !m.CanEditTag(a) || tag != strings.TrimSpace(model.FilterMemberTag(tag)) {
+		return model.ErrChatInaccessible
+	}
+	target, err := s.lookupParticipant(ctx, id, a.Chat, m)
+	if err != nil {
+		return err
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer done()
+	m, ok = s.managePeer(id).management()
+	peer := s.managePeer(a.Chat.ID)
+	if !ok || target.Chat.ID != a.Chat.ID || !m.CanEditTag(target) || peer.Kind != "user" || peer.ID == 0 {
+		return model.ErrChatInaccessible
+	}
+	updates, err := api.MessagesEditChatParticipantRank(ctx, &tg.MessagesEditChatParticipantRankRequest{
+		Peer: p.input(), Participant: peer.input(), Rank: tag,
+	})
+	if err = s.channelChanged(ctx, id, updates, err); err != nil {
+		return err
+	}
+	if m.Kind == model.BasicGroup {
+		s.bumpManagement(id)
 	}
 	return nil
 }

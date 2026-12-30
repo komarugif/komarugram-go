@@ -636,3 +636,91 @@ func TestGroupHistoryAfterNameChange(t *testing.T) {
 		t.Fatal("no history choice after removing the last name")
 	}
 }
+
+func TestGroupMemberTagRPC(t *testing.T) {
+	ch := &tg.Channel{ID: 36, Megagroup: true, AccessHash: 77}
+	ch.SetAdminRights(tg.ChatAdminRights{ManageRanks: true})
+	ch.SetDefaultBannedRights(tg.ChatBannedRights{InviteUsers: true})
+	u := &tg.User{ID: 202, AccessHash: 123, FirstName: "Tim"}
+	var writes []string
+	var target tg.ChannelParticipantClass = &tg.ChannelParticipant{UserID: u.ID}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetParticipantRequest:
+			*out.(*tg.ChannelsChannelParticipant) = tg.ChannelsChannelParticipant{Participant: target, Users: []tg.UserClass{u}}
+		case *tg.MessagesEditChatParticipantRankRequest:
+			if readonly.Reads("messages.editChatParticipantRank") || r.Peer.(*tg.InputPeerChannel).ChannelID != ch.ID || r.Participant.(*tg.InputPeerUser).AccessHash != 123 {
+				t.Fatal(r)
+			}
+			writes = append(writes, r.Rank)
+			out.(*tg.UpdatesBox).Updates = &tg.Updates{}
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		return nil
+	})
+	s.rememberPeers([]tg.UserClass{u}, nil)
+	a := s.participant(target)
+	for _, tag := range []string{"Team", ""} {
+		if err := s.SetMemberTag(t.Context(), id, a, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target = &tg.ChannelParticipantAdmin{UserID: u.ID}
+	if err := s.SetMemberTag(t.Context(), id, a, "late"); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatal(err)
+	}
+	target = &tg.ChannelParticipant{UserID: u.ID}
+	ch.SetAdminRights(tg.ChatAdminRights{BanUsers: true})
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	if err := s.SetMemberTag(t.Context(), id, a, "late"); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatal(err)
+	}
+	if len(writes) != 2 || writes[0] != "Team" || writes[1] != "" {
+		t.Fatal(writes)
+	}
+}
+
+func TestBasicGroupMemberTagRPC(t *testing.T) {
+	ch := &tg.Chat{ID: 33, Creator: true}
+	user := &tg.User{ID: 202, FirstName: "Tim"}
+	rank := "Guest"
+	s, _ := managedStore(t, &tg.Channel{ID: 36}, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.MessagesGetFullChatRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{Chats: []tg.ChatClass{ch}, Users: []tg.UserClass{user}, FullChat: &tg.ChatFull{ID: 33, Participants: &tg.ChatParticipants{ChatID: 33, Participants: []tg.ChatParticipantClass{&tg.ChatParticipant{UserID: user.ID, Rank: rank}}}}}
+		case *tg.MessagesGetAdminsWithInvitesRequest, *tg.MessagesGetExportedChatInvitesRequest:
+		case *tg.MessagesEditChatParticipantRankRequest:
+			if r.Peer.(*tg.InputPeerChat).ChatID != 33 || r.Participant.(*tg.InputPeerUser).UserID != user.ID {
+				t.Fatal(r)
+			}
+			rank = r.Rank
+			out.(*tg.UpdatesBox).Updates = &tg.Updates{}
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		return nil
+	})
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	id := basicChat(33)
+	list := func() model.ChannelPerson {
+		page, err := s.basicPeople(t.Context(), id, model.Subscribers, "", 0)
+		if err != nil || len(page.People) != 1 {
+			t.Fatal(page, err)
+		}
+		return page.People[0]
+	}
+	if err := s.SetMemberTag(t.Context(), id, list(), "Artist"); err != nil {
+		t.Fatal(err)
+	}
+	if list().Rank != "Artist" {
+		t.Fatal("old tag cached")
+	}
+	rank = "Remote"
+	if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateChatParticipantRank{ChatID: 33, UserID: user.ID, Rank: rank}}); err != nil {
+		t.Fatal(err)
+	}
+	if list().Rank != rank {
+		t.Fatal("external update ignored")
+	}
+}

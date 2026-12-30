@@ -4088,6 +4088,8 @@
 "manage_group.addBackAsk" = "Разблокировать и снова добавить в группу?\n\n{user}";
 "manage_group.addException" = "Добавить исключение";
 "manage_group.addGroup" = "Частный канал";
+"manage_group.addMemberTag" = "Добавить тег участника";
+"manage_group.addMyTag" = "Добавить свой тег";
 "manage_group.admin" = "Администратор";
 "manage_group.all" = "Все реакции";
 "manage_group.allHint" = "Участники могут реагировать на сообщения любыми эмодзи.";
@@ -4114,6 +4116,7 @@
 "manage_group.cantInvite" = "Чтобы назначить этого пользователя администратором, нужно право добавлять участников.";
 "manage_group.clearAsk" = "Снять индивидуальные ограничения?\n\n{user}";
 "manage_group.clearException" = "Снять ограничения";
+"manage_group.clearTag" = "Убрать тег";
 "manage_group.collapseMedia" = "Свернуть список медиа";
 "manage_group.convert" = "Преобразовать";
 "manage_group.createTopics" = "Создание тем";
@@ -4122,6 +4125,8 @@
 "manage_group.delete" = "Удалить группу";
 "manage_group.discussion" = "Связанный канал";
 "manage_group.dropNames" = "При переходе в частную группу отключатся все имена, включая купленные. Продолжить?";
+"manage_group.editMemberTag" = "Изменить тег участника";
+"manage_group.editMyTag" = "Изменить свой тег";
 "manage_group.embedLinks" = "Предпросмотр ссылок";
 "manage_group.exceptions" = "Исключения";
 "manage_group.expandMedia" = "Развернуть список медиа";
@@ -4212,6 +4217,10 @@
 "manage_group.stickers" = "Стикеры и GIF";
 "manage_group.subscribers" = "Участники";
 "manage_group.sure_delete" = "Удалить группу для всех участников? Все сообщения будут потеряны.";
+"manage_group.tagAbout" = "Тег будет виден всем участникам группы рядом с именем «{name}».";
+"manage_group.tagAboutSelf" = "Укажите свою роль или должность в группе. Ваш тег увидят все участники.";
+"manage_group.tagField" = "Тег";
+"manage_group.tagTitle" = "Изменить тег";
 "manage_group.termDay" = "На {count} дней";
 "manage_group.termDay#few" = "На {count} дня";
 "manage_group.termDay#one" = "На {count} день";

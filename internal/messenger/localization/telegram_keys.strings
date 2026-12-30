@@ -1304,6 +1304,8 @@
 "manage_group.addBack" = "lng_context_add_to_group";
 "manage_group.addException" = "lng_channel_add_exception";
 "manage_group.addGroup" = "lng_manage_linked_channel_private_status";
+"manage_group.addMemberTag" = "lng_context_add_member_tag";
+"manage_group.addMyTag" = "lng_context_add_my_tag";
 "manage_group.admin" = "lng_admin_badge";
 "manage_group.all" = "lng_manage_peer_reactions_all";
 "manage_group.allHint" = "lng_manage_peer_reactions_all_about";
@@ -1317,11 +1319,14 @@
 "manage_group.bot" = "lng_error_cant_add_bot";
 "manage_group.cantEdit" = "lng_rights_permission_cant_edit";
 "manage_group.cantInvite" = "lng_error_add_admin_not_member";
+"manage_group.clearTag" = "lng_context_remove_tag";
 "manage_group.createTopics" = "lng_rights_group_add_topics";
 "manage_group.customTerm" = "lng_rights_chat_banned_custom";
 "manage_group.defaultLock" = "lng_rights_restriction_for_all";
 "manage_group.delete" = "lng_profile_delete_group";
 "manage_group.discussion" = "lng_manage_linked_channel";
+"manage_group.editMemberTag" = "lng_context_edit_member_tag";
+"manage_group.editMyTag" = "lng_context_edit_my_tag";
 "manage_group.embedLinks" = "lng_rights_chat_send_links";
 "manage_group.exceptions" = "lng_exceptions_list_title";
 "manage_group.files" = "lng_rights_chat_files";
@@ -1390,6 +1395,9 @@
 "manage_group.stickers" = "lng_rights_chat_stickers";
 "manage_group.subscribers" = "lng_manage_peer_members";
 "manage_group.sure_delete" = "lng_sure_delete_group";
+"manage_group.tagAbout" = "lng_rights_tag_about";
+"manage_group.tagAboutSelf" = "lng_rights_tag_about_self";
+"manage_group.tagTitle" = "lng_rights_edit_tag_title";
 "manage_group.termDay" = "lng_rights_chat_banned_day";
 "manage_group.termWeek" = "lng_rights_chat_banned_week";
 "manage_group.title" = "lng_manage_group_title";

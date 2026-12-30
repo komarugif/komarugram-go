@@ -87,6 +87,7 @@ func (p peerRecord) key() int64 {
 type peerRights struct {
 	GroupDefaultsUntil                    int               `json:",omitempty"`
 	GroupDefaults                         model.Restriction `json:",omitempty"`
+	TagBlocked                            bool              `json:",omitempty"`
 	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
 	HasGeo, ForumTabs, ForumSidebar       bool              `json:",omitempty"`
@@ -2145,6 +2146,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdateChatParticipantAdd:
 			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantDelete:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantRank:
 			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantAdmin:
 			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))

@@ -1396,6 +1396,10 @@ settings with it off are read with the three off
   Enabling topics makes history visible first. Turning topics back off
   before saving restores the draft choice. The locked switch explains
   the link or the minimum group size. The demo links group 3 to channel 4.
+  The participant menu opens the member tag editor (`group_tag.go`)
+  in either kind of group. Its message preview uses the sender colour
+  and a badge. Removing the tag clears the field until Save. The write
+  checks membership and rights again, leaving the current list in place.
   Run `cmd/render-all -only group-manage` for these views.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for

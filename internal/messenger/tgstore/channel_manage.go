@@ -45,6 +45,7 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 	m.HasGeo, m.ForumTabs, m.ForumSidebar = r.HasGeo, r.ForumTabs, r.ForumSidebar
 	m.HiddenHistory, m.CanSetUsername = r.HiddenHistory, r.CanSetUsername
 	m.Username, m.Members = p.Username, p.Metadata.Members
+	m.TagBlocked = r.TagBlocked
 	m.InviteBlocked, m.Unrestricted = r.InviteBlocked, r.Unrestricted
 	m.Restrictions = model.GroupRestrictions{Flags: r.GroupDefaults, Until: r.GroupDefaultsUntil}
 	return m, r.Megagroup && r.Known && (m.Admin || m.CanEditInfo())

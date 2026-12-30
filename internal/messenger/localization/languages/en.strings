@@ -3891,6 +3891,8 @@
 "manage_group.addBackAsk" = "Unblock {user} and invite them back to the group?";
 "manage_group.addException" = "Add exception";
 "manage_group.addGroup" = "Private channel";
+"manage_group.addMemberTag" = "Add member tag";
+"manage_group.addMyTag" = "Add my tag";
 "manage_group.admin" = "Administrator";
 "manage_group.all" = "All reactions";
 "manage_group.allHint" = "Members can react to messages with any emoji.";
@@ -3915,6 +3917,7 @@
 "manage_group.cantInvite" = "You need permission to add members to promote someone outside this group.";
 "manage_group.clearAsk" = "Remove individual restrictions for {user}?";
 "manage_group.clearException" = "Remove restrictions";
+"manage_group.clearTag" = "Remove tag";
 "manage_group.collapseMedia" = "Collapse media permissions";
 "manage_group.convert" = "Convert";
 "manage_group.createTopics" = "Create topics";
@@ -3923,6 +3926,8 @@
 "manage_group.delete" = "Delete group";
 "manage_group.discussion" = "Linked channel";
 "manage_group.dropNames" = "Making the group private will deactivate all usernames, including collectible ones. Continue?";
+"manage_group.editMemberTag" = "Edit member tag";
+"manage_group.editMyTag" = "Edit my tag";
 "manage_group.embedLinks" = "Embed links";
 "manage_group.exceptions" = "Exceptions";
 "manage_group.expandMedia" = "Expand media permissions";
@@ -4011,6 +4016,10 @@
 "manage_group.stickers" = "Stickers and GIFs";
 "manage_group.subscribers" = "Members";
 "manage_group.sure_delete" = "Delete this group for all members? All messages will be lost.";
+"manage_group.tagAbout" = "The tag will appear next to {name}’s name for everyone in this group.";
+"manage_group.tagAboutSelf" = "Share your role or title in the group. Your tag is visible to all members.";
+"manage_group.tagField" = "Tag";
+"manage_group.tagTitle" = "Edit tag";
 "manage_group.termDay" = "For {count} days";
 "manage_group.termDay#one" = "For {count} day";
 "manage_group.termWeek" = "For {count} weeks";

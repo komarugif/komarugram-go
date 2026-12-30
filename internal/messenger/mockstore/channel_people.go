@@ -265,3 +265,22 @@ func (s *Store) SetMemberRestrictions(ctx context.Context, id int64, a model.Cha
 	}
 	return model.ErrChatInaccessible
 }
+
+func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerson, tag string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.managed[id]
+	if state == nil || tag != strings.TrimSpace(model.FilterMemberTag(tag)) {
+		return model.ErrChatInaccessible
+	}
+	for i, x := range state.roster {
+		if x.Chat.ID == a.Chat.ID && state.CanEditTag(x) {
+			state.roster[i].Rank = tag
+			return nil
+		}
+	}
+	return model.ErrChatInaccessible
+}

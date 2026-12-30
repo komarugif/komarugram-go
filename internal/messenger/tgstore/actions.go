@@ -21,6 +21,7 @@ func channelRights(ch *tg.Channel) peerRights {
 		r.HasGeo, r.ForumTabs, r.ForumSidebar = ch.HasGeo, ch.ForumTabs, ch.ForumSidebar
 		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
 		r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
+		r.TagBlocked = ch.BannedRights.EditRank || ch.BannedRights.ViewMessages
 		r.InviteBlocked = ch.BannedRights.InviteUsers || ch.BannedRights.ViewMessages
 	}
 	r.InfoBlocked = ch.HasGeo || channelUsername(ch) != "" || ch.BannedRights.ChangeInfo || ch.BannedRights.ViewMessages

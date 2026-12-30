@@ -5,7 +5,6 @@ package ui
 import (
 	"image"
 	"strings"
-	"unicode/utf8"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -72,7 +71,7 @@ func loneEmoji(m model.Message) (emoji string, doc int64, ok bool) {
 	if len(m.Entities) > 1 {
 		return "", 0, false
 	}
-	if doc == 0 && !isEmoji(text) {
+	if doc == 0 && !model.IsEmoji(text) {
 		return "", 0, false
 	}
 	return text, doc, true
@@ -91,29 +90,6 @@ func singleGrapheme(s string) bool {
 		}
 	}
 	return n == 1
-}
-
-// isEmoji reports whether the grapheme g is an emoji: a pictograph, a
-// flag, a keycap, or a character asked to show as emoji (U+FE0F). Symbols
-// that are emoji only on request, such as © or a digit, are text without it.
-func isEmoji(g string) bool {
-	if strings.ContainsRune(g, 0xFE0F) || strings.ContainsRune(g, 0x20E3) {
-		return true
-	}
-	r, _ := utf8.DecodeRuneInString(g)
-	switch {
-	case r >= 0x1F000 && r <= 0x1FAFF: // pictographs, flags, emoticons
-		return true
-	case r >= 0x2600 && r <= 0x27BF: // ☀ ❤ ✅ and the like
-		return true
-	case r >= 0x2300 && r <= 0x23FF: // ⌚ ⏰ ⏳
-		return true
-	case r >= 0x2B00 && r <= 0x2BFF: // ⬛ ⭐
-		return true
-	case r == 0x3030 || r == 0x303D || r == 0x3297 || r == 0x3299:
-		return true
-	}
-	return false
 }
 
 // unwrappedBody draws m, a message without a bubble.

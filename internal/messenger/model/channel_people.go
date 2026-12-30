@@ -248,6 +248,7 @@ func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
 var ErrInviteMissing = errors.New("could not invite user")
 
 type ChannelPeople interface {
+	SetMemberTag(context.Context, int64, ChannelPerson, string) error
 	SetGroupOption(context.Context, int64, GroupOption, bool) error
 	SetMemberRestrictions(context.Context, int64, ChannelPerson, GroupRestrictions) error
 	People(context.Context, int64, PeopleKind, string, int) (PeoplePage, error)

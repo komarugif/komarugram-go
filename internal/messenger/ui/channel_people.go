@@ -496,6 +496,21 @@ func (p *peoplePage) removePerson(a model.ChannelPerson, l localization.Catalog)
 func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 	m := p.m
 	items := []manageAction{{iconProfile, l.T("manage.profile"), func() { m.profile(a.Chat) }}}
+	if m.original.CanEditTag(a) {
+		key := "editMemberTag"
+		if a.Self {
+			key = "editMyTag"
+		}
+		icon := iconEdit
+		if a.Rank == "" {
+			key = "addMemberTag"
+			if a.Self {
+				key = "addMyTag"
+			}
+			icon = iconAddNews
+		}
+		items = append(items, manageAction{icon, m.text(l, key), func() { p.editTag(a) }})
+	}
 	if m.draft.Allows(a, model.GrantAdmin) {
 		name := "promote"
 		if a.Admin {
