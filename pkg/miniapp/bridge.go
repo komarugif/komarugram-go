@@ -228,8 +228,7 @@ type Bridge struct {
 	// AppKit runs on the thread that may be waiting for this Gio window.
 	// Its close is queued by proto.close, with no child process to wait on.
 	mainThread bool
-	// endTree drops the job that holds the browser's process tree.
-	endTree func()
+	job        *browserJob
 
 	mu     sync.Mutex
 	events []Event
@@ -241,6 +240,12 @@ type Bridge struct {
 	windowAsks []string
 	err        error
 	closed     bool
+}
+
+// browserJob owns the Windows process tree after the launcher exits.
+type browserJob struct {
+	wait  func(context.Context)
+	close func()
 }
 
 // protocol is how the bridge drives the browser: the DevTools protocol of a
@@ -423,9 +428,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	}
 	bridge.handsOff = handsOff
 	if handsOff {
-		if closer, err := holdTree(bridge.browser); err == nil {
-			bridge.endTree = closer
-		}
+		bridge.job, _ = holdTree(bridge.browser)
 	}
 	// One waiter owns the process: Close and the launch both need to know when
 	// it is gone, and only one of them may call Wait.
@@ -631,10 +634,9 @@ func (b *Bridge) Close() {
 	if b.proto != nil {
 		b.proto.close()
 	}
-	if b.endTree != nil {
-		// A tree already gone is nothing; one that stayed is ended.
-		b.endTree()
-		b.endTree = nil
+	if b.job != nil {
+		b.job.close()
+		b.job = nil
 	}
 	if b.releaseProfile != nil {
 		b.releaseProfile()
@@ -657,19 +659,12 @@ func (b *Bridge) stopBrowser() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if b.proto.shutdown(ctx) == nil {
 			if b.handsOff {
-				// The browser is nobody's child to wait on: its
-				// word that it closed is the connection ending,
-				// which also lets it put its storage away
-				// before the profile is taken.
-				deadline := time.Now().Add(10 * time.Second)
-				for time.Now().Before(deadline) {
-					b.mu.Lock()
-					err := b.err
-					b.mu.Unlock()
-					if err != nil {
-						break
-					}
-					time.Sleep(50 * time.Millisecond)
+				// Firefox disconnects before it has flushed the profile.
+				// Without a job we can only give it the full grace period.
+				if b.job != nil {
+					b.job.wait(ctx)
+				} else {
+					<-ctx.Done()
 				}
 			} else {
 				select {

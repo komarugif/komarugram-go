@@ -252,19 +252,30 @@ type bidi struct {
 // connectBiDi waits for the BiDi endpoint, starts a session, installs the
 // shim when transport is set, and opens url.
 func connectBiDi(ctx context.Context, b *Bridge, url string, transport bool) (protocol, error) {
+	started := time.Now()
 	port, err := waitForPort(ctx, b, filepath.Join(b.profile, bidiPortFile), readBiDiPort)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Firefox port after %v: %w", time.Since(started).Round(time.Millisecond), err)
 	}
+	portReady := time.Now()
 	p := &bidi{bridge: b, contexts: map[string]string{}, popups: map[string]bool{}}
 	p.rpc, err = dialRPC(ctx, "ws://127.0.0.1:"+port+"/session", true, p.event)
+	connected := time.Now()
+	portWait := portReady.Sub(started).Round(time.Millisecond)
+	dial := connected.Sub(portReady).Round(time.Millisecond)
 	if err != nil {
-		return nil, fmt.Errorf("connect to Firefox: %w", err)
+		return nil, fmt.Errorf("connect to Firefox (port %v, WebSocket %v): %w", portWait, dial, err)
 	}
 	b.watch(ctx, p.rpc)
-	if err := p.start(ctx, url, transport); err != nil {
+	err = p.newSession(ctx)
+	session := time.Since(connected).Round(time.Millisecond)
+	if err == nil {
+		err = p.start(ctx, url, transport)
+	}
+	if err != nil {
+		total := time.Since(started).Round(time.Millisecond)
 		p.close()
-		return nil, err
+		return nil, fmt.Errorf("Firefox startup (port %v, WebSocket %v, session.new %v, total %v): %w", portWait, dial, session, total, err)
 	}
 	return p, nil
 }
@@ -380,7 +391,7 @@ func (p *bidi) popupAsk(id, url string) {
 // machine on Haiku.
 const sessionTimeout = 40 * time.Second
 
-func (p *bidi) start(ctx context.Context, url string, transport bool) error {
+func (p *bidi) newSession(ctx context.Context) error {
 	// A session over BiDi alone dismisses no dialog of the page's: the
 	// Mini App's alert and confirm stay for the user to answer.
 	session, err := p.rpc.callWithin(ctx, sessionTimeout, "session.new", map[string]any{
@@ -393,9 +404,10 @@ func (p *bidi) start(ctx context.Context, url string, transport bool) error {
 	if err != nil {
 		return err
 	}
-	if err := checkGecko(session); err != nil {
-		return err
-	}
+	return checkGecko(session)
+}
+
+func (p *bidi) start(ctx context.Context, url string, transport bool) error {
 	if _, err := p.rpc.call(ctx, "session.subscribe", map[string]any{
 		"events": []string{
 			"script.message",
