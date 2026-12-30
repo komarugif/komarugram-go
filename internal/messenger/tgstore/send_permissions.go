@@ -39,6 +39,8 @@ func groupRights(ch *tg.Chat) peerRights {
 	_, admin := ch.GetAdminRights()
 	r := peerRights{Known: true, Creator: ch.Creator, Left: ch.Left || ch.Deactivated, NoForwards: ch.Noforwards, Delete: ch.Creator || ch.AdminRights.DeleteMessages, Muted: ch.Left || ch.Deactivated, Admin: ch.Creator || admin}
 	r.Management = adminRights(ch.AdminRights)
+	r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+	r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
 	if !r.Admin {
 		r.Default = bannedKinds(ch.DefaultBannedRights)
 	}

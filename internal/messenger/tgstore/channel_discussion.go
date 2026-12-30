@@ -135,24 +135,11 @@ func (s *Store) PrepareDiscussion(ctx context.Context, id int64, g model.Discuss
 	}
 	defer done()
 	if g.Basic && p.Kind == "chat" {
-		updates, err := api.MessagesMigrateChat(ctx, p.ID)
-		if err = s.channelChanged(ctx, g.Chat.ID, updates, err); err != nil {
+		upgraded, err := s.migrateChat(ctx, api, g.Chat.ID, p)
+		if err != nil {
 			return g, err
 		}
-		var chats []tg.ChatClass
-		switch u := updates.(type) {
-		case *tg.Updates:
-			chats = u.Chats
-		case *tg.UpdatesCombined:
-			chats = u.Chats
-		}
-		for _, raw := range chats {
-			if ch, ok := raw.(*tg.Channel); ok && ch.Megagroup {
-				upgraded := discussionGroup(ch)
-				upgraded.Hidden = true
-				return upgraded, nil
-			}
-		}
+		return upgraded, nil
 	} else if g.Hidden && p.Kind == "channel" && !p.Rights.Broadcast {
 		updates, err := api.ChannelsTogglePreHistoryHidden(ctx, &tg.ChannelsTogglePreHistoryHiddenRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Enabled: false})
 		if err = s.channelChanged(ctx, g.Chat.ID, updates, err); err != nil {

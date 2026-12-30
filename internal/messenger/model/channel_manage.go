@@ -82,6 +82,17 @@ func (c ChannelManage) CanEditInfo() bool {
 // CanEdit is also checked against the store's current rights for every step.
 // Changing the group's information as a member grants no administrative rights.
 func (c ChannelManage) CanEdit(k ChannelEdit) bool {
+	if c.Kind == BasicGroup {
+		switch k {
+		case ChannelTitle, ChannelAbout:
+			return c.CanEditInfo()
+		case ChannelPermissions:
+			return c.CanEditPermissions()
+		case ChannelProtect, ChannelMigrate:
+			return c.Creator
+		}
+		return false
+	}
 	switch k {
 	case ChannelDeactivate, ChannelToggleName, ChannelOrder, ChannelUsername, ChannelProtect:
 		return c.Creator
@@ -109,6 +120,15 @@ func (c ChannelManage) CanEdit(k ChannelEdit) bool {
 	return false
 }
 
+// EditorRules includes choices the owner can save by upgrading. The store
+// checks CanEdit on the actual peer, never on this preview.
+func (c ChannelManage) EditorRules() ChannelManage {
+	if c.Kind == BasicGroup && c.Creator {
+		c.Kind = Supergroup
+	}
+	return c
+}
+
 func (c ChannelManage) ShowsForum() bool {
 	return c.Kind == Supergroup && c.Creator && !c.Gigagroup
 }
@@ -132,6 +152,13 @@ func (c ChannelManage) CanApprove(public bool) bool {
 		return !c.Linked || c.JoinToSend
 	}
 	return !public
+}
+
+// GroupMigration exposes the server-confirmed replacement. Looking it up
+// never initiates a conversion.
+type GroupMigration interface {
+	MigratedGroup(int64) int64
+	MigrateGroup(context.Context, int64) (int64, error)
 }
 
 type ChannelManager interface {
@@ -175,11 +202,15 @@ const (
 	ChannelHistory
 	ChannelForum
 	ChannelJoinToSend
+	ChannelMigrate
 )
 
 // NextEdit orders the RPCs. The caller advances only after acknowledgement.
 func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 	switch {
+	case a.Kind == BasicGroup && (b.PublicName() != "" || a.HiddenHistory != b.HiddenHistory || a.Forum != b.Forum || a.JoinRequest != b.JoinRequest || a.SlowMode != b.SlowMode || a.BoostsToLift != b.BoostsToLift):
+		// Ask before sending even the ordinary edits in the same save.
+		return ChannelMigrate
 	case b.PublicName() == "" && len(a.ActiveNames()) > 0:
 		return ChannelDeactivate
 	case a.NameToggle(b).Name != "":

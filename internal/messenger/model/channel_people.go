@@ -86,11 +86,23 @@ func (c *ChannelManage) SetGroupOption(k GroupOption, on bool) {
 // CanAddMembers includes direct invitations allowed to ordinary members.
 // Managing invite links still requires the separate administrator right.
 func (c ChannelManage) CanAddMembers() bool {
-	return c.Can(AdminAdd) || c.Kind == Supergroup && !c.InviteBlocked &&
+	return c.Can(AdminAdd) || c.Group() && !c.InviteBlocked &&
 		(c.Unrestricted || c.Restrictions.Flags&RestrictInvite == 0)
 }
 
 func (c ChannelManage) CanList(k PeopleKind) bool {
+	if c.Kind == BasicGroup {
+		switch k {
+		case Administrators, Subscribers:
+			return c.CanViewMembers
+		case Promote:
+			return c.Creator && c.CanViewMembers
+		case Invite:
+			return c.CanViewMembers && c.CanAddMembers()
+		default:
+			return false
+		}
+	}
 	switch k {
 	case Administrators:
 		return true
@@ -114,7 +126,7 @@ func (c ChannelManage) CanList(k PeopleKind) bool {
 }
 
 func (c ChannelManage) CanRestrict(p ChannelPerson) bool {
-	return c.CanEditPermissions() && c.Editable(p) && !p.Banned && (p.Member || p.Restricted) &&
+	return (c.Kind != BasicGroup || c.Creator) && c.CanEditPermissions() && c.Editable(p) && !p.Banned && (p.Member || p.Restricted) &&
 		(!p.Admin || c.Can(AdminGrant))
 }
 
@@ -170,7 +182,14 @@ func (c ChannelManage) SharedAdminRights() AdminRights {
 	return shared
 }
 
+// BasicAdminRights is the indivisible grant of messages.editChatAdmin.
+// The creator additionally has the right to appoint admins.
+const BasicAdminRights = AdminOther | AdminInfo | AdminDeletePosts | AdminBlock | AdminAdd | AdminPinPosts | AdminCalls | AdminWelcome
+
 func (c ChannelManage) InitialAdminRights(p ChannelPerson) AdminRights {
+	if c.Kind == BasicGroup && !p.Admin {
+		return BasicAdminRights
+	}
 	r := p.Rights
 	if !p.Admin {
 		r = c.AdminMask() &^ (AdminGrant | AdminAnonymous)
@@ -195,6 +214,17 @@ func (c ChannelManage) AdminGrantFor(p ChannelPerson, selected AdminRights) Admi
 }
 
 func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
+	if c.Kind == BasicGroup {
+		switch a {
+		case GrantAdmin, RemoveAdmin:
+			if !c.Creator {
+				return false
+			}
+		case BanSubscriber, InviteSubscriber:
+		default:
+			return false
+		}
+	}
 	if !c.Editable(p) {
 		return false
 	}

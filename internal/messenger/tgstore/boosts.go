@@ -342,7 +342,7 @@ func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) err
 		return err
 	}
 	defer done()
-	if m, ok := p.management(); !ok || !m.CanEditPermissions() {
+	if m, ok := p.management(); !ok || m.Kind != model.Supergroup || !m.CanEditPermissions() {
 		return model.ErrChatInaccessible
 	}
 	updates, err := api.ChannelsSetBoostsToUnblockRestrictions(ctx, &tg.ChannelsSetBoostsToUnblockRestrictionsRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Boosts: boosts})

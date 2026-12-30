@@ -89,6 +89,9 @@ func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson 
 
 func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q string, offset int) (page model.PeoplePage, err error) {
 	m, ok := s.history.peopleAccess(id)
+	if ok && m.Kind == model.BasicGroup {
+		return s.basicPeople(ctx, id, kind, q, offset)
+	}
 	if !ok || !m.CanList(kind) || offset < 0 {
 		return page, model.ErrChatInaccessible
 	}
@@ -177,6 +180,21 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (pers
 		return person, model.ErrChatInaccessible
 	}
 	peer := s.managePeer(c.ID)
+	if m.Kind == model.BasicGroup {
+		people, e := s.basicPeople(ctx, id, model.Subscribers, "", 0)
+		if e != nil {
+			return person, e
+		}
+		for _, item := range people.People {
+			if item.Chat.ID == c.ID {
+				return item, nil
+			}
+		}
+		if peer.Kind != "user" {
+			return person, model.ErrChatInaccessible
+		}
+		return model.ChannelPerson{Chat: c, Self: peer.Rights.Self || c.ID == s.Me().ID}, nil
+	}
 	if peer.ID == 0 {
 		return person, model.ErrChatInaccessible
 	}
@@ -207,6 +225,9 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, person model.Channel
 		return err
 	}
 	defer done()
+	if c.Kind == model.BasicGroup {
+		return s.changeBasicPerson(ctx, api, id, p, peer, person, a, r)
+	}
 	ch := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
 	var updates tg.UpdatesClass
 	switch a {

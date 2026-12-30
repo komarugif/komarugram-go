@@ -44,22 +44,30 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 		return a, err
 	}
 	defer done()
-	data, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	var data *tg.MessagesChatFull
+	if p.Kind == "chat" {
+		data, err = api.MessagesGetFullChat(ctx, p.ID)
+	} else {
+		data, err = api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	}
 	if err != nil {
 		return a, err
 	}
 	s.rememberPeers(data.Users, data.Chats)
-	f, ok := data.FullChat.(*tg.ChannelFull)
-	if !ok {
-		return a, model.ErrChatInaccessible
-	}
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return a, model.ErrChatInaccessible
 	}
-	a = managedReactions(f, s.manageLimits().ReactionMax)
-	if !p.Rights.Broadcast {
-		s.history.rememberGroupInfo(id, f)
-		a.Paid = false
+	switch f := data.FullChat.(type) {
+	case *tg.ChatFull:
+		a = basicReactions(f, s.manageLimits().ReactionMax)
+	case *tg.ChannelFull:
+		a = managedReactions(f, s.manageLimits().ReactionMax)
+		if !p.Rights.Broadcast {
+			s.history.rememberGroupInfo(id, f)
+			a.Paid = false
+		}
+	default:
+		return a, model.ErrChatInaccessible
 	}
 	res, err := api.MessagesGetAvailableReactions(ctx, 0)
 	if err != nil {

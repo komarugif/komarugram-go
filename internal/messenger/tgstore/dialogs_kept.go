@@ -138,7 +138,7 @@ func (s *Store) withKept(l *list, archive, complete bool) ([]model.Chat, map[int
 		return true
 
 	})
-	return chats, entries
+	return s.migratedDialogs(chats, entries, l), entries
 }
 
 // folderList is the folders filters make, over chats whose entries are
@@ -270,7 +270,7 @@ func (s *Store) addDialogs(chats []int64) {
 				entries[added.ID] = l.entries[added.ID]
 			}
 			model.SortChats(chats)
-			s.chats, s.entries = chats, entries
+			s.chats, s.entries = s.migratedDialogs(chats, entries, l), entries
 			s.folders = folderList(s.filterSelf, s.filters.Filters, entries)
 		})
 		if moved {

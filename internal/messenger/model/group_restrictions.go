@@ -221,7 +221,7 @@ func (c ChannelManage) PermissionCount() (allowed, total int) {
 }
 
 func (c ChannelManage) CanEditPermissions() bool {
-	return c.Kind == Supergroup && !c.Gigagroup && c.Can(AdminBlock)
+	return c.Group() && !c.Gigagroup && c.Can(AdminBlock)
 }
 
 func (c ChannelManage) HasSendRestrictions() bool {

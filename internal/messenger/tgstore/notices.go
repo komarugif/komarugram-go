@@ -47,6 +47,12 @@ func mutedNow(settings tg.PeerNotifySettings) bool {
 func (s *Store) setMuted(id int64, settings tg.PeerNotifySettings) {
 	muted := mutedNow(settings)
 	s.mu.Lock()
+	for from, move := range s.migrations {
+		if move.To == id && move.Muted {
+			move.Muted = false
+			s.migrations[from] = move
+		}
+	}
 	chats := append([]model.Chat(nil), s.chats...)
 	for i := range chats {
 		if chats[i].ID == id {

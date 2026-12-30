@@ -33,6 +33,7 @@ import (
 )
 
 type peerRecord struct {
+	Migrated   bool `json:",omitempty"`
 	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
 	ID, Hash   int64
 	Kind       string
@@ -398,6 +399,10 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	if _, e = cache.Get(ctx, localInboxKey, &localInbox); e != nil {
 		return e
 	}
+	var migrations map[int64]groupMigration
+	if _, e = cache.Get(ctx, "group-migrations", &migrations); e != nil {
+		return e
+	}
 	var entries map[int64]keptEntry
 	if _, e = cache.Get(ctx, "dialog-entries", &entries); e != nil {
 		return e
@@ -422,6 +427,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	s.mu.Lock()
 	if s.chats == nil {
 		s.localInbox.flags = localInbox
+		s.migrations = migrations
 		s.chats, s.entries = chats, readEntries(entries)
 		s.dialogsComplete.Store(complete)
 	}
@@ -652,7 +658,13 @@ func (s *Store) historyError(chat int64, e error) {
 func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 	c := s.history
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	var moves []groupMove
+	defer func() {
+		c.mu.Unlock()
+		for _, move := range moves {
+			s.moveGroup(move)
+		}
+	}()
 	for _, u := range users {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
@@ -700,10 +712,18 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 	for _, ch := range chats {
 		switch ch := ch.(type) {
 		case *tg.Chat:
-			c.setPeer(peerID(&tg.PeerChat{ChatID: ch.ID}), peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: groupRights(ch), Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}})
+			id := peerID(&tg.PeerChat{ChatID: ch.ID})
+			if to, ok := ch.MigratedTo.(*tg.InputChannel); ok && to.ChannelID != 0 {
+				moves = append(moves, groupMove{id, to.ChannelID, to.AccessHash, ch.Title})
+			}
+			rights := groupRights(ch)
+			if c.peers[id].Migrated {
+				rights.Left, rights.Muted, rights.ChangeInfo = true, true, false
+			}
+			c.setPeer(id, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: rights, Migrated: c.peers[id].Migrated, Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}})
 		case *tg.ChatForbidden:
 			key := peerID(&tg.PeerChat{ChatID: ch.ID})
-			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Metadata: c.peers[key].Metadata})
+			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Migrated: c.peers[key].Migrated, Metadata: c.peers[key].Metadata})
 		case *tg.ChannelForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
@@ -2122,6 +2142,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
 			}()
+		case *tg.UpdateChatParticipantAdd:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantDelete:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantAdmin:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipants:
 			if u.Participants != nil {
 				s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.Participants.GetChatID()}))
@@ -2140,7 +2166,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			p := c.peers[id]
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
 			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
-			if p.Rights.Megagroup {
+			if p.Rights.Megagroup || p.Kind == "chat" {
 				p.Rights.GroupDefaults = groupRestrictions(u.DefaultBannedRights).Flags
 				p.Rights.GroupDefaultsUntil = u.DefaultBannedRights.UntilDate
 			}
@@ -2319,7 +2345,16 @@ func albumUpdates(raw []tg.MessageClass, all []tg.UpdateClass, at int) ([]tg.Mes
 
 func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool) error {
 	if service, ok := raw[0].(*tg.MessageService); ok {
-		switch service.Action.(type) {
+		switch action := service.Action.(type) {
+		case *tg.MessageActionChatMigrateTo:
+			if p, ok := service.PeerID.(*tg.PeerChat); ok && action.ChannelID != 0 {
+				id := peerID(p)
+				s.moveGroup(groupMove{id, action.ChannelID, 0, s.managePeer(id).Name})
+			}
+		case *tg.MessageActionChannelMigrateFrom:
+			if p, ok := service.PeerID.(*tg.PeerChannel); ok && action.ChatID != 0 {
+				s.moveGroup(groupMove{peerID(&tg.PeerChat{ChatID: action.ChatID}), p.ChannelID, 0, action.Title})
+			}
 		case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
 			s.invalidateChatTheme(peerID(service.PeerID))
 		}
@@ -2444,6 +2479,9 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 	p := merged.peer
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, old := s.migrations[m.Key.ChatID]; old {
+		return model.Chat{}
+	}
 	chats := append([]model.Chat(nil), s.chats...)
 	found := false
 	for i := range chats {

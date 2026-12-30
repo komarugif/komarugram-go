@@ -62,7 +62,7 @@ func (c *conversation) rememberGroupDefaults(id int64, r model.GroupRestrictions
 func (s *Store) SetMemberRestrictions(ctx context.Context, id int64, a model.ChannelPerson, next model.GroupRestrictions) error {
 	m, ok := s.managePeer(id).management()
 	peer := s.managePeer(a.Chat.ID)
-	if !ok || !m.CanRestrict(a) || a.Admin || peer.ID == 0 || peer.Rights.Self || a.Chat.ID == s.Me().ID || next.Flags&model.RestrictView != 0 {
+	if !ok || m.Kind != model.Supergroup || !m.CanRestrict(a) || a.Admin || peer.ID == 0 || peer.Rights.Self || a.Chat.ID == s.Me().ID || next.Flags&model.RestrictView != 0 {
 		return model.ErrChatInaccessible
 	}
 	r, ok := m.MergePermissions(a.Restrictions, next, true)

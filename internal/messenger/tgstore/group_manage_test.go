@@ -343,7 +343,7 @@ func TestGroupManageUpdates(t *testing.T) {
 	s.rememberPeers(nil, []tg.ChatClass{&tg.Channel{ID: 20, Megagroup: true}, &tg.Chat{ID: 21, Creator: true}})
 	group := &tg.PeerChannel{ChannelID: 20}
 	id, basic := peerID(group), peerID(&tg.PeerChat{ChatID: 21})
-	if s.CanManage(basic) || !s.CanManage(id) {
+	if !s.CanManage(basic) || !s.CanManage(id) {
 		t.Fatal("wrong entry points")
 	}
 	update := func(u tg.UpdateClass) {
@@ -358,6 +358,12 @@ func TestGroupManageUpdates(t *testing.T) {
 	update(&tg.UpdateChatParticipants{Participants: &tg.ChatParticipantsForbidden{ChatID: 21}})
 	if s.ManageRevision(basic) != 1 {
 		t.Fatal("participants did not refresh the group")
+	}
+	update(&tg.UpdateChatParticipantAdd{ChatID: 21})
+	update(&tg.UpdateChatParticipantAdmin{ChatID: 21})
+	update(&tg.UpdateChatParticipantDelete{ChatID: 21})
+	if s.ManageRevision(basic) != 4 {
+		t.Fatal("individual participant updates did not refresh the group")
 	}
 }
 

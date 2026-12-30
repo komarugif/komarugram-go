@@ -30,6 +30,11 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 		Creator: r.Creator, Admin: r.Admin, Rights: r.Management, ChangeInfo: r.ChangeInfo,
 		Forum: r.Forum, Gigagroup: r.Gigagroup, JoinToSend: r.JoinToSend, Linked: r.HasDiscussion,
 	}
+	if p.Kind == "chat" {
+		m.Kind, m.Title, m.Members, m.HiddenHistory, m.NoForwards = model.BasicGroup, p.Name, p.Metadata.Members, true, r.NoForwards
+		m.Restrictions = model.GroupRestrictions{Flags: r.GroupDefaults, Until: r.GroupDefaultsUntil}
+		return m, r.Known && !r.Left && !p.Migrated && (m.CanEditInfo() || m.CanEditPermissions())
+	}
 	if p.Kind != "channel" || r.Left || r.Monoforum {
 		return m, false
 	}
@@ -77,13 +82,19 @@ func (s *Store) ManageRevision(chat int64) uint64 {
 
 func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelManage, err error) {
 	if !s.CanManage(chat) {
-		return m, model.ErrChatInaccessible
+		// A recovered migrated_to may contain just the id and access hash.
+		if !s.migrationTarget(chat) || s.managePeer(chat).Rights.Known {
+			return m, model.ErrChatInaccessible
+		}
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
 		return m, err
 	}
 	defer done()
+	if p.Kind == "chat" {
+		return s.basicManage(ctx, api, chat, p.ID)
+	}
 	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return m, err
@@ -133,36 +144,42 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if m.Group() {
 			m.Reactions.Paid = false
 		}
-		if m.Group() && !m.Can(model.AdminAdd) {
-			return m, nil
-		}
-		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
-			m.Permanent = link.Link
-		}
-		if !m.Creator && m.Can(model.AdminAdd) {
-			// Only the owner is told how many links each admin has.
-			if own, e := api.MessagesGetExportedChatInvites(ctx, &tg.MessagesGetExportedChatInvitesRequest{Peer: p.input(), AdminID: &tg.InputUserSelf{}, Limit: 1}); e == nil {
-				m.Links = own.Count
-			}
-		}
-		if m.Creator {
-			if invites, e := api.MessagesGetAdminsWithInvites(ctx, p.input()); e == nil {
-				s.rememberPeers(invites.Users, nil)
-				for _, owner := range invites.Admins {
-					if owner.AdminID == s.Me().ID {
-						m.Links = owner.InvitesCount
-					} else {
-						m.Owners = append(m.Owners, model.InviteOwner{Chat: s.personChat(owner.AdminID), Count: owner.InvitesCount})
-					}
-				}
-			}
-		}
+		s.manageInvites(ctx, api, p, f.ExportedInvite, &m)
 		return m, nil
 	}
 	return m, model.ErrChatInaccessible
 }
 
+func (s *Store) manageInvites(ctx context.Context, api *tg.Client, p peerRecord, invite tg.ExportedChatInviteClass, m *model.ChannelManage) {
+	if m.Group() && !m.Can(model.AdminAdd) {
+		return
+	}
+	if link, ok := invite.(*tg.ChatInviteExported); ok {
+		m.Permanent = link.Link
+	}
+	if !m.Creator && m.Can(model.AdminAdd) {
+		// Only the owner is told how many links each admin has.
+		if own, e := api.MessagesGetExportedChatInvites(ctx, &tg.MessagesGetExportedChatInvitesRequest{Peer: p.input(), AdminID: &tg.InputUserSelf{}, Limit: 1}); e == nil {
+			m.Links = own.Count
+		}
+	}
+	if m.Creator {
+		if invites, e := api.MessagesGetAdminsWithInvites(ctx, p.input()); e == nil {
+			s.rememberPeers(invites.Users, nil)
+			for _, owner := range invites.Admins {
+				if owner.AdminID == s.Me().ID {
+					m.Links = owner.InvitesCount
+				} else {
+					m.Owners = append(m.Owners, model.InviteOwner{Chat: s.personChat(owner.AdminID), Count: owner.InvitesCount})
+				}
+			}
+		}
+	}
+}
+
 type memberAccess struct {
+	basic                  []model.ChannelPerson
+	revision               uint64
 	view, hidden, antiSpam bool
 }
 
@@ -285,7 +302,7 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	if k == model.ChannelForum {
 		m.Limits = s.manageLimits()
 	}
-	if !ok || !m.CanEdit(k) {
+	if !ok || k == model.ChannelMigrate || !m.CanEdit(k) {
 		return model.ErrChatInaccessible
 	}
 	if k == model.ChannelBoosts {
@@ -371,7 +388,11 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		if strings.TrimSpace(b.Title) == "" || utf8.RuneCountInString(b.Title) > 128 {
 			return model.ErrChatInaccessible
 		}
-		updates, err = api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{Channel: ch, Title: b.Title})
+		if m.Kind == model.BasicGroup {
+			updates, err = api.MessagesEditChatTitle(ctx, &tg.MessagesEditChatTitleRequest{ChatID: p.ID, Title: b.Title})
+		} else {
+			updates, err = api.ChannelsEditTitle(ctx, &tg.ChannelsEditTitleRequest{Channel: ch, Title: b.Title})
+		}
 	case model.ChannelAbout:
 		if utf8.RuneCountInString(b.About) > 255 {
 			return model.ErrChatInaccessible
@@ -481,7 +502,11 @@ func (s *Store) CheckChannelName(ctx context.Context, id int64, name string) err
 		return err
 	}
 	defer done()
-	ok, err := api.ChannelsCheckUsername(ctx, &tg.ChannelsCheckUsernameRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Username: name})
+	var ch tg.InputChannelClass = &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
+	if p.Kind == "chat" {
+		ch = &tg.InputChannelEmpty{}
+	}
+	ok, err := api.ChannelsCheckUsername(ctx, &tg.ChannelsCheckUsernameRequest{Channel: ch, Username: name})
 	if err == nil && !ok {
 		return model.ErrUsernameTaken
 	}

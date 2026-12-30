@@ -14,10 +14,10 @@ func TestGroupManageEditRights(t *testing.T) {
 			policy := map[ChannelEdit]bool{
 				ChannelHistory: permissions, ChannelForum: role.Group() && owner, ChannelJoinToSend: false,
 				ChannelPermissions: permissions, ChannelSlowMode: permissions, ChannelBoosts: permissions,
-				ChannelClean: false, ChannelDeactivate: owner, ChannelToggleName: owner, ChannelOrder: owner, ChannelUsername: owner, ChannelJoin: owner, ChannelProtect: owner,
+				ChannelMigrate: false, ChannelClean: false, ChannelDeactivate: owner, ChannelToggleName: owner, ChannelOrder: owner, ChannelUsername: owner, ChannelJoin: owner, ChannelProtect: owner,
 				ChannelTitle: fields, ChannelAbout: fields, ChannelLink: info && !role.Group(), ChannelDirect: info && !role.Group(), ChannelSignatures: info && !role.Group(), ChannelTranslation: info && !role.Group(),
 			}
-			for k := ChannelClean; k <= ChannelJoinToSend; k++ {
+			for k := ChannelClean; k <= ChannelMigrate; k++ {
 				if want, ok := policy[k]; !ok || role.CanEdit(k) != want {
 					t.Errorf("%v: edit %v with rights %v, want %v", kind, k, role.Rights, want)
 				}
