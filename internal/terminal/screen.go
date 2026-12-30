@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/gdamore/tcell/v2/encoding"
@@ -33,6 +34,12 @@ type Screen struct {
 	// asked for them; shownAt is the size of the last frame.
 	graphics *graphics
 	shownAt  image.Point
+	// ended is set once the terminal was given back, by the user or as it was
+	// closed: a frame that comes after, as a step of what moves does, is not for
+	// tcell, which draws it for ever, with a lock held that no signal gets past.
+	// ending guards it.
+	ending sync.Mutex
+	ended  bool
 }
 
 // Open takes over the terminal. focused is called, from a goroutine of the

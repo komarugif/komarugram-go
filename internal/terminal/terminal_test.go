@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -180,5 +181,36 @@ func TestWrapAt(t *testing.T) {
 		if strings.Trim(text[at:], " \n") != "" {
 			t.Fatalf("%q is left out at %d cells", text[at:], w)
 		}
+	}
+}
+
+// A frame asked for after the terminal was closed ends: tcell would draw it for
+// ever.
+func TestNoFrameAfterTheEnd(t *testing.T) {
+	ti, err := tcell.LookupTerminfo("xterm-256color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, err := tcell.NewTerminfoScreenFromTtyTerminfo(&device{done: make(chan struct{})}, ti)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inner.Init(); err != nil {
+		t.Fatal(err)
+	}
+	s := OnScreen(inner, func(bool) {})
+	s.Show()
+	s.Fini()
+	done := make(chan bool)
+	go func() {
+		s.Show()
+		s.Sync()
+		s.Fini()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it is drawn for ever")
 	}
 }

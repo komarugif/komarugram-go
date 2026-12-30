@@ -648,6 +648,11 @@ func (s *Screen) Clear() {
 
 // Show implements tcell.Screen: it shows the frame, and its pictures over it.
 func (s *Screen) Show() {
+	s.ending.Lock()
+	defer s.ending.Unlock()
+	if s.ended {
+		return
+	}
 	if s.graphics == nil {
 		s.Screen.Show()
 		return
@@ -665,6 +670,11 @@ func (s *Screen) Show() {
 
 // Sync implements tcell.Screen: what the terminal shows is drawn anew.
 func (s *Screen) Sync() {
+	s.ending.Lock()
+	defer s.ending.Unlock()
+	if s.ended {
+		return
+	}
 	if s.Sixel() {
 		s.graphics.paint(s, true)
 		return
@@ -677,6 +687,9 @@ func (s *Screen) Sync() {
 
 // Fini implements tcell.Screen: it gives the terminal back.
 func (s *Screen) Fini() {
+	s.ending.Lock()
+	defer s.ending.Unlock()
+	s.ended = true
 	if s.graphics != nil {
 		s.graphics.close()
 	}
