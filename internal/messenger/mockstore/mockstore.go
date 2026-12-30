@@ -53,6 +53,8 @@ type Store struct {
 
 	// dir is the directory of files the demo shows, nil for none (UseDir).
 	dir *demoDir
+	// stickers are those of the chat of stickers, nil for none (UseStickers).
+	stickers *stickerChat
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil

@@ -199,7 +199,7 @@ func TestStickerFilm(t *testing.T) {
 	var s stickers
 	defer s.close()
 	ctx := context.Background()
-	f, err := s.film(ctx, &model.MessageMedia{ID: "a", MIMEType: "application/x-tgsticker"}, data, image.Pt(40, 20), 28)
+	f, err := s.film(ctx, filmSource{sticker: &model.MessageMedia{ID: "a", MIMEType: "application/x-tgsticker"}, data: data, size: image.Pt(40, 20)}, 28)
 	if err != nil {
 		t.Fatal(err)
 	}

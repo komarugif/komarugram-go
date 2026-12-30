@@ -25,7 +25,10 @@ type reel struct {
 	// whole is set once all frames are there, and passing for one that lets go
 	// of those shown.
 	whole, passing bool
-	// moved is told as there is room for more of one that passes.
+	// held is set for one that stands still at its frame, and wants no more of
+	// them, and rested until its first step after that, or of all.
+	held, rested bool
+	// moved is told as there may be room for more frames.
 	moved chan struct{}
 }
 
@@ -50,8 +53,8 @@ func (r *reel) showing() (uint32, bool) {
 	return r.frames[r.at], true
 }
 
-// still reports whether there is nothing in r to move, nor will be.
-func (r *reel) still() bool { return r.whole && len(r.frames) < 2 }
+// still reports whether there is nothing in r to move, until it is told.
+func (r *reel) still() bool { return r.held || r.whole && len(r.frames) < 2 }
 
 func (r *reel) tell() {
 	select {
@@ -93,12 +96,17 @@ func (g *graphics) turnReels(steps int64) map[uint32]bool {
 		}
 		seen[o.id] = true
 		of := g.sent[o.id]
-		if of == nil || of.reel == nil {
+		if of == nil || of.reel == nil || of.reel.held {
 			continue
 		}
-		was, _ := of.reel.showing()
 		// More than a few are of a while nothing moved in.
-		g.freed = append(g.freed, of.reel.turn(int(min(max(steps, 1), reelAhead)))...)
+		n := int(min(max(steps, 1), reelAhead))
+		if of.reel.rested {
+			// It goes on from the frame it stood at.
+			of.reel.rested, n = false, 1
+		}
+		was, _ := of.reel.showing()
+		g.freed = append(g.freed, of.reel.turn(n)...)
 		now, _ := of.reel.showing()
 		turned[o.id] = now != was
 	}
@@ -118,7 +126,7 @@ func (s *Screen) OpenReel(cells image.Point) (*Graphic, error) {
 		return nil, errClosed
 	}
 	g.last++
-	p := &Graphic{id: g.last, cells: cells, reel: &reel{moved: make(chan struct{}, 1)}}
+	p := &Graphic{id: g.last, cells: cells, reel: &reel{rested: true, moved: make(chan struct{}, 1)}}
 	g.sent[p.id] = p
 	return p, nil
 }
@@ -209,21 +217,39 @@ func (s *Screen) PassReel(p *Graphic) {
 	p.reel.passing = true
 }
 
-// ReelRoom waits, for so long at most, until p, one that passes, needs more
-// frames, and reports whether it does. Its error is that of ctx, or of p let go
-// of.
+// HoldReel has p stand still at the frame it shows, or go on from it, and tells
+// which one that is, of those the terminal has.
+func (s *Screen) HoldReel(p *Graphic, held bool) int {
+	s.graphics.mu.Lock()
+	defer s.graphics.mu.Unlock()
+	p.reel.held, p.reel.rested = held, true
+	p.reel.tell()
+	return p.reel.at
+}
+
+// SeekReel has p show a frame of those the terminal has.
+func (s *Screen) SeekReel(p *Graphic, at int) {
+	s.graphics.mu.Lock()
+	defer s.graphics.mu.Unlock()
+	p.reel.at = max(min(at, len(p.reel.frames)-1), 0)
+}
+
+// ReelRoom waits, for so long at most, until p needs more frames, and reports
+// whether it does: one held does not, nor one that passes with enough of them
+// to show. Its error is that of ctx, or of p let go of.
 func (s *Screen) ReelRoom(ctx context.Context, p *Graphic, wait time.Duration) (bool, error) {
 	g := s.graphics
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
 		g.mu.Lock()
-		held, room := !g.closed && g.sent[p.id] == p, len(p.reel.frames)-p.reel.at <= reelAhead
+		kept := !g.closed && g.sent[p.id] == p
+		room := !p.reel.held && (!p.reel.passing || len(p.reel.frames)-p.reel.at <= reelAhead)
 		g.mu.Unlock()
 		switch {
 		case ctx.Err() != nil:
 			return false, ctx.Err()
-		case !held:
+		case !kept:
 			return false, errFreed
 		case room:
 			return true, nil

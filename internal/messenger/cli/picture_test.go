@@ -228,6 +228,11 @@ type pixelScreen struct {
 	// told.
 	frames []int
 	steps  []int64
+	// held are the reels told to stand still, at the frame heldAt, and sought
+	// the frames they were told to show from.
+	held   map[*terminal.Graphic]bool
+	heldAt int
+	sought []int
 	// reels are how many frames each GIF was sent, and played those shown of
 	// one that passes, which passing is set for; ended is how many are whole.
 	reels   map[*terminal.Graphic]int
@@ -287,7 +292,7 @@ func (s *pixelScreen) PassReel(*terminal.Graphic) {
 func (s *pixelScreen) ReelRoom(ctx context.Context, g *terminal.Graphic, _ time.Duration) (bool, error) {
 	for ctx.Err() == nil {
 		s.mu.Lock()
-		room := s.reels[g] < s.played+5
+		room := !s.passing || s.reels[g] < s.played+5
 		s.mu.Unlock()
 		if room {
 			return true, nil
@@ -307,6 +312,18 @@ func (s *pixelScreen) sent() (frames, reels int) {
 	return frames, len(s.reels)
 }
 
+func (s *pixelScreen) HoldReel(g *terminal.Graphic, held bool) int {
+	if s.held == nil {
+		s.held = map[*terminal.Graphic]bool{}
+	}
+	s.held[g] = held
+	return s.heldAt
+}
+func (s *pixelScreen) SeekReel(_ *terminal.Graphic, at int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sought = append(s.sought, at)
+}
 func (s *pixelScreen) Moves() bool     { return len(s.frames) > 0 || len(s.reels) > 0 }
 func (s *pixelScreen) Step(step int64) { s.steps = append(s.steps, step) }
 

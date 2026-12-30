@@ -75,6 +75,9 @@ func main() {
 		options.Proxies = proxy.NewStore("", nil)
 		options.Open = func(id string, changed func()) (*cli.Session, error) {
 			store := mockstore.New(time.Now(), *demoChats)
+			if err := store.UseStickers(mockstore.DemoStickers); err != nil {
+				log.Printf("the demo's stickers: %v", err)
+			}
 			store.SetChanged(changed)
 			store.StartActivities()
 			return &cli.Session{ID: id, Store: store}, nil

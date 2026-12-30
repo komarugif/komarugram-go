@@ -71,6 +71,8 @@ func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
 		return false
 	case a.dialog != nil:
 		a.asked.mouse(x, y, click, wheel)
+	case a.set != nil:
+		a.stickerSet.mouse(x, y, click, wheel)
 	case a.shown != nil:
 		a.picture.mouse(x, y, click, wheel)
 	case a.onScreen(a.listed) && a.listed.InRect(x, y):
@@ -96,7 +98,7 @@ func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
 	x, y := event.Position()
 	none := func(tview.Primitive) {}
 	if a.dragged == nil {
-		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || a.dialog != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
+		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || a.set != nil || a.dialog != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
 			return false
 		}
 		field := a.composer()
@@ -216,7 +218,7 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 			continue
 		}
 		id, onPart = area.part.Key.MessageID, true
-		if !a.Viewable(area.part) {
+		if !a.opens(area.part) {
 			break
 		}
 		if a.hidden(v, area.part) {

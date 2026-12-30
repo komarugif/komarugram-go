@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -349,6 +350,9 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 	if strings.HasPrefix(id, demoSavedGIF) {
 		// The picker's saved GIFs, each of its own ID, are all the one.
 		id = "demo/gif"
+	}
+	if file, ok := strings.CutPrefix(id, demoStickerFile); ok && s.stickers != nil {
+		return os.ReadFile(filepath.Join(s.stickers.dir, filepath.Base(file)))
 	}
 	if f, err := s.dir.open(id); err != nil {
 		return nil, err

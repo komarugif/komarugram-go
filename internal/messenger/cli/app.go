@@ -159,6 +159,10 @@ type App struct {
 	graphics, sixel bool
 	// shown is the picture open over the chat, nil for none.
 	shown *shownPicture
+	// set is the set of stickers open over it, nil for none, and stopped the
+	// steps the stickers of sets were left at.
+	set     *shownSet
+	stopped map[string]int
 	// dialog is the question asked over the chat, nil for none.
 	dialog *dialog
 
@@ -226,7 +230,7 @@ func newApp(o Options, later func(func())) *App {
 	if o.Viewable == nil {
 		o.Viewable = func(model.Message) bool { return false }
 	}
-	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
+	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{}, stopped: map[string]int{},
 		focused: true, wake: make(chan struct{}, 1), dust: newDust(), motion: newMotion(), app: tview.NewApplication(), pictures: newPictures()}
 	a.film = a.decode
 	if a.later = later; later == nil {
@@ -395,10 +399,11 @@ func (a *App) forget() {
 	a.settings.reset()
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
-	a.shown, a.dragged, a.dialog = nil, nil, nil
+	a.shown, a.set, a.dragged, a.dialog = nil, nil, nil, nil
 	a.pictures.dropAll()
 	a.marked = nil
 	clear(a.views)
+	clear(a.stopped)
 }
 
 // giveUp closes s, which the messenger with windows asked for: the user is at
@@ -514,6 +519,9 @@ func (a *App) retry() {
 		return
 	}
 	a.retryGlobal()
+	if a.set != nil && a.set.err != nil {
+		a.loadSet(a.set)
+	}
 	if a.chat != nil {
 		a.chat.retry(a.session.Store)
 	}

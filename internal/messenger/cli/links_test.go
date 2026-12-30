@@ -202,8 +202,8 @@ func TestTelegramLinks(t *testing.T) {
 	h.want(h.draw(), "@nobody не найден")
 
 	// What this client does not show is left to a browser.
-	h = newLinkHarness(t, "https://t.me/addstickers/cats", true)
-	h.want(h.press(up, enter), "внешнем браузере", "https://t.me/addstickers/cats")
+	h = newLinkHarness(t, "https://t.me/addlist/cats", true)
+	h.want(h.press(up, enter), "внешнем браузере", "https://t.me/addlist/cats")
 }
 
 // An invite is joined only once the user says so.

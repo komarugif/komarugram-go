@@ -495,6 +495,9 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	opts.DemoPanic = panicDemo
 	store := mockstore.New(time.Now(), chats)
 	store.ProfileVideos = true
+	if err := store.UseStickers(mockstore.DemoStickers); err != nil {
+		log.Printf("the demo's stickers: %v", err)
+	}
 	if dir != "" {
 		if err := store.UseDir(dir); err != nil {
 			wrongDemoArg(log.Fatal, "-demo-dir", err)

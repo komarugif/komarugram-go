@@ -101,7 +101,7 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	clear(v.rows)
 	clear(v.media)
 	clear(v.areas)
-	v.viewable, v.emoji, v.reacts, v.rank = a.Viewable, a.drawsEmoji(), a.canReact, nil
+	v.viewable, v.emoji, v.reacts, v.rank = a.opens, a.drawsEmoji(), a.canReact, nil
 	if o, ok := store.(model.ReactionOrderer); ok {
 		v.rank = o.ReactionRank
 	}
@@ -351,8 +351,9 @@ func (p *history) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
 func (a *App) buildChat() {
 	a.history = &history{Box: tview.NewBox(), a: a}
 	a.picture = newPictureView(a)
+	a.stickerSet = newSetView(a)
 	a.asked = newDialogView(a)
-	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false).AddPage("dialog", a.asked, true, false)
+	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false).AddPage("set", a.stickerSet, true, false).AddPage("dialog", a.asked, true, false)
 	a.prompt = newBar(plain, func(int) []line { return []line{styled("> ", accent)} })
 	a.refused = newBar(plain, func(w int) []line {
 		var out []line
@@ -581,7 +582,7 @@ func (a *App) openViewer() {
 	found := false
 	if v.selected != 0 {
 		m, found = v.part(v.selected)
-		found = found && a.Viewable(m)
+		found = found && a.opens(m)
 	} else {
 		seen := v.visible()
 		for i := len(seen) - 1; i >= 0 && !found; i-- {
@@ -602,6 +603,10 @@ func (a *App) openViewer() {
 // openMedia opens m, a message of the open chat with something to view.
 func (a *App) openMedia(m model.Message) {
 	v := a.chat
+	if set := a.setOf(m); set != nil {
+		a.openSet(*set, m.Media.ID)
+		return
+	}
 	// A picture opens over the chat, unless the settings send it to the
 	// window, and so does a GIF where it plays; a video plays in the window,
 	// and is a still without one.

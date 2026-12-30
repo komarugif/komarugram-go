@@ -105,6 +105,13 @@ func (a *App) openOutside(target string) {
 // openTelegramLink goes where one of Telegram's links leads, and reports false
 // for one that leads nowhere in this client, which is left to a browser.
 func (a *App) openTelegramLink(to model.TelegramLink) bool {
+	if to.Kind == model.LinkStickers || to.Kind == model.LinkEmoji {
+		_, ok := storeAs[model.StickerSetStore](a)
+		if ok {
+			a.openSet(model.StickerSetRef{Type: "short_name", ShortName: to.Name}, "")
+		}
+		return ok
+	}
 	source, ok := storeAs[model.TelegramLinkSource](a)
 	if !ok || to.Boost {
 		return false

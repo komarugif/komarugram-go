@@ -14,6 +14,11 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- **Real stickers in the demo:** the chat Rigby has the hundred video stickers
+  of `assets/rigby`, one set, in the client with windows and in `cmd/cli`
+  (`mockstore.Store.UseStickers`). They are read from the repository, not built
+  in: run the demo from its root, or there is no such chat, as in a browser and
+  on Android.
 - **Files of your own in the demo:** `-demo-dir DIR` (or
   `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
   read where they are, nothing built in. They are the messages of a chat named

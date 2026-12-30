@@ -31,15 +31,19 @@ var errNoGround = errors.New("the terminal did not tell what is behind the text"
 
 // drawSticker draws the sticker in data for draw, whose picture one is under
 // key, on canvas unless it is of characters, over ground where the terminal
-// shows nothing through it. It is done aside; what it returns is for Run's
+// shows nothing through it, and in the color of the text when it has none of its
+// own. It is done aside; what it returns is for Run's
 // goroutine.
-func (a *App) drawSticker(ctx context.Context, media *model.MessageMedia, data []byte, key pictureKey, one *picture, canvas canvas, ground color.Color) func() {
+func (a *App) drawSticker(ctx context.Context, media *model.MessageMedia, data []byte, key pictureKey, one *picture, canvas canvas, text, ground color.Color) func() {
 	p := &a.pictures
 	failed := func(err error) func() { return func() { one.err = err } }
 	if key.cell == (image.Point{}) {
-		im, err := a.stickers.still(ctx, media, data, image.Pt(key.size.X*cellPixels, key.size.Y*2*cellPixels))
+		im, err := a.stickers.still(ctx, media, data, image.Pt(key.size.X*cellPixels, key.size.Y*2*cellPixels), key.step)
 		if err != nil {
 			return failed(err)
+		}
+		if media.TextColor {
+			tint(im, text)
 		}
 		rows := stickerRows(im, key.size, key.colors, ground)
 		return func() { one.rows = rows }
@@ -50,9 +54,12 @@ func (a *App) drawSticker(ctx context.Context, media *model.MessageMedia, data [
 		return failed(errNoGround)
 	}
 	size := image.Pt(key.size.X*key.cell.X, key.size.Y*key.cell.Y)
-	im, err := a.stickers.still(ctx, media, data, size)
+	im, err := a.stickers.still(ctx, media, data, size, key.step)
 	if err != nil {
 		return failed(err)
+	}
+	if media.TextColor {
+		tint(im, text)
 	}
 	graphic, err := canvas.Upload(onGround(im, size, ground), key.size)
 	if err != nil {
@@ -98,7 +105,7 @@ func (a *App) decode(s filmSource) (open openFilm, release func(), err error) {
 		return a.films.source(s)
 	}
 	return func(ctx context.Context, at time.Duration) (film, error) {
-		return a.stickers.film(ctx, s.sticker, s.data, s.size, int(at/motionStep))
+		return a.stickers.film(ctx, s, int(at/motionStep))
 	}, func() {}, nil
 }
 
@@ -107,15 +114,17 @@ type stickerFilm struct {
 	s    *stickers
 	clip *clip
 	size image.Point
+	// tint is the color it is given, nil for its own.
+	tint color.Color
 	// at is the step of the next frame, of so many.
 	at, steps int
 }
 
-// film opens a sticker from a step on.
-func (s *stickers) film(ctx context.Context, media *model.MessageMedia, data []byte, size image.Point, at int) (film, error) {
+// film opens the sticker of a source from a step on.
+func (s *stickers) film(ctx context.Context, of filmSource, at int) (film, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, err := s.open(ctx, media, data, size)
+	c, err := s.open(ctx, of.sticker, of.data, of.size)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +133,11 @@ func (s *stickers) film(ctx context.Context, media *model.MessageMedia, data []b
 		return nil, errors.New("no frames")
 	}
 	s.playing++
-	return &stickerFilm{s: s, clip: c, size: size, at: at, steps: c.steps()}, nil
+	f := &stickerFilm{s: s, clip: c, size: of.size, at: at, steps: c.steps()}
+	if of.sticker.TextColor {
+		f.tint = of.text
+	}
+	return f, nil
 }
 
 func (f *stickerFilm) next(context.Context) (image.Image, error) {
@@ -138,6 +151,9 @@ func (f *stickerFilm) next(context.Context) (image.Image, error) {
 		return nil, err
 	}
 	f.at++
+	if f.tint != nil {
+		tint(im, f.tint)
+	}
 	return within(im, f.size), nil
 }
 

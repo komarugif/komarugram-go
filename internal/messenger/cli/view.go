@@ -35,6 +35,7 @@ type widgets struct {
 	// reading has the history, and over it the picture open.
 	reading            *tview.Pages
 	picture            *pictureView
+	stickerSet         *setView
 	asked              *dialogView
 	prompt             *bar
 	refused            *bar
@@ -42,8 +43,8 @@ type widgets struct {
 	helpPage           *tview.TextView
 	// arranged is how chats was laid out last.
 	arranged arrangement
-	// pictureOpen and dialogOpen are whether their pages show.
-	pictureOpen, dialogOpen bool
+	// pictureOpen, setOpen and dialogOpen are whether their pages show.
+	pictureOpen, setOpen, dialogOpen bool
 }
 
 // arrangement is what the layout of the chats depends on.
@@ -160,6 +161,9 @@ func (a *App) wantsFocus() tview.Primitive {
 		if a.dialog != nil {
 			return a.asked
 		}
+		if a.set != nil {
+			return a.stickerSet
+		}
 		if a.shown != nil {
 			return a.picture
 		}
@@ -214,6 +218,7 @@ func (a *App) setFocus() {
 		})
 	}
 	over("picture", a.shown != nil, &a.pictureOpen)
+	over("set", a.set != nil, &a.setOpen)
 	over("dialog", a.dialog != nil, &a.dialogOpen)
 	if p := a.wantsFocus(); p != a.focus {
 		a.focus = p
@@ -238,13 +243,14 @@ func (v *view) Draw(screen tcell.Screen) {
 	v.Flex.Draw(screen)
 	// tview draws what has the keys last, and the line of the keys tells of it.
 	a.status.Draw(screen)
+	a.holdReels()
 	a.pictures.restReels()
 	a.drawDust(screen)
 	a.moveOn(motionStep)
 	if a.waving {
 		time.AfterFunc(frameTime, a.Changed)
 	}
-	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.dialog != nil) != a.dialogOpen {
+	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.set != nil) != a.setOpen || (a.dialog != nil) != a.dialogOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.
 		a.later(a.setFocus)
@@ -408,6 +414,8 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_search"
 	case a.inChat && a.dialog != nil:
 		hint = "cli.hint_dialog"
+	case a.inChat && a.set != nil:
+		hint = "cli.hint_set"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
 	case a.inChat:
@@ -423,6 +431,13 @@ func (a *App) statusLine() line {
 			}
 			if _, r, ok := a.chat.chosenReaction(); ok {
 				return a.reactionHint(r)
+			}
+			if m, ok := a.chat.part(a.chat.selected); ok && a.setOf(m) != nil {
+				key := "Enter"
+				if a.refusal(a.catalog()) == "" && a.composer().GetText() != "" {
+					key = "Ctrl+O"
+				}
+				return styled(" "+a.catalog().Format("cli.hint_sticker", map[string]string{"key": key}), dim)
 			}
 			if _, stops, stop := a.chat.chosenStops(); manyStops(stops, stop) {
 				hint = "cli.hint_album"

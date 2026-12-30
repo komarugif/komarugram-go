@@ -158,3 +158,51 @@ func TestReelGivesWay(t *testing.T) {
 		t.Errorf("it waited %v", took)
 	}
 }
+
+// One held stands still at its frame and asks for no more of them; it goes on
+// from that frame, however long it stood.
+func TestReelHolds(t *testing.T) {
+	s, out, g, add, step := newReel(t)
+	add(4)
+	draw(s, g, 0, 0, "")
+	out.take()
+	step(1)
+	room := func() bool {
+		ok, err := s.ReelRoom(context.Background(), g, 5*time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !room() {
+		t.Error("no room in one that plays")
+	}
+	if at := s.HoldReel(g, true); at != 1 {
+		t.Errorf("held at frame %d", at)
+	}
+	if got := step(2); got != "" || s.Moves() || room() {
+		t.Errorf("held, it goes on: %q, moves %v", got, s.Moves())
+	}
+	told := make(chan bool, 1)
+	go func() {
+		ok, _ := s.ReelRoom(context.Background(), g, time.Minute)
+		told <- ok
+	}()
+	s.HoldReel(g, false)
+	select {
+	case ok := <-told:
+		if !ok {
+			t.Error("let go on, it asks for no frames")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("whoever waits is not told")
+	}
+	if got := step(500); got != "+3 -2" || !s.Moves() {
+		t.Errorf("it goes on by %q", got)
+	}
+	s.SeekReel(g, 100)
+	draw(s, g, 0, 0, "")
+	if got := placed(out.take()); got != "+4 -3" {
+		t.Errorf("sought past its end: %q", got)
+	}
+}

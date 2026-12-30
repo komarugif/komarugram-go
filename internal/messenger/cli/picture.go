@@ -73,6 +73,8 @@ type canvas interface {
 	AddFrame(reel *terminal.Graphic, im image.Image) error
 	EndReel(reel *terminal.Graphic)
 	PassReel(reel *terminal.Graphic)
+	HoldReel(reel *terminal.Graphic, held bool) (at int)
+	SeekReel(reel *terminal.Graphic, at int)
 	ReelRoom(ctx context.Context, reel *terminal.Graphic, wait time.Duration) (bool, error)
 	Free(*terminal.Graphic)
 }
@@ -82,6 +84,9 @@ type pictureKey struct {
 	media  string
 	size   image.Point
 	colors int
+	// step is of the frame of a sticker of a set that stands still, 0 for the
+	// one it shows by at first.
+	step int
 	// cell is the size of a cell of a picture in pixels, zero for one of
 	// block elements.
 	cell image.Point
@@ -120,8 +125,9 @@ type pictures struct {
 	cell   image.Point
 	still  bool
 	most   image.Point
-	// ground is the color behind the text, nil where the terminal did not tell.
-	ground color.Color
+	// text is the color of the text and ground that behind it, nil where the
+	// terminal did not tell.
+	text, ground color.Color
 }
 
 func newPictures() pictures {
@@ -133,9 +139,9 @@ func newPictures() pictures {
 func (p *pictures) on(screen tcell.Screen, blocks bool) {
 	p.colors, p.canvas, p.still = screen.Colors(), nil, false
 	p.before, p.frame = p.frame, p.use
-	p.ground = nil
+	p.text, p.ground = nil, nil
 	if s, ok := screen.(interface{ TextColors() (_, _ color.Color) }); ok {
-		_, p.ground = s.TextColors()
+		p.text, p.ground = s.TextColors()
 	}
 	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
 		p.aspect = s.CellAspect()
@@ -147,6 +153,14 @@ func (p *pictures) on(screen tcell.Screen, blocks bool) {
 			p.cell = image.Pt(10, 20)
 		}
 	}
+}
+
+// textColor is the color of the text, or a gray to be seen on any ground.
+func (p *pictures) textColor() color.Color {
+	if p.text == nil {
+		return color.RGBA{0x90, 0x90, 0x90, 0xff}
+	}
+	return p.text
 }
 
 // cellShape is the width of a cell to its height.
@@ -373,7 +387,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 		return one
 	}
 	ctx, turn, canvas, solid := a.ctx, p.turn, p.canvas, p.still
-	sticker, ground := m.Kind == model.MessageSticker, p.ground
+	sticker, text, ground := m.Kind == model.MessageSticker, p.textColor(), p.ground
 	if automatic && photo {
 		// Stills are small, and under no rule.
 		ctx = model.AutomaticDownload(ctx)
@@ -389,7 +403,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 			return func() { failed(err) }
 		}
 		if sticker {
-			return a.drawSticker(ctx, m.Media, data, key, one, canvas, ground)
+			return a.drawSticker(ctx, m.Media, data, key, one, canvas, text, ground)
 		}
 		if cell == (image.Point{}) {
 			im, err := stills.Decode(ctx, data, func(int, int) image.Point {

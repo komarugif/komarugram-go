@@ -41,11 +41,14 @@ func demoPack(id int64) model.PickerPack {
 	return p
 }
 
-// packs are all the sets of the demo, the directory's first.
+// packs are all the sets of the demo, those of files first.
 func (s *Store) packs() []model.PickerPack {
 	var packs []model.PickerPack
 	if s.dir != nil {
 		packs = append(packs, s.dir.packs...)
+	}
+	if s.stickers != nil {
+		packs = append(packs, s.stickers.pack)
 	}
 	for id := int64(1); id <= demoVideoPack; id++ {
 		packs = append(packs, demoPack(id))

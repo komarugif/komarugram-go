@@ -352,7 +352,7 @@
 "cli.help_retry" = "connect or load again";
 "cli.help_scroll" = "scroll by lines";
 "cli.help_search" = "find a chat by its name";
-"cli.help_send" = "send; with nothing written, open the chosen media or link, react or take it back";
+"cli.help_send" = "send; with nothing written, open the chosen media, sticker set or link, react or take it back";
 "cli.help_settings" = "settings";
 "cli.help_shift" = "with it the mouse selects the terminal's text";
 "cli.help_spoiler" = "show or hide the spoilers of the chosen message";
@@ -372,7 +372,9 @@
 "cli.hint_picture" = "← → others · Ctrl+O in a window · Esc close";
 "cli.hint_question" = "Enter done · Esc cancel";
 "cli.hint_search" = "Enter open · / again searches all of Telegram · Esc back";
+"cli.hint_set" = "← → ↑ ↓ choose · PgUp/PgDn page · Esc close";
 "cli.hint_settings" = "↑↓ choose · Enter open, change · ←→ value · Esc back";
+"cli.hint_sticker" = "{key} sticker set · ↑↓ message · Esc unselect";
 "cli.journal_days" = "Keep the journal for";
 "cli.link" = "Link:";
 "cli.link_no_display" = "No display: there is nowhere to open the link.";

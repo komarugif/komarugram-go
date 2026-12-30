@@ -95,10 +95,7 @@ func (a *App) emojiPicture(id int64, moving bool) *picture {
 	}
 	source, _ := storeAs[emojiSource](a)
 	store, ctx, canvas := a.session.Store, a.ctx, p.canvas
-	text, ground := canvas.TextColors()
-	if text == nil {
-		text = color.RGBA{0x90, 0x90, 0x90, 0xff}
-	}
+	text, ground := p.textColor(), p.ground
 	if !p.still {
 		ground = nil
 	}
@@ -135,7 +132,7 @@ func (a *App) emojiPicture(id int64, moving bool) *picture {
 			}
 		} else {
 			var im *image.RGBA
-			if im, err = a.stickers.still(ctx, m.Media, data, image.Pt(min(size.X, size.Y), min(size.X, size.Y))); err == nil {
+			if im, err = a.stickers.still(ctx, m.Media, data, image.Pt(min(size.X, size.Y), min(size.X, size.Y)), 0); err == nil {
 				graphic, err = canvas.Upload(drawn(im), key.size)
 			}
 		}
@@ -345,9 +342,9 @@ func (s *stickers) open(ctx context.Context, media *model.MessageMedia, data []b
 	}, nil
 }
 
-// still is the first frame of a sticker that shows something, as large as fits
-// in box.
-func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, box image.Point) (*image.RGBA, error) {
+// still is a sticker by its frame at a step, for 0 the first that shows
+// something, as large as fits in box.
+func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []byte, box image.Point, step int) (*image.RGBA, error) {
 	if !movingSticker(media) {
 		return stills.Decode(ctx, data, func(w, h int) image.Point { return resample.Fit(w, h, box, false) })
 	}
@@ -358,6 +355,17 @@ func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []
 		return nil, err
 	}
 	defer c.close()
+	// The decoder draws the next one in the same pixels.
+	own := func(im *image.RGBA) *image.RGBA {
+		return &image.RGBA{Pix: append([]uint8(nil), im.Pix...), Stride: im.Stride, Rect: im.Rect}
+	}
+	if step > 0 {
+		im, err := c.step(min(step, c.steps()-1))
+		if err != nil {
+			return nil, err
+		}
+		return own(im), nil
+	}
 	const parts = 4
 	for part := range parts {
 		im, err := c.frame(c.long * time.Duration(part) / parts)
@@ -365,8 +373,7 @@ func (s *stickers) still(ctx context.Context, media *model.MessageMedia, data []
 			return nil, err
 		}
 		if shows(im) || part == parts-1 {
-			// The decoder draws the next one in the same pixels.
-			return &image.RGBA{Pix: append([]uint8(nil), im.Pix...), Stride: im.Stride, Rect: im.Rect}, nil
+			return own(im), nil
 		}
 	}
 	return nil, errors.New("no frame")

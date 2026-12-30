@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"io"
 	"sync"
 	"time"
@@ -46,6 +47,12 @@ type reel struct {
 	// passes, and whole is set once they are all there.
 	room  int
 	whole bool
+	// graphic is what the terminal knows it by, nil for one that failed. held
+	// is set while it stands still, and item is the sticker of a set it is of,
+	// "" for one among the messages.
+	graphic *terminal.Graphic
+	held    bool
+	item    string
 }
 
 // plays reports whether m is a GIF or a sticker that plays here: a GIF larger
@@ -79,15 +86,16 @@ func (a *App) playing(m model.Message, box image.Point, automatic bool) *picture
 		return still
 	}
 	key.media = m.Media.ID + "/moving"
-	one := a.reel(m, key, automatic)
+	one := a.reel(m, key, automatic, 0)
 	if one.rows == nil && still != nil {
 		return still
 	}
 	return one
 }
 
-// reel is what of m plays, under key, put on its way at first.
-func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
+// reel is what of m plays, under key, put on its way at first, to show from a
+// step on.
+func (a *App) reel(m model.Message, key pictureKey, automatic bool, from int) *picture {
 	p := &a.pictures
 	if kept := p.kept[key]; kept != nil && !automatic && errors.Is(kept.err, model.ErrNotAutomatic) {
 		// Now it is asked for.
@@ -109,7 +117,8 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 		room = int(min(long/motionStep+1, mostReel)) * frame
 	}
 	if room > mostReel || !p.makeRoom(room) {
-		room = 0
+		// The frames before that step would never be shown.
+		room, from = 0, 0
 	}
 	one.reel = &reel{room: room}
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -128,7 +137,8 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 		failed(err)
 		return one
 	}
-	canvas, store := p.canvas, a.session.Store
+	one.reel.graphic = graphic
+	canvas, store, text := p.canvas, a.session.Store, p.textColor()
 	one.free = func() {
 		cancel()
 		canvas.Free(graphic)
@@ -152,7 +162,7 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 		}
 		source := filmSource{data: data, size: size, media: image.Pt(m.Media.Width, m.Media.Height), ffmpeg: chosen.FFmpegPath}
 		if m.Kind == model.MessageSticker {
-			source.sticker = m.Media
+			source.sticker, source.text = m.Media, text
 		}
 		source.sandbox = settingrules.AnimationDecoder().Current(chosen.AnimationPlayer, chosen.FFmpegPath) != "ffmpeg"
 		open, release, err := a.film(source)
@@ -164,7 +174,12 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 		if passes {
 			canvas.PassReel(graphic)
 		}
-		first := func() {
+		showing := false
+		show := func() {
+			showing = true
+			if from > 0 {
+				canvas.SeekReel(graphic, from)
+			}
 			rows := graphicRows(graphic, key.size)
 			a.later(func() {
 				if p.kept[key] == one && one.err == nil {
@@ -172,11 +187,14 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 				}
 			})
 		}
+		most := max(mostReel/frame, 1)
 		for sent, at := 0, time.Duration(0); ; {
-			whole, next, n, err := playReel(ctx, canvas, graphic, open, at, passes, max((mostReel/frame)-sent, 1), first)
-			if sent += n; n > 0 {
-				first = func() {}
-			}
+			whole, next, n, err := playReel(ctx, canvas, graphic, open, at, passes, max(most-sent, 1), func(n int) {
+				if !showing && sent+n > from {
+					show()
+				}
+			})
+			sent += n
 			switch {
 			case ctx.Err() != nil:
 				return nil
@@ -185,12 +203,15 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 			case err != nil || whole && !passes:
 				// One broken in the middle goes round what there is of it.
 				canvas.EndReel(graphic)
+				if !showing {
+					show()
+				}
 				return func() {
 					if one.reel.whole = true; one.reel.room > 0 {
 						one.reel.room = sent * frame
 					}
 				}
-			case !passes:
+			case !passes && sent >= most:
 				// Longer than it said.
 				passes = true
 				canvas.PassReel(graphic)
@@ -204,15 +225,13 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool) *picture {
 
 // playReel sends the frames of a film from at on to the terminal. It returns at
 // the film's end, with whole set, after most frames of one that is kept, or
-// once one that passes has stood still for a while, with where to go on from
-// and how many frames it sent. first is called after the first.
-func playReel(ctx context.Context, canvas canvas, graphic *terminal.Graphic, open openFilm, at time.Duration, passes bool, most int, first func()) (whole bool, next time.Duration, sent int, err error) {
-	if passes {
-		// The decoder is not started for one that stands still.
-		for room := false; !room; {
-			if room, err = canvas.ReelRoom(ctx, graphic, time.Minute); err != nil {
-				return false, at, 0, err
-			}
+// once one has stood still for a while, with where to go on from and how many
+// frames it sent. each is called after each, with their number.
+func playReel(ctx context.Context, canvas canvas, graphic *terminal.Graphic, open openFilm, at time.Duration, passes bool, most int, each func(sent int)) (whole bool, next time.Duration, sent int, err error) {
+	// The decoder is not started for one that stands still.
+	for room := false; !room; {
+		if room, err = canvas.ReelRoom(ctx, graphic, time.Minute); err != nil {
+			return false, at, 0, err
 		}
 	}
 	film, err := open(ctx, at)
@@ -221,12 +240,11 @@ func playReel(ctx context.Context, canvas canvas, graphic *terminal.Graphic, ope
 	}
 	defer film.close()
 	for {
-		if passes {
-			if room, err := canvas.ReelRoom(ctx, graphic, reelRest); err != nil || !room {
-				return false, at, sent, err
-			}
-		} else if sent >= most {
+		if !passes && sent >= most {
 			return false, at, sent, nil
+		}
+		if room, err := canvas.ReelRoom(ctx, graphic, reelRest); err != nil || !room {
+			return false, at, sent, err
 		}
 		im, err := film.next(ctx)
 		if errors.Is(err, io.EOF) {
@@ -241,9 +259,8 @@ func playReel(ctx context.Context, canvas canvas, graphic *terminal.Graphic, ope
 		if err != nil {
 			return false, at, sent, err
 		}
-		if sent++; sent == 1 {
-			first()
-		}
+		sent++
+		each(sent)
 		at += motionStep
 	}
 }
@@ -298,8 +315,10 @@ type openFilm func(ctx context.Context, at time.Duration) (film, error)
 type filmSource struct {
 	data        []byte
 	size, media image.Point
-	// sticker is set for one, whose decoders are its own.
+	// sticker is set for one, whose decoders are its own, and text is the color
+	// of one that has none.
 	sticker *model.MessageMedia
+	text    color.Color
 	// sandbox has it decoded there, and not by the FFmpeg at a path.
 	sandbox bool
 	ffmpeg  string
