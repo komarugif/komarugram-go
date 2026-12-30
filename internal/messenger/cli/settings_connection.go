@@ -83,7 +83,7 @@ func (a *App) proxyPage() *page {
 			default:
 				value = settingrules.ProxyTime(t.took, l)
 			}
-			return row{text: title, value: value, mark: radio(id == active), act: func(int) error {
+			return row{text: title, value: value, waits: times[id].busy, mark: radio(id == active), act: func(int) error {
 				if forced {
 					return nil
 				}

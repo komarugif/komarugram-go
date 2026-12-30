@@ -25,17 +25,17 @@ func (a *App) dataPage() *page {
 	return &page{title: titled("usage.data"), rows: func(l localization.Catalog) []row {
 		rows := []row{}
 		if a.storage() != nil {
-			rows = append(rows, leads(l.T("usage.usage"), "", func() { a.settings.open(a.usagePage()) }))
+			rows = append(rows, a.section(l.T("usage.usage"), "", a.usagePage))
 		}
 		network := l.T("network.missing")
 		if s := a.meter().Snapshot(a.accountID(), false); !s.Missing {
 			b := s.Counts.Total()
 			network = settingrules.UsageSize(l, b.Received+b.Sent)
 		}
-		rows = append(rows, leads(l.T("network.title"), network, func() { a.settings.open(a.networkPage()) }), heading(l.T("autoload.title")))
+		rows = append(rows, a.section(l.T("network.title"), network, a.networkPage), heading(l.T("autoload.title")))
 		rules := a.Preferences.Global().AutoDownload
 		for i, rule := range rules.Rules() {
-			rows = append(rows, leads(l.T(settingrules.AutoPeerKeys[i]), settingrules.AutoText(l, *rule), func() { a.settings.open(a.autoDownloadPage(i)) }))
+			rows = append(rows, a.section(l.T(settingrules.AutoPeerKeys[i]), settingrules.AutoText(l, *rule), func() *page { return a.autoDownloadPage(i) }))
 		}
 		return append(rows, words(l.T("autoload.note")))
 	}}
@@ -88,7 +88,11 @@ func (a *App) meter() *traffic.Meter {
 // networkPage is what went over the network, of the account or of all.
 func (a *App) networkPage() *page {
 	all := false
-	return &page{title: titled("network.title"), rows: func(l localization.Catalog) []row {
+	// Whose traffic it is is no setting.
+	finds := func(l localization.Catalog) []row {
+		return []row{{text: l.T("network.reset"), alert: true, act: func(int) error { return nil }}}
+	}
+	return &page{title: titled("network.title"), finds: finds, rows: func(l localization.Catalog) []row {
 		s := a.meter().Snapshot(a.accountID(), all)
 		rows := []row{a.scopeRow(l, &all, func() {})}
 		if s.Missing {
@@ -237,20 +241,11 @@ func (a *App) usagePage() *page {
 			rows = append(rows, leads(l.T("search.chats"), strconv.Itoa(chats), func() { a.settings.open(u.chatsPage()) }))
 		}
 		if _, ok := a.storage().(model.StorageKeeper); ok {
-			rules := a.Preferences.Global().MediaRules
-			rows = append(rows, heading(l.T("usage.rules")))
-			for i, days := range rules.Days() {
-				rule := model.StorageRule(i)
-				rows = append(rows, leads(l.T(settingrules.RuleKeys[i]), settingrules.KeepText(l, model.KeepMedia(*days)), func() { u.chooseRule(l, rule) }))
-			}
 			count := l.T("usage.exceptions_none")
 			if exceptions > 0 {
 				count = l.Count("usage.exceptions_count", exceptions, nil)
 			}
-			rows = append(rows, leads(l.T("usage.exceptions"), count, func() { a.settings.open(u.exceptionsPage()) }),
-				words(l.T("usage.rules_note")),
-				leads(l.T("usage.limit"), settingrules.LimitText(l, rules.MaxGB), func() { u.chooseLimit(l) }),
-				words(l.T("usage.limit_note")))
+			rows = append(rows, u.ruleRows(l, count)...)
 		}
 		if database > 0 {
 			rows = append(rows, heading(l.T("usage.database")+": "+size(database)),
@@ -271,7 +266,39 @@ func (a *App) usagePage() *page {
 		}
 		return append(rows, do(l.T("usage.refresh"), u.scan))
 	}}
+	u.top.finds = func(l localization.Catalog) []row {
+		var rows []row
+		later := func(key string, alert bool) {
+			rows = append(rows, row{text: l.T(key), alert: alert, opens: !alert, act: func(int) error { return nil }})
+		}
+		if _, ok := a.storage().(model.StorageCleaner); ok {
+			later("cleanup.all_button", true)
+		}
+		if _, ok := a.storage().(model.StorageKeeper); ok {
+			rows = append(rows, u.ruleRows(l, "")...)
+		}
+		if _, ok := a.storage().(model.MessagesCleaner); ok {
+			rows = append(rows, heading(l.T("usage.database")))
+			later("messages.clear", false)
+		}
+		return rows
+	}
 	return u.top
+}
+
+// ruleRows are what goes from the disk on its own; exceptions tells how many
+// chats have a rule of theirs.
+func (u *usage) ruleRows(l localization.Catalog, exceptions string) []row {
+	rules := u.a.Preferences.Global().MediaRules
+	rows := []row{heading(l.T("usage.rules"))}
+	for i, days := range rules.Days() {
+		rule := model.StorageRule(i)
+		rows = append(rows, leads(l.T(settingrules.RuleKeys[i]), settingrules.KeepText(l, model.KeepMedia(*days)), func() { u.chooseRule(l, rule) }))
+	}
+	return append(rows, leads(l.T("usage.exceptions"), exceptions, func() { u.a.settings.open(u.exceptionsPage()) }),
+		words(l.T("usage.rules_note")),
+		leads(l.T("usage.limit"), settingrules.LimitText(l, rules.MaxGB), func() { u.chooseLimit(l) }),
+		words(l.T("usage.limit_note")))
 }
 
 // categoryRows are the kinds of media of t, to be picked, and what clears

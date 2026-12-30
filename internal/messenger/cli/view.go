@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"image"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -41,6 +42,7 @@ type widgets struct {
 	refused            *bar
 	settings, accounts *menu
 	helpPage           *tview.TextView
+	panelView          *panelView
 	// arranged is how chats was laid out last.
 	arranged arrangement
 	// pictureOpen, setOpen and dialogOpen are whether their pages show.
@@ -91,6 +93,7 @@ func (a *App) build() {
 	})
 	a.chats = tview.NewFlex()
 	a.settings, a.accounts = a.newMenu(a.settingsPage()), a.newMenu(a.accountsPage())
+	a.panelView = newPanelView(a)
 	a.helpPage = tview.NewTextView().SetDynamicColors(true)
 	a.helpPage.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey {
 		if k.Key() == tcell.KeyEscape || k.Key() == tcell.KeyEnter || k.Key() == tcell.KeyRune && (k.Rune() == '?' || latin(k.Rune()) == 'q') {
@@ -125,7 +128,7 @@ func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
 		a.retry()
 		return nil
 	case tcell.KeyF1:
-		a.help = !a.help
+		a.openPanel()
 		a.setFocus()
 		return nil
 	}
@@ -149,6 +152,8 @@ func (a *App) stop() {
 // wantsFocus is the widget the keys go to by the client's state.
 func (a *App) wantsFocus() tview.Primitive {
 	switch {
+	case a.panel != nil:
+		return a.panelView.field
 	case a.help:
 		return a.helpPage
 	case a.locked:
@@ -240,9 +245,15 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
 	a.waving = false
+	// The one of a field that has the keys no more: the help shows none.
+	screen.HideCursor()
 	v.Flex.Draw(screen)
 	// tview draws what has the keys last, and the line of the keys tells of it.
 	a.status.Draw(screen)
+	if a.panel != nil {
+		// Under the title, over the keys.
+		a.panelView.draw(screen, image.Rect(x, y+1, x+w, y+h-1))
+	}
 	a.holdReels()
 	a.pictures.restReels()
 	a.drawDust(screen)
@@ -255,6 +266,17 @@ func (v *view) Draw(screen tcell.Screen) {
 		// write in the chat.
 		a.later(a.setFocus)
 	}
+}
+
+// HasFocus implements tview.Primitive: the panel is over the view, not in it.
+func (v *view) HasFocus() bool { return v.a.panel != nil || v.Flex.HasFocus() }
+
+// PasteHandler implements tview.Primitive.
+func (v *view) PasteHandler() func(string, func(tview.Primitive)) {
+	if v.a.panel != nil {
+		return v.a.panelView.field.PasteHandler()
+	}
+	return v.Flex.PasteHandler()
 }
 
 // refresh gives the widgets what the client and its store have now.
@@ -391,6 +413,8 @@ func (a *App) statusLine() line {
 	}
 	hint := "cli.hint_list"
 	switch {
+	case a.panel != nil:
+		hint = "cli.hint_panel"
 	case a.help:
 		hint = "cli.hint_help"
 	case a.locked && !a.Protection.State().Available:
@@ -450,9 +474,11 @@ func (a *App) statusLine() line {
 // helpText is the keys, in tview's tags.
 func helpText(l localization.Catalog) string {
 	rows := [][2]string{
+		{"", "cli.help_everywhere"},
+		{"F1", "cli.help_panel"}, {"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"Ctrl+C", "cli.help_quit"},
 		{"", "cli.help_chats"},
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
-		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
+		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"?", "cli.help_title"}, {"q", "cli.help_quit"},
 		{"", "cli.help_chat"},
 		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
@@ -461,8 +487,6 @@ func helpText(l localization.Catalog) string {
 		{"← →", "cli.help_picture_step"}, {"Ctrl+O", "cli.help_picture_window"},
 		{"", "cli.help_mouse"},
 		{l.T("cli.mouse_click"), "cli.help_click"}, {l.T("cli.mouse_wheel"), "cli.help_wheel"}, {"Shift", "cli.help_shift"},
-		{"", "cli.help_everywhere"},
-		{"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"F1", "cli.help_title"}, {"Ctrl+C", "cli.help_quit"},
 	}
 	out := ""
 	for _, row := range rows {

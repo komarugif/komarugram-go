@@ -66,7 +66,7 @@ func (a *App) privacyPage() *page {
 			if a.Protection.State().Enabled {
 				value = l.T("security.on_short")
 			}
-			rows = append(rows, leads(l.T("security.local_title"), value, func() { a.settings.open(a.protectionPage()) }))
+			rows = append(rows, a.section(l.T("security.local_title"), value, a.protectionPage))
 		}
 		storages := []miniapp.Storage{miniapp.Ephemeral, miniapp.PerApp, miniapp.Shared}
 		at := max(slices.Index(storages, g.MiniAppStorage), 0)

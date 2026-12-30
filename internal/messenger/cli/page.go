@@ -28,6 +28,9 @@ type page struct {
 	// what is written in it, in lower case.
 	filtered bool
 	query    string
+	// finds, if set, are the rows the panel of commands offers in place of
+	// rows, of a page that has them only once it has loaded.
+	finds func(l localization.Catalog) []row
 	// leave, if set, is called once the page is closed.
 	leave func()
 	// failed, if set, is told that what the page asked for did not come, so
@@ -85,6 +88,13 @@ type row struct {
 	// words are a text between the rows, which wraps, and alert has them, or
 	// an action, in the color of what is wrong or cannot be undone.
 	words, alert bool
+	// page makes the page an action leads to, for the panel of commands to
+	// offer its rows too: nil for one with nothing to offer, as it is of what
+	// Telegram tells. waits is set while the value is yet to be known.
+	// also is what else the row is found by.
+	page  func() *page
+	waits bool
+	also  string
 }
 
 // The kinds of rows. Texts are given as they are to be shown.
@@ -106,6 +116,14 @@ func do(text string, act func()) row {
 func leads(text, value string, open func()) row {
 	r := do(text, open)
 	r.value, r.opens = value, true
+	return r
+}
+
+// section is leads to a page of the settings whose rows the panel of commands
+// offers too.
+func (a *App) section(text, value string, of func() *page) row {
+	r := leads(text, value, func() { a.settings.open(of()) })
+	r.page = of
 	return r
 }
 

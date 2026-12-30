@@ -28,19 +28,23 @@ func (a *App) settingsPage() *page {
 		if !prefs.Notify.Desktop {
 			notify = "notify.off"
 		}
-		open := func(p func() *page) func() { return func() { a.settings.open(p()) } }
-		rows := []row{
-			leads(l.T("cli.section_terminal"), "", open(a.terminalPage)),
-			step(l.T("settings.language"), l.Language().Name(), slices.Index(languages, l.Language()), len(languages), func(i int) error {
-				return a.Preferences.SetLanguage(string(languages[i]))
-			}),
+		// The language is found in any of them: it may have been changed to one
+		// the user does not read.
+		var also []string
+		for _, language := range languages {
+			also = append(also, localization.For(string(language)).T("settings.language"), language.Name())
 		}
+		language := step(l.T("settings.language"), l.Language().Name(), slices.Index(languages, l.Language()), len(languages), func(i int) error {
+			return a.Preferences.SetLanguage(string(languages[i]))
+		})
+		language.also = strings.Join(also, " ")
+		rows := []row{a.section(l.T("cli.section_terminal"), "", a.terminalPage), language}
 		if s, ok := storeAs[model.PremiumSource](a); ok {
-			rows = append(rows, leads(l.T("premium.title"), a.premiumText(l, s.Premium()), open(a.premiumPage)))
+			rows = append(rows, a.section(l.T("premium.title"), a.premiumText(l, s.Premium()), a.premiumPage))
 		}
-		rows = append(rows, leads(l.T("settings.chats"), "", open(a.chatsPage)))
+		rows = append(rows, a.section(l.T("settings.chats"), "", a.chatsPage))
 		if _, ok := storeAs[model.FolderManager](a); ok {
-			rows = append(rows, leads(l.T("folders.title"), "", open(a.foldersPage)))
+			rows = append(rows, a.section(l.T("folders.title"), "", a.foldersPage))
 		}
 		security := ""
 		if a.Protection != nil {
@@ -53,22 +57,22 @@ func (a *App) settingsPage() *page {
 			security = strings.TrimPrefix(security+" · "+l.T("privacy.visual_on"), " · ")
 		}
 		rows = append(rows,
-			leads(l.T("settings.visibility"), "", open(a.visibilityPage)),
-			leads(l.T("settings.notify"), l.T(notify), open(a.notifyPage)),
-			leads(l.T("settings.privacy"), security, open(a.privacyPage)),
-			leads(l.T("usage.data"), "", open(a.dataPage)),
+			a.section(l.T("settings.visibility"), "", a.visibilityPage),
+			a.section(l.T("settings.notify"), l.T(notify), a.notifyPage),
+			a.section(l.T("settings.privacy"), security, a.privacyPage),
+			a.section(l.T("usage.data"), "", a.dataPage),
 		)
 		if a.Proxies != nil {
 			use := l.T("settings.proxy_none")
 			if p, ok := a.Proxies.Active(); ok {
 				use = settingrules.ProxyTitle(p, l)
 			}
-			rows = append(rows, leads(l.T("settings.proxy"), use, open(a.proxyPage)))
+			rows = append(rows, a.section(l.T("settings.proxy"), use, a.proxyPage))
 		}
 		if _, ok := storeAs[model.SessionsSource](a); ok {
-			rows = append(rows, leads(l.T("settings.devices"), "", open(a.devicesPage)))
+			rows = append(rows, a.section(l.T("settings.devices"), "", a.devicesPage))
 		}
-		rows = append(rows, leads(l.T("settings.integrations"), "", open(a.programsPage)))
+		rows = append(rows, a.section(l.T("settings.integrations"), "", a.programsPage))
 		return rows
 	}
 	return p

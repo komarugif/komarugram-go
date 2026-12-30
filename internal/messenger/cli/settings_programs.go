@@ -236,7 +236,9 @@ func (a *App) programsPage() *page {
 		rows = append(rows, decoder(l, settingrules.VideoDecoder(), g.VideoPlayer, prefs.SetVideoPlayer)...)
 		rows = append(rows, heading(l.T("cli.section_programs")))
 		add := func(s *program, changed func()) {
-			rows = append(rows, leads(s.title, s.state(l), func() { a.settings.open(s.page(a, changed)) }))
+			r := leads(s.title, s.state(l), func() { a.settings.open(s.page(a, changed)) })
+			r.waits = !s.looked && s.custom() == ""
+			rows = append(rows, r)
 		}
 		for _, kind := range player.Kinds {
 			if s := players[kind]; s != nil {

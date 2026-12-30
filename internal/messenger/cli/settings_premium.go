@@ -162,7 +162,7 @@ func (a *App) channelFound(id string, p *page, found model.StorageFound, err err
 		return
 	case !found.Bound:
 		a.settings.open(a.channelPage(found.Candidates))
-		a.screen = screenSettings
+		a.panel, a.screen = nil, screenSettings
 		a.setFocus()
 		return
 	}

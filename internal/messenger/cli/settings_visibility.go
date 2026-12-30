@@ -48,7 +48,7 @@ func (a *App) visibilityPage() *page {
 			filters = l.T("notify.on")
 		}
 		rows = append(rows,
-			leads(l.T("filters.title"), filters, func() { a.settings.open(a.filtersPage()) }),
+			a.section(l.T("filters.title"), filters, a.filtersPage),
 
 			heading(l.T("cli.section_ghost")),
 			set("ghost.title", func(v *preferences.Visibility) *bool { return &v.Ghost.On }),

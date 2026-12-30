@@ -57,6 +57,8 @@ func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
 	switch {
 	case click && a.problems.InRect(x, y):
 		a.retry()
+	case a.panel != nil:
+		a.panelView.mouse(x, y, click, wheel)
 	case a.help:
 		if click {
 			a.help = false
@@ -98,7 +100,7 @@ func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
 	x, y := event.Position()
 	none := func(tview.Primitive) {}
 	if a.dragged == nil {
-		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || a.set != nil || a.dialog != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
+		if a.session == nil || a.chat == nil || a.panel != nil || a.help || a.screen != screenChats || a.shown != nil || a.set != nil || a.dialog != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
 			return false
 		}
 		field := a.composer()

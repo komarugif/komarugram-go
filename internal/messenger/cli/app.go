@@ -165,6 +165,11 @@ type App struct {
 	stopped map[string]int
 	// dialog is the question asked over the chat, nil for none.
 	dialog *dialog
+	// panel is the panel of commands over everything, nil while it is closed,
+	// and asleep is set while a page is made for its rows alone, which then asks
+	// nothing of Telegram or of the disk.
+	panel  *panel
+	asleep bool
 
 	app *tview.Application
 	widgets
@@ -338,6 +343,9 @@ func (a *App) leave(s *Session) {
 // do runs work aside, and then what it returned with the client's state, or
 // failed when it panicked.
 func (a *App) do(what string, failed func(error), work func() func()) {
+	if a.asleep {
+		return
+	}
 	go func() {
 		var after func()
 		defer func() {
@@ -399,7 +407,7 @@ func (a *App) forget() {
 	a.settings.reset()
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
-	a.shown, a.set, a.dragged, a.dialog = nil, nil, nil, nil
+	a.shown, a.set, a.dragged, a.dialog, a.panel = nil, nil, nil, nil, nil
 	a.pictures.dropAll()
 	a.marked = nil
 	clear(a.views)
