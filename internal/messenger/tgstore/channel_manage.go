@@ -37,6 +37,9 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 		return m, r.Admin || r.Creator
 	}
 	m.Kind = model.Supergroup
+	m.Username, m.Members = p.Username, p.Metadata.Members
+	m.InviteBlocked, m.Unrestricted = r.InviteBlocked, r.Unrestricted
+	m.Restrictions.Flags = r.GroupDefaults
 	return m, r.Megagroup && r.Known && (m.Admin || m.CanEditInfo())
 }
 
@@ -104,9 +107,10 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		m.CanViewMembers = f.CanViewParticipants
 		m.Members, m.Admins, m.Kicked, m.Requests = f.ParticipantsCount, f.AdminsCount, f.KickedCount, f.RequestsPending
 		if m.Group() {
-			m.Restrictions = groupRestrictions(ch.DefaultBannedRights)
+			m.Restrictions.Until = ch.DefaultBannedRights.UntilDate
+			m.MembersHidden, m.AntiSpam = f.ParticipantsHidden, f.Antispam
 			m.Restricted = f.BannedCount
-			m.CanViewMembers = m.CanViewMembers && (!f.ParticipantsHidden || m.Admin)
+			m.CanViewMembers = m.CanList(model.Subscribers)
 			id := s.history.rememberGroupLink(chat, f.LinkedChatID)
 			m.Linked = id != 0
 			if m.Linked {
@@ -115,7 +119,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		} else {
 			m.Signatures, m.SignatureProfiles, m.AutoTranslation = ch.Signatures, ch.SignatureProfiles, ch.Autotranslation
 		}
-		s.history.rememberMemberAccess(chat, m.CanViewMembers)
+		s.history.rememberMemberAccess(chat, m)
 		if !m.Group() {
 			if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
 				return m, err
@@ -155,13 +159,32 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 	return m, model.ErrChatInaccessible
 }
 
-func (c *conversation) rememberMemberAccess(chat int64, allowed bool) {
+type memberAccess struct {
+	view, hidden, antiSpam bool
+}
+
+func (c *conversation) rememberMemberAccess(chat int64, m model.ChannelManage) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.manageView == nil {
-		c.manageView = map[int64]bool{}
+		c.manageView = map[int64]memberAccess{}
 	}
-	c.manageView[chat] = allowed
+	c.manageView[chat] = memberAccess{view: m.CanViewMembers, hidden: m.MembersHidden, antiSpam: m.AntiSpam}
+	if m.Group() && m.Members > 0 {
+		peer := c.peers[chat]
+		peer.Metadata.rememberCount(m.Members, true)
+		c.setPeer(chat, peer)
+	}
+}
+
+// Check the current rights even when the list was opened before an update.
+func (c *conversation) peopleAccess(chat int64) (model.ChannelManage, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m, ok := c.peers[chat].management()
+	v := c.manageView[chat]
+	m.CanViewMembers, m.MembersHidden, m.AntiSpam = v.view, v.hidden, v.antiSpam
+	return m, ok
 }
 
 // A full response can supply the linked channel even when the accompanying
@@ -177,6 +200,15 @@ func (c *conversation) rememberGroupLink(chat, linked int64) int64 {
 
 func channelLimits(config map[string]any) model.ChannelLimits {
 	l := model.DefaultChannelLimits()
+	for key, dst := range map[string]*int{
+		"hidden_members_group_size_min":    &l.HideMembersMin,
+		"telegram_antispam_group_size_min": &l.AntiSpamMin,
+		"forum_upgrade_participants_min":   &l.ForumMin,
+	} {
+		if v, ok := config[key].(float64); ok && v >= 0 && v <= 1<<31-1 && v == float64(int(v)) {
+			*dst = int(v)
+		}
+	}
 	for key, dst := range map[string]*int{"channel_autotranslation_level_min": &l.Translation, "channel_bg_icon_level_min": &l.ReplyIcon, "channel_profile_bg_icon_level_min": &l.Pattern, "channel_emoji_status_level_min": &l.Status, "channel_wallpaper_level_min": &l.Wallpaper, "channel_custom_wallpaper_level_min": &l.CustomWallpaper} {
 		if v, ok := config[key].(float64); ok && v >= 0 && v <= 10000 {
 			*dst = int(v)

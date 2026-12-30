@@ -27,7 +27,7 @@ func TestGroupManageEditRights(t *testing.T) {
 }
 
 func TestGroupManageHiddenRights(t *testing.T) {
-	c := ChannelManage{Kind: Supergroup, Rights: AdminGrant | AdminPinPosts}
+	c := ChannelManage{Kind: Supergroup, Rights: AdminGrant | AdminPinPosts, Restrictions: GroupRestrictions{Flags: RestrictInfo | RestrictPin}}
 	p := ChannelPerson{Rights: AdminTopics | AdminLinked | AdminRanks}
 	if got := c.AdminGrantFor(p, AdminPinPosts|AdminAnonymous); got != p.Rights|AdminPinPosts|AdminOther {
 		t.Fatal(got)
@@ -51,5 +51,77 @@ func TestGroupManageQueue(t *testing.T) {
 			t.Fatal(a.NextEdit(b), k)
 		}
 		a.Accept(k, b)
+	}
+}
+
+func TestGroupManagePeopleAccess(t *testing.T) {
+	b := ChannelManage{Kind: Supergroup, Admin: true, CanViewMembers: true,
+		Limits: DefaultChannelLimits(), Members: 100,
+		Restrictions: GroupRestrictions{Flags: RestrictInvite},
+	}
+	for right := AdminInfo; right <= AdminOther; right <<= 1 {
+		b.Rights = right
+		if b.CanList(Invite) != (right == AdminAdd) || b.CanList(Promote) != (right == AdminGrant) ||
+			!b.CanList(Administrators) || !b.CanList(Subscribers) ||
+			!b.ShowsGroupOption(AggressiveAntiSpam) || b.CanSetGroupOption(AggressiveAntiSpam, true) != (right == AdminDeletePosts) ||
+			b.ShowsGroupOption(HideMembers) != (right == AdminBlock) {
+			t.Fatalf("wrong access with admin right %v", right)
+		}
+	}
+	b.Creator, b.Members = true, 99
+	if b.ShowsGroupOption(HideMembers) || b.CanSetGroupOption(AggressiveAntiSpam, true) {
+		t.Fatal("enabled below the minimum")
+	}
+	b.AntiSpam = true
+	if !b.CanSetGroupOption(AggressiveAntiSpam, false) {
+		t.Fatal("cannot turn off an existing filter")
+	}
+	b.Members = 100
+	b.MembersHidden = true
+	if !b.CanList(Subscribers) || !b.CanSetGroupOption(HideMembers, false) {
+		t.Fatal("owner cannot see the hidden list")
+	}
+	b.Admin, b.Creator, b.Rights, b.ChangeInfo = false, false, 0, true
+	if b.CanList(Subscribers) || !b.CanList(Administrators) || b.ShowsGroupOption(AggressiveAntiSpam) || b.ShowsGroupOption(HideMembers) {
+		t.Fatal("member sees hidden members or admin options")
+	}
+	b.MembersHidden, b.Restrictions.Flags = false, 0
+	if !b.CanList(Subscribers) || !b.CanAddMembers() || b.Can(AdminAdd) {
+		t.Fatal("direct invitations and links are distinct")
+	}
+	b.InviteBlocked = true
+	if b.CanAddMembers() || b.Allows(ChannelPerson{Chat: Chat{Kind: KindUser}}, InviteSubscriber) {
+		t.Fatal("ignored personal restriction")
+	}
+	b.Kind, b.Creator = Broadcast, true
+	if b.ShowsGroupOption(HideMembers) || b.CanSetGroupOption(AggressiveAntiSpam, true) {
+		t.Fatal("group settings in a channel")
+	}
+}
+
+func TestGroupManageAdminDefaults(t *testing.T) {
+	b := ChannelManage{Kind: Supergroup, Creator: true}
+	user := ChannelPerson{Chat: Chat{Kind: KindUser}, Member: true}
+	defaults := AdminInfo | AdminWelcome | AdminDeletePosts | AdminBlock | AdminAdd | AdminPinPosts |
+		AdminPostStories | AdminEditStories | AdminDeleteStories | AdminCalls | AdminRanks
+	if b.InitialAdminRights(user) != defaults || b.SharedAdminRights() != AdminPinPosts|AdminInfo {
+		t.Fatal("wrong defaults in a private group")
+	}
+	b.Forum = true
+	if b.InitialAdminRights(user) != defaults|AdminTopics || b.AdminGrantFor(user, 0) != AdminInfo|AdminPinPosts|AdminOther {
+		t.Fatal("missing topic permission or unlocked shared rights")
+	}
+	b.Restrictions.Flags = RestrictPin | RestrictInfo
+	if b.SharedAdminRights() != 0 || b.AdminGrantFor(user, 0) != AdminOther {
+		t.Fatal("group permissions locked an editable right")
+	}
+	b.Creator, b.Rights = false, AdminGrant|AdminPinPosts
+	if b.InitialAdminRights(user) != AdminPinPosts {
+		t.Fatal("offered rights the caller does not have")
+	}
+	b.Restrictions.Flags |= RestrictInvite
+	user.Member = false
+	if b.Allows(user, GrantAdmin) {
+		t.Fatal("promoting a non-member without invitation rights")
 	}
 }

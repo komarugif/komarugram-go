@@ -306,7 +306,7 @@ func TestGroupManageRestrictions(t *testing.T) {
 }
 
 func TestGroupManageAdmin(t *testing.T) {
-	ch := &tg.Channel{ID: 9, Creator: true, Megagroup: true, Forum: true}
+	ch := &tg.Channel{ID: 9, Creator: true, Megagroup: true, Forum: true, DefaultBannedRights: tg.ChatBannedRights{ChangeInfo: true}}
 	visible := model.AdminPinPosts | model.AdminAnonymous | model.AdminTopics | model.AdminRanks
 	hidden := model.AdminPost | model.AdminEditPosts | model.AdminDirect | model.AdminLinked
 	calls := 0
@@ -358,5 +358,154 @@ func TestGroupManageUpdates(t *testing.T) {
 	update(&tg.UpdateChatParticipants{Participants: &tg.ChatParticipantsForbidden{ChatID: 21}})
 	if s.ManageRevision(basic) != 1 {
 		t.Fatal("participants did not refresh the group")
+	}
+}
+
+func TestGroupManagePeopleRPC(t *testing.T) {
+	ch := &tg.Channel{ID: 36, Megagroup: true}
+	ch.SetAdminRights(tg.ChatAdminRights{BanUsers: true, DeleteMessages: true, AddAdmins: true})
+	user := &tg.User{ID: 201, AccessHash: 456, FirstName: "Max"}
+	reads, writes := 0, 0
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		name := in.(interface{ TypeName() string }).TypeName()
+		if readonly.Reads(name) {
+			reads++
+		} else {
+			writes++
+		}
+		switch r := in.(type) {
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{Chats: []tg.ChatClass{ch}, FullChat: &tg.ChannelFull{
+				ID: ch.ID, ParticipantsCount: 245, CanViewParticipants: true, ParticipantsHidden: true, Antispam: true,
+			}}
+		case *tg.HelpGetConfigRequest:
+			*out.(*tg.Config) = tg.Config{ChatSizeMax: 200, MegagroupSizeMax: 100000}
+		case *tg.ChannelsGetParticipantsRequest:
+			var participant tg.ChannelParticipantClass = &tg.ChannelParticipant{UserID: user.ID, Rank: "guest"}
+			switch v := r.Filter.(type) {
+			case *tg.ChannelParticipantsAdmins:
+				participant = &tg.ChannelParticipantAdmin{UserID: user.ID, Rank: "team", CanEdit: true}
+			case *tg.ChannelParticipantsRecent:
+			case *tg.ChannelParticipantsSearch:
+				if v.Q != "Ma" {
+					t.Fatal(v.Q)
+				}
+			default:
+				t.Fatalf("unexpected filter %T", v)
+			}
+			out.(*tg.ChannelsChannelParticipantsBox).ChannelParticipants = &tg.ChannelsChannelParticipants{
+				Participants: []tg.ChannelParticipantClass{participant}, Users: []tg.UserClass{user},
+			}
+		case *tg.ChannelsGetParticipantRequest:
+			return tgerr.New(400, "USER_NOT_PARTICIPANT")
+		case *tg.ChannelsToggleParticipantsHiddenRequest:
+			if r.Channel.(*tg.InputChannel).ChannelID != ch.ID || r.Enabled {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "CHAT_NOT_MODIFIED")
+		case *tg.ChannelsToggleAntiSpamRequest:
+			if r.Channel.(*tg.InputChannel).ChannelID != ch.ID || r.Enabled {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "CHAT_NOT_MODIFIED")
+		case *tg.ChannelsInviteToChannelRequest:
+			if len(r.Users) != 1 || r.Users[0].(*tg.InputUser).UserID != user.ID {
+				t.Fatal(r)
+			}
+			out.(*tg.MessagesInvitedUsers).Updates = &tg.Updates{}
+		case *tg.ChannelsEditBannedRequest:
+			if !r.BannedRights.ViewMessages || !r.BannedRights.SendPhotos || r.BannedRights.Flags&(1<<31) == 0 {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "CHAT_NOT_MODIFIED")
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		return nil
+	})
+	ctx := t.Context()
+	m, err := s.ChannelManage(ctx, id)
+	if err != nil || !m.MembersHidden || !m.AntiSpam || !m.CanViewMembers {
+		t.Fatal(m, err)
+	}
+	for _, k := range []model.PeopleKind{model.Subscribers, model.Administrators, model.Promote, model.Invite} {
+		page, err := s.People(ctx, id, k, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k == model.Invite {
+			continue
+		}
+		if len(page.People) != 1 || page.People[0].Rank == "" || (k == model.Administrators) != page.People[0].Admin ||
+			k == model.Subscribers && page.Max != 100000 {
+			t.Fatal(k, page)
+		}
+	}
+	if _, err := s.People(ctx, id, model.Subscribers, "Ma", 0); err != nil {
+		t.Fatal(err)
+	}
+	person, err := s.ChannelPerson(ctx, id, model.Chat{ID: user.ID, Kind: model.KindUser})
+	if err != nil || person.Member || writes != 0 || reads == 0 {
+		t.Fatal("opening a list caused a write", err, writes)
+	}
+	for _, k := range []model.GroupOption{model.HideMembers, model.AggressiveAntiSpam} {
+		if err := s.SetGroupOption(ctx, id, k, false); err != nil {
+			t.Fatal(k, err)
+		}
+	}
+	if err := s.ChangePerson(ctx, id, person, model.InviteSubscriber, 0); err != nil {
+		t.Fatal(err)
+	}
+	person.Member = true
+	person.Restricted = true
+	person.Restrictions.Flags = model.RestrictPhotos | 1<<31
+	if err := s.ChangePerson(ctx, id, person, model.BanSubscriber, 0); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 4 {
+		t.Fatal("missing writes", writes)
+	}
+	// Rights may change while the editor is open.
+	ch.SetAdminRights(tg.ChatAdminRights{ChangeInfo: true})
+	ch.DefaultBannedRights.InviteUsers = true
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	for _, k := range []model.GroupOption{model.HideMembers, model.AggressiveAntiSpam, 99} {
+		if !errors.Is(s.SetGroupOption(ctx, id, k, true), model.ErrChatInaccessible) {
+			t.Fatal("stale setting", k)
+		}
+	}
+	for _, action := range []model.PersonAction{model.BanSubscriber, model.GrantAdmin, model.InviteSubscriber} {
+		person.Member = action != model.InviteSubscriber
+		if !errors.Is(s.ChangePerson(ctx, id, person, action, 0), model.ErrChatInaccessible) {
+			t.Fatal("stale action", action)
+		}
+	}
+	if writes != 4 {
+		t.Fatal("stale edit reached Telegram")
+	}
+}
+
+func TestGroupManageOptionLimits(t *testing.T) {
+	config := map[string]any{"hidden_members_group_size_min": 45.0, "telegram_antispam_group_size_min": 80.0, "forum_upgrade_participants_min": 300.0}
+	l := channelLimits(config)
+	if l.AntiSpamMin != 80 || l.HideMembersMin != 45 || l.ForumMin != 300 {
+		t.Fatal(l)
+	}
+	for key := range config {
+		for _, invalid := range []any{-1.0, 1.25, 1e16, "100"} {
+			if channelLimits(map[string]any{key: invalid}) != model.DefaultChannelLimits() {
+				t.Fatal(key, invalid)
+			}
+		}
+	}
+	ch := &tg.Channel{ID: 42, Megagroup: true, Creator: true}
+	ch.SetParticipantsCount(44)
+	s, id := managedStore(t, ch, func(context.Context, bin.Encoder, bin.Decoder) error { t.Fatal("unexpected write"); return nil })
+	s.channelLimits = &l
+	s.history.rememberMemberAccess(id, model.ChannelManage{Kind: model.Supergroup, CanViewMembers: true, Members: 44})
+	for _, k := range []model.GroupOption{model.HideMembers, model.AggressiveAntiSpam} {
+		if !errors.Is(s.SetGroupOption(t.Context(), id, k, true), model.ErrChatInaccessible) {
+			t.Fatal(k)
+		}
 	}
 }

@@ -88,18 +88,8 @@ func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson 
 }
 
 func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q string, offset int) (page model.PeoplePage, err error) {
-	if kind == model.Subscribers {
-		s.history.mu.Lock()
-		view := s.history.manageView[id] || s.history.peers[id].Rights.Creator
-		s.history.mu.Unlock()
-		if !view {
-			return page, model.ErrChatInaccessible
-		}
-	}
-	m, ok := s.managePeer(id).management()
-	if !ok || m.Group() && kind == model.Blacklist && !m.Can(model.AdminBlock) ||
-		kind == model.Promote && !m.Can(model.AdminGrant) ||
-		kind == model.Invite && !m.Can(model.AdminAdd) {
+	m, ok := s.history.peopleAccess(id)
+	if !ok || !m.CanList(kind) || offset < 0 {
 		return page, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -109,9 +99,16 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 	defer done()
 	channel := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
 	page.Max = 200
-	if kind == model.Subscribers && offset == 0 && q == "" && s.canEditChannel(id, model.AdminAdd) {
-		if cfg, e := api.HelpGetConfig(ctx); e == nil && cfg.ChatSizeMax > 0 {
-			page.Max = cfg.ChatSizeMax
+	if m.Group() {
+		page.Max = 200000
+	}
+	if kind == model.Subscribers && offset == 0 && q == "" && m.CanAddMembers() {
+		if cfg, e := api.HelpGetConfig(ctx); e == nil {
+			if m.Group() && cfg.MegagroupSizeMax > 0 {
+				page.Max = cfg.MegagroupSizeMax
+			} else if !m.Group() && cfg.ChatSizeMax > 0 {
+				page.Max = cfg.ChatSizeMax
+			}
 		}
 	}
 	var filter tg.ChannelParticipantsFilterClass = &tg.ChannelParticipantsRecent{}
@@ -149,7 +146,7 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 			}
 		}
 	}
-	if offset == 0 && (kind == model.Promote || kind == model.Invite) {
+	if offset == 0 && (kind == model.Promote || kind == model.Invite) && (!m.Group() || m.CanAddMembers()) {
 		if q == "" && kind == model.Invite {
 			for _, c := range s.Chats() {
 				if c.Kind == model.KindUser && c.ID != s.Me().ID {
@@ -173,7 +170,8 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 }
 
 func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (person model.ChannelPerson, err error) {
-	if !s.CanManage(id) {
+	m, ok := s.managePeer(id).management()
+	if !ok || m.Group() && !m.CanAddMembers() && !m.Can(model.AdminGrant) {
 		return person, model.ErrChatInaccessible
 	}
 	peer := s.managePeer(c.ID)
@@ -243,4 +241,42 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, person model.Channel
 		return nil
 	}
 	return s.channelChanged(ctx, id, updates, err)
+}
+
+func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOption, on bool) error {
+	m, ok := s.history.peopleAccess(id)
+	m.Limits = s.manageLimits()
+	if !ok || !m.CanSetGroupOption(k, on) {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer done()
+	ch := &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}
+	var updates tg.UpdatesClass
+	switch k {
+	case model.HideMembers:
+		updates, err = api.ChannelsToggleParticipantsHidden(ctx, &tg.ChannelsToggleParticipantsHiddenRequest{Channel: ch, Enabled: on})
+	case model.AggressiveAntiSpam:
+		updates, err = api.ChannelsToggleAntiSpam(ctx, &tg.ChannelsToggleAntiSpamRequest{Channel: ch, Enabled: on})
+	default:
+		return model.ErrChatInaccessible
+	}
+	if err = s.channelChanged(ctx, id, updates, err); err != nil {
+		return err
+	}
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v, ok := c.manageView[id]; ok {
+		if k == model.HideMembers {
+			v.hidden = on
+		} else {
+			v.antiSpam = on
+		}
+		c.manageView[id] = v
+	}
+	return nil
 }

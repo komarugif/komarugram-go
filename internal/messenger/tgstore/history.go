@@ -84,6 +84,8 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	GroupDefaults                         model.Restriction `json:",omitempty"`
+	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
 	Management                            model.AdminRights `json:",omitempty"`
 	CanViewStats                          bool              `json:",omitempty"`
@@ -146,7 +148,7 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
-	manageView map[int64]bool
+	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
@@ -733,6 +735,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				p.Rights.Default = bannedKinds(ch.DefaultBannedRights)
 				if _, ok := ch.GetDefaultBannedRights(); ok {
 					p.Rights.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
+					if p.Rights.Megagroup {
+						p.Rights.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+					}
 				}
 				p.Rights.JoinToSend = ch.JoinToSend
 				p.Rights.JoinRequest = ch.JoinRequest
@@ -2128,6 +2133,9 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			p := c.peers[id]
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
 			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
+			if p.Rights.Megagroup {
+				p.Rights.GroupDefaults = groupRestrictions(u.DefaultBannedRights).Flags
+			}
 			c.setPeer(id, p)
 			c.mu.Unlock()
 			s.bumpManagement(id)

@@ -48,6 +48,7 @@ const (
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
 	Kind                                                                    ManagedKind
+	MembersHidden, AntiSpam, InviteBlocked, Unrestricted                    bool
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
 	Restrictions                                                            GroupRestrictions
 	Restricted                                                              int
@@ -107,6 +108,7 @@ type ChannelManager interface {
 }
 
 type ChannelLimits struct {
+	HideMembersMin, AntiSpamMin, ForumMin                               int
 	ReactionMax                                                         int
 	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
@@ -114,7 +116,7 @@ type ChannelLimits struct {
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int

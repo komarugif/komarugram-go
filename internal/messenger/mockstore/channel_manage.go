@@ -67,6 +67,10 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 						Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
 					}
 					state.Rights = state.AdminMask()
+					state.Kicked = 18
+					if c.Forum {
+						state.Restrictions.Flags = model.RestrictInfo | model.RestrictPin | model.RestrictInvite
+					}
 					break
 				}
 			}

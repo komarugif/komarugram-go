@@ -17,6 +17,10 @@ func channelRights(ch *tg.Channel) peerRights {
 	_, admin := ch.GetAdminRights()
 	r.Admin = ch.Creator || admin
 	r.Megagroup, r.Forum = ch.Megagroup, ch.Forum
+	if ch.Megagroup {
+		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+		r.InviteBlocked = ch.BannedRights.InviteUsers || ch.BannedRights.ViewMessages
+	}
 	r.InfoBlocked = ch.HasGeo || channelUsername(ch) != "" || ch.BannedRights.ChangeInfo || ch.BannedRights.ViewMessages
 	r.Management = adminRights(ch.AdminRights)
 	r.Delete = r.Delete || ch.AdminRights.DeleteMessages

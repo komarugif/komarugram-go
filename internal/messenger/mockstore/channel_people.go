@@ -39,6 +39,20 @@ func (s *Store) initRoster(state *managedChat) {
 		if i == 25 {
 			p.Member = false
 		}
+		if state.Group() {
+			switch i {
+			case 0:
+				p.Rights = state.Rights
+			case 1:
+				p.CanEdit, p.Rank = true, "Координатор"
+				p.Rights = model.AdminInfo | model.AdminDeletePosts | model.AdminAdd | model.AdminBlock | model.AdminRanks
+			case 2:
+				p.Rank = "Дизайнер"
+			}
+			if i >= state.Members && p.Member {
+				p.Member = false
+			}
+		}
 		state.roster = append(state.roster, p)
 	}
 	for i, name := range []string{"Валентин", "Настя Иванова", "Fiona", "Олег Громов", "Mark", "Игорь", "Елизавета", "Mia", "Михаил Петров", "Марина", "Sam", "Марта", "Ксения", "Victor", "Марат", "Ольга", "Max"} {
@@ -53,7 +67,7 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.managed[id]
-	if state == nil {
+	if state == nil || !state.CanList(k) || offset < 0 {
 		return model.PeoplePage{}, model.ErrChatInaccessible
 	}
 	s.initRoster(state)
@@ -66,7 +80,7 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 		case model.Blacklist:
 			match = p.Banned
 		case model.Promote:
-			match = p.Member || q != ""
+			match = p.Member || q != "" && (!state.Group() || state.CanAddMembers())
 		case model.Invite:
 			match = !p.Member && !p.Banned
 		}
@@ -78,7 +92,11 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 	if offset == 0 {
 		n = min(n, 16)
 	}
-	return model.PeoplePage{People: all[min(offset, n):n], Offset: n, More: n > offset, Max: 200}, ctx.Err()
+	maximum := 200
+	if state.Group() {
+		maximum = 200000
+	}
+	return model.PeoplePage{People: all[min(offset, n):n], Offset: n, More: n > offset, Max: maximum}, ctx.Err()
 }
 
 func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (model.ChannelPerson, error) {
@@ -108,6 +126,9 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 		if x.Chat.ID != p.Chat.ID {
 			continue
 		}
+		if state.Group() && !state.Allows(x, a) {
+			return model.ErrChatInaccessible
+		}
 		switch a {
 		case model.GrantAdmin:
 			if !x.Admin {
@@ -121,8 +142,14 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 			state.Admins--
 			x.Admin = false
 			x.Rights = 0
+			if state.Group() {
+				x.Rank, x.By, x.CanEdit = "", "", false
+			}
 		case model.UnbanSubscriber:
 			x.Banned = false
+			if state.Group() {
+				x.By, x.Restrictions = "", model.GroupRestrictions{}
+			}
 			state.Kicked--
 		case model.BanSubscriber:
 			if x.Member {
@@ -144,4 +171,18 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 		return ctx.Err()
 	}
 	return model.ErrChatInaccessible
+}
+
+func (s *Store) SetGroupOption(ctx context.Context, id int64, k model.GroupOption, on bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.managed[id]
+	if state == nil || !state.CanSetGroupOption(k, on) {
+		return model.ErrChatInaccessible
+	}
+	state.SetGroupOption(k, on)
+	return nil
 }

@@ -44,6 +44,68 @@ const (
 	InviteSubscriber
 )
 
+// GroupOption is changed immediately above a list, independently of the
+// draft of the group's name, description and type.
+type GroupOption int
+
+const (
+	HideMembers GroupOption = iota
+	AggressiveAntiSpam
+)
+
+func (c ChannelManage) ShowsGroupOption(k GroupOption) bool {
+	if c.Kind != Supergroup || !(c.Creator || c.Admin) {
+		return false
+	}
+	switch k {
+	case HideMembers:
+		return c.Can(AdminBlock) && c.CanList(Subscribers) && c.Members >= c.Limits.HideMembersMin
+	case AggressiveAntiSpam:
+		return true
+	}
+	return false
+}
+
+func (c ChannelManage) CanSetGroupOption(k GroupOption, on bool) bool {
+	return c.ShowsGroupOption(k) && (k == HideMembers ||
+		c.Can(AdminDeletePosts) && (c.Members >= c.Limits.AntiSpamMin || c.AntiSpam && !on))
+}
+
+func (c *ChannelManage) SetGroupOption(k GroupOption, on bool) {
+	switch k {
+	case HideMembers:
+		c.MembersHidden = on
+	case AggressiveAntiSpam:
+		c.AntiSpam = on
+	}
+}
+
+// CanAddMembers includes direct invitations allowed to ordinary members.
+// Managing invite links still requires the separate administrator right.
+func (c ChannelManage) CanAddMembers() bool {
+	return c.Can(AdminAdd) || c.Kind == Supergroup && !c.InviteBlocked &&
+		(c.Unrestricted || c.Restrictions.Flags&RestrictInvite == 0)
+}
+
+func (c ChannelManage) CanList(k PeopleKind) bool {
+	switch k {
+	case Administrators:
+		return true
+	case Subscribers:
+		if c.Group() {
+			return c.CanViewMembers && (!c.MembersHidden || c.Admin || c.Creator)
+		}
+		return c.Creator || c.CanViewMembers
+	case Blacklist:
+		return !c.Group() || c.Can(AdminBlock)
+	case Promote:
+		return c.Can(AdminGrant)
+	case Invite:
+		return c.CanAddMembers()
+	}
+	return false
+}
+
 func (c ChannelManage) Editable(p ChannelPerson) bool {
 	return !p.Owner && !p.Self && (c.Creator || !p.Admin || p.CanEdit)
 }
@@ -80,13 +142,40 @@ func (c ChannelManage) AdminMask() AdminRights {
 	return mask
 }
 
+// SharedAdminRights are already granted to all members. Inviting by link
+// stays editable even when everyone can add people directly.
+func (c ChannelManage) SharedAdminRights() AdminRights {
+	if !c.Group() || c.PublicName() != "" {
+		return 0
+	}
+	var shared AdminRights
+	if c.Restrictions.Flags&RestrictInfo == 0 {
+		shared |= AdminInfo
+	}
+	if c.Restrictions.Flags&RestrictPin == 0 {
+		shared |= AdminPinPosts
+	}
+	return shared
+}
+
+func (c ChannelManage) InitialAdminRights(p ChannelPerson) AdminRights {
+	r := p.Rights
+	if !p.Admin {
+		r = c.AdminMask() &^ (AdminGrant | AdminAnonymous)
+		if !c.Creator {
+			r &= c.Rights
+		}
+	}
+	return r | c.SharedAdminRights()
+}
+
 func (c ChannelManage) AdminGrantFor(p ChannelPerson, selected AdminRights) AdminRights {
 	mask := c.AdminMask()
 	if !c.Creator && c.Group() {
 		// A disabled switch is not an edit either.
 		mask &= c.Rights
 	}
-	rights := selected&mask | p.Rights&^mask
+	rights := (selected|c.SharedAdminRights())&mask | p.Rights&^mask
 	if !c.Creator && !c.Group() {
 		rights &= c.Rights
 	}
@@ -99,15 +188,15 @@ func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
 	}
 	switch a {
 	case GrantAdmin:
-		return c.Can(AdminGrant) && !p.Banned && p.Chat.Kind == KindUser
+		return c.Can(AdminGrant) && !p.Banned && p.Chat.Kind == KindUser && (!c.Group() || p.Member || c.CanAddMembers())
 	case RemoveAdmin:
 		return c.Can(AdminGrant) && p.Admin
 	case BanSubscriber:
-		return c.Can(AdminBlock) && !p.Admin
+		return c.Can(AdminBlock) && !p.Admin && (!c.Group() || !p.Banned && p.Member)
 	case UnbanSubscriber:
 		return c.Can(AdminBlock) && p.Banned
 	case InviteSubscriber:
-		return c.Can(AdminAdd) && !p.Banned && !p.Member && p.Chat.Kind == KindUser
+		return c.CanAddMembers() && !p.Banned && !p.Member && p.Chat.Kind == KindUser
 	}
 	return false
 }
@@ -115,6 +204,7 @@ func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
 var ErrInviteMissing = errors.New("could not invite user")
 
 type ChannelPeople interface {
+	SetGroupOption(context.Context, int64, GroupOption, bool) error
 	People(context.Context, int64, PeopleKind, string, int) (PeoplePage, error)
 	ChannelPerson(context.Context, int64, Chat) (ChannelPerson, error)
 	ChangePerson(context.Context, int64, ChannelPerson, PersonAction, AdminRights) error
