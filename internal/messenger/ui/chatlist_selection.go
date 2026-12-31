@@ -211,7 +211,13 @@ func (s *chatSelection) showMenu(m *chatRowMenu, l localization.Catalog, all boo
 		if !all && slices.Contains(s.shown, action) {
 			continue
 		}
-		items = append(items, manageAction{chatRowIcon(action), chatRowLabel(action, l), func() {
+		icon := chatRowIcon(action)
+		switch action {
+		case chatRowPin, chatRowUnpin, chatRowFolderPin, chatRowFolderUnpin:
+			// A row gives its icon its whole height; the bar, a set size.
+			icon = iconPinMenu
+		}
+		items = append(items, manageAction{icon, chatRowLabel(action, l), func() {
 			s.choice, s.chosen = action, true
 		}})
 	}
