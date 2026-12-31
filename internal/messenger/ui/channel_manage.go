@@ -17,6 +17,7 @@ import (
 )
 
 type managePage struct {
+	welcome         welcomeRead
 	pendingCopy     string
 	pendingShare    string
 	menu            manageMenu
@@ -394,6 +395,16 @@ func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, 
 func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p, v := m.info, m.top()
 	actions := m.peopleRows(l)
+	if store, ok := m.store.(model.WelcomeMessagesStore); ok && m.draft.Can(model.AdminWelcome) && p.manageWelcome != nil {
+		m.welcome.sync(store, m.id, p.invalidate)
+		actions = append([]layout.Widget{v.row("welcome", iconMessages, l.T("manage.welcome"), m.welcome.preview(l), func() {
+			m.leave(func() {
+				c := p.chat
+				p.Close()
+				p.manageWelcome(c, m.welcome)
+			})
+		})}, actions...)
+	}
 	if m.draft.Can(model.AdminInfo) {
 		actions = append([]layout.Widget{m.reactionRow(l)}, actions...)
 	}

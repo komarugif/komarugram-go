@@ -41,12 +41,13 @@ type sharedResult struct {
 	err        error
 }
 type chatInfo struct {
-	manage       *managePage
-	photo        photoChange
-	manageEdit   surface
-	members      settingsItem
-	manageOpen   func(model.Chat, bool)
-	manageDelete func(model.Chat)
+	manage        *managePage
+	photo         photoChange
+	manageEdit    surface
+	members       settingsItem
+	manageOpen    func(model.Chat, bool)
+	manageWelcome func(model.Chat, welcomeRead)
+	manageDelete  func(model.Chat)
 	// askBoosts tells that a channel lacks a level, and asks for boosts; nil
 	// where there are none.
 	askBoosts func(model.Chat, boostNeed)

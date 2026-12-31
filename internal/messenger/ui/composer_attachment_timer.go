@@ -52,7 +52,7 @@ func (b *filesBox) hasTimer() bool {
 }
 
 func (p *chatPage) canTimeAttachment(f *boxFile) bool {
-	if !f.ready || p.queue != nil || p.composer != nil && p.composer.files.edit != nil {
+	if !f.ready || p.templates != nil || p.queue != nil || p.composer != nil && p.composer.files.edit != nil {
 		return false
 	}
 	if p.secret != nil {

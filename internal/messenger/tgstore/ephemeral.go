@@ -42,7 +42,13 @@ func (c *conversation) ephemeralRow(chat int64, row model.MessageID) *ephemeralE
 }
 
 func (s *Store) applyEphemeral(d tg.EphemeralMessage, edit bool) {
-	if d.WelcomeTemplate || d.ID == 0 || d.FromID == nil {
+	if d.WelcomeTemplate {
+		if d.PeerID != nil {
+			s.invalidateWelcome(peerID(d.PeerID))
+		}
+		return
+	}
+	if d.ID == 0 || d.FromID == nil {
 		return
 	}
 	self := s.Me().ID

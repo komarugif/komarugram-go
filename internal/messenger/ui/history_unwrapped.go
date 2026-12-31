@@ -116,7 +116,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		// A video message has it inside for anyone's, in the corner under
 		// the circle's right, as its duration is under its left, as
 		// Telegram Desktop puts it.
-		if !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID != 0 || !msg.Outgoing && msg.Kind != model.MessageRound {
 			return dims
 		}
 		// Over a sticker or lone emoji the time shows only on hover, as
@@ -176,7 +176,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 			top = side(gtx)
 		}
 		width, height := top.Size.X, top.Size.Y
-		if !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID == 0 && !msg.Outgoing && msg.Kind != model.MessageRound {
 			imacro := op.Record(gtx.Ops)
 			idims := info(gtx)
 			icall := imacro.Stop()

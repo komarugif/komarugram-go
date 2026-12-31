@@ -16,6 +16,9 @@ import (
 // The logical first row supplies the date; prefix sums locate the next date
 // without laying out the intervening history. The next pill pushes this one out.
 func (p *chatPage) stickyDate(gtx layout.Context, l localization.Catalog) {
+	if p.templates != nil {
+		return
+	}
 	above := len(p.above)
 	first := p.list.Position.First - above
 	if first < 0 || first >= len(p.messages) || p.heights == nil {

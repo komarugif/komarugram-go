@@ -33,7 +33,7 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 	if p.Kind == "chat" {
 		m.Kind, m.Title, m.Members, m.HiddenHistory, m.NoForwards = model.BasicGroup, p.Name, p.Metadata.Members, true, r.NoForwards
 		m.Restrictions = model.GroupRestrictions{Flags: r.GroupDefaults, Until: r.GroupDefaultsUntil}
-		return m, r.Known && !r.Left && !p.Migrated && (m.CanEditInfo() || m.CanEditPermissions())
+		return m, r.Known && !r.Left && !p.Migrated && (m.CanEditInfo() || m.CanEditPermissions() || m.Can(model.AdminWelcome))
 	}
 	if p.Kind != "channel" || r.Left || r.Monoforum {
 		return m, false
@@ -230,6 +230,7 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 	for key, dst := range map[string]*int{
 		"hidden_members_group_size_min":    &l.HideMembersMin,
 		"telegram_antispam_group_size_min": &l.AntiSpamMin,
+		"ephemeral_welcome_messages_max":   &l.WelcomeMax,
 		"forum_upgrade_participants_min":   &l.ForumMin,
 	} {
 		if v, ok := config[key].(float64); ok && v >= 0 && v <= 1<<31-1 && v == float64(int(v)) {

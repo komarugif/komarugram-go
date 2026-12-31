@@ -77,6 +77,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if selection != nil {
 		selection.over = pageOverNone
 		switch {
+		case selection.layoutWelcome(gtx, c, l):
+			selection.over = pageOverWelcome
+			return layout.Dimensions{Size: size}
 		case selection.layoutScheduled(gtx, c, l):
 			selection.over = pageOverScheduled
 			return layout.Dimensions{Size: size}

@@ -19,7 +19,7 @@ import (
 type scheduledView struct {
 	overlayView
 	toggle   surface
-	history  scheduledHistory
+	history  orderedHistory
 	chat     int64
 	revision uint64
 	items    []model.ScheduledMessage
@@ -174,67 +174,6 @@ func (p *chatPage) layoutScheduled(gtx layout.Context, c model.Chat, l localizat
 	return true
 }
 
-type scheduledHistory struct {
-	overlayHistory
-	// gone are the rows erased since the messages before.
-	gone map[model.MessageID]bool
-}
-
-// MessageErased implements model.ErasedMessages, for the page's own IDs.
-func (h *scheduledHistory) MessageErased(key model.MessageKey) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.gone[key.MessageID]
-}
-
-func (h *scheduledHistory) LoadOlder(int64) {}
-func (h *scheduledHistory) clear() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.h = model.History{Revision: h.h.Revision + 1}
-}
-
-// Display IDs start from scheduledRowBase, scheduledRowStep apart, for what
-// comes between two messages to find room. They are above those of the
-// photos of profiles and of versions, which the viewer goes by.
-const (
-	scheduledRowBase = -1 << 28
-	scheduledRowStep = 1 << 16
-)
-
-// rowIDs are the display IDs of the items: a message keeps its own while the
-// others come and go around it. Out of order, as after a message was given
-// another date, or out of room, all get new ones, and kept is false.
-func (v *scheduledView) rowIDs() (ids []model.MessageID, kept bool) {
-	ids = make([]model.MessageID, len(v.items))
-	before, from := model.MessageID(scheduledRowBase), 0
-	fits := func(to int, step model.MessageID) bool {
-		for i := from; i < to; i++ {
-			before += step
-			ids[i] = before
-		}
-		return step > 0 && before < 0
-	}
-	kept = true
-	for i, item := range v.items {
-		id, ok := v.rows[item.ID]
-		if !ok {
-			continue
-		}
-		if id <= before || !fits(i, (id-before)/model.MessageID(i-from+1)) {
-			kept = false
-			break
-		}
-		ids[i], before, from = id, id, i+1
-	}
-	if kept && fits(len(ids), scheduledRowStep) {
-		return ids, true
-	}
-	before, from = scheduledRowBase, 0
-	fits(len(ids), scheduledRowStep)
-	return ids, false
-}
-
 // The list needs increasing IDs in date order. These negative IDs
 // exist only in the overlay. Each display copy points back to its immutable
 // queue entry, so commands never have to derive an ID from a row's.
@@ -244,7 +183,9 @@ func (v *scheduledView) publish(root model.MessageID) {
 	defer h.mu.Unlock()
 	revision := h.h.Revision + 1
 	messages := make([]model.Message, len(v.items))
-	ids, kept := v.rowIDs()
+	ids, kept := h.rowIDs(len(v.items), func(i int) model.MessageID {
+		return v.rows[v.items[i].ID]
+	})
 	rows := make(map[model.ScheduledID]model.MessageID, len(ids))
 	for i, item := range v.items {
 		rows[item.ID] = ids[i]

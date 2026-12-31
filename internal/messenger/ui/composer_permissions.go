@@ -20,6 +20,16 @@ type discussionResult struct {
 }
 
 func (c *messageComposer) permissions(chat int64) model.SendPermissions {
+	if h, ok := c.source.(*welcomeHistory); ok {
+		rights := model.SendPermissions{Personal: model.SendRoundVideo | model.SendVoice | model.SendInline}
+		if c.draft(chat).editing != nil {
+			// Editing at the limit still allows text and emoji, never a new attachment.
+			rights.Personal |= model.SendAttachments | model.SendSticker | model.SendGIF
+		} else {
+			rights.Unavailable = h.blocked
+		}
+		return rights
+	}
 	if source, ok := c.source.(model.SendPermissionsSource); ok {
 		return source.SendPermissions(chat)
 	}
@@ -134,6 +144,17 @@ func (c *messageComposer) enforcePermissions(gtx layout.Context) {
 	}
 }
 func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l localization.Catalog) layout.Dimensions {
+	if v := p.templates; v != nil {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			text := l.Count("welcome.limit", v.read.list.Limit, nil)
+			if v.read.err != nil {
+				text = l.T("welcome.failed")
+			} else if !v.read.ready {
+				text = l.T("composer.loading")
+			}
+			return centeredLabel(gtx, text, token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
+		})
+	}
 	rights := c.permissions(c.chat)
 	membership := model.ChatMembership{}
 	if source := p.membershipSource(); source != nil {

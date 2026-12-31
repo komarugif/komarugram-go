@@ -507,7 +507,10 @@ func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, take
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
-	if msg.Schedule.IsZero() {
+	if _, welcome := c.source.(*welcomeHistory); welcome {
+		c.sentJump = chat
+		c.invalidate()
+	} else if msg.Schedule.IsZero() {
 		c.noteSent(chat)
 	} else {
 		c.invalidate()
@@ -1335,7 +1338,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Telegram Desktop.
 		c.askDelete = nil
 		parts := []model.Message{*m}
-		if p.queue != nil {
+		if p.templates != nil {
+			p.templates.ask(parts, false)
+		} else if p.queue != nil {
 			p.queue.ask(gtx, actionDelete, parts)
 		} else {
 			p.openDeleteParts(gtx, parts, p.rightsFor(parts))
@@ -1600,6 +1605,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
 			hint := l.T("composer.message")
+			if p.templates != nil {
+				hint = l.T("welcome.placeholder")
+			}
 			if p.secret != nil {
 				hint = l.T("secret_chat.message")
 			}
@@ -1832,6 +1840,9 @@ func (c *messageComposer) attachmentOrder() []int {
 	}
 	var actions []int
 	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if _, ok := c.source.(*welcomeHistory); ok {
+			return []int{0, 1}
+		}
 		if model.IsSecretDialog(c.chat) {
 			return []int{0, 1, attachContact, attachPlace}
 		}

@@ -158,6 +158,7 @@ type conversation struct {
 	ephemeral  ephemeralState
 	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
+	welcomeRev map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).
@@ -2146,6 +2147,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyEphemeral(u.Message, true)
 		case *tg.UpdateDeleteEphemeralMessages:
 			s.removeEphemeral(peerID(u.Peer), u.IDs)
+			// The deletion update has no flag distinguishing templates.
+			s.invalidateWelcome(peerID(u.Peer))
 		case *tg.UpdateEncryption:
 			// A provisioned account routes these to the inbox instead.
 			s.Secrets.Observe(u.Chat, s.Me().ID)

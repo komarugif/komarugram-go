@@ -127,6 +127,8 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 type Message struct {
 	// Ephemeral belongs to this session only, with a local row id.
 	Ephemeral *Ephemeral `json:"-"`
+	// WelcomeID is a template ID, never an ordinary history message ID.
+	WelcomeID int `json:"-"`
 	// Scheduled is set only on display copies in the scheduled messages page.
 	Scheduled *ScheduledMessage `json:"-"`
 	WebPage   *WebPreview       `json:",omitempty"`

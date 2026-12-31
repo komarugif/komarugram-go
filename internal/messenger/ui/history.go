@@ -246,6 +246,8 @@ type chatPage struct {
 	edits     editsView
 	journal   journalView
 	scheduled scheduledView
+	welcome   welcomeView
+	templates *welcomeView   // only on the welcome page
 	queue     *scheduledView // only on the page displaying its parent's queue
 	// over is what the last frame drew in place of the page.
 	over           pageOver
@@ -797,6 +799,10 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.welcome.page != nil {
+		p.welcome.close()
+		p.welcome.page.Close()
+	}
 	if p.scheduled.page != nil {
 		p.scheduled.close()
 		p.scheduled.page.Close()
@@ -1332,6 +1338,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
+				if p.templates != nil && history.Err == nil {
+					return welcomeEmpty(gtx, l)
+				}
 				if p.overChat != nil {
 					p.overlayTold = p.overlayEmpty
 					if history.Err != nil {
@@ -1547,6 +1556,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.queue != nil {
 		p.queue.dialogs(gtx, l)
 	}
+	if p.templates != nil {
+		p.templates.dialogs(gtx, l)
+	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
@@ -1692,7 +1704,7 @@ func (p *chatPage) rebuild(messages []model.Message, env model.RenderEnvironment
 	next := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
 		p.dates[i] = messages[i].Date.Local().Format("02.01.2006")
-		p.dayStart[i] = i == 0 || !sameDay(messages[i].Date, messages[i-1].Date)
+		p.dayStart[i] = i == 0 || p.templates == nil && !sameDay(messages[i].Date, messages[i-1].Date)
 		p.nextDay[i] = next
 		if p.dayStart[i] {
 			next = i

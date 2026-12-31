@@ -145,6 +145,13 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 		p.clearSelection()
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	if p.templates != nil {
+		allowed := !p.frozen.Frozen()
+		if b.remove.Clicked(gtx) && allowed {
+			p.templates.ask(p.selectedParts(), false)
+		}
+		return b.layoutNarrow(gtx, l, model.MessageRights{Delete: allowed}, b.count, false)
+	}
 	if p.queue != nil {
 		allowed := !p.overChat.frozen.Frozen()
 		if b.sendNow.Clicked(gtx) && allowed {

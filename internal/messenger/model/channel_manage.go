@@ -187,14 +187,14 @@ type ChannelManager interface {
 
 type ChannelLimits struct {
 	HideMembersMin, AntiSpamMin, ForumMin, MegagroupMax                 int
-	ReactionMax                                                         int
+	ReactionMax, WelcomeMax                                             int
 	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
 	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{MegagroupMax: 200000, HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{WelcomeMax: 5, MegagroupMax: 200000, HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int

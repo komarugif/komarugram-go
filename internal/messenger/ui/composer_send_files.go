@@ -201,6 +201,9 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		return
 	}
 	room := boxMaxFiles
+	if _, ok := c.source.(*welcomeHistory); ok {
+		room = 1
+	}
 	if e := b.edit; e != nil && b.modal.Shown() && !b.modal.closing {
 		if e.add != nil {
 			room = e.room
@@ -740,7 +743,8 @@ func (c *messageComposer) chooseAttachments(form int) {
 		if form == 1 {
 			filter = &mediaFilter
 		}
-		f := choose(ctx, filter, true)
+		_, welcome := c.source.(*welcomeHistory)
+		f := choose(ctx, filter, !welcome)
 		f.chat, f.form, f.menu = chat, form, true
 		select {
 		case c.fileResults <- f:
@@ -907,7 +911,7 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if e := b.edit; b.gif != nil || e != nil && (e.add == nil || len(b.files) >= e.room) {
+					if e := b.edit; p.templates != nil || b.gif != nil || e != nil && (e.add == nil || len(b.files) >= e.room) {
 						return layout.Dimensions{}
 					}
 					return textButton(gtx, &b.add, l.T("files.add"))

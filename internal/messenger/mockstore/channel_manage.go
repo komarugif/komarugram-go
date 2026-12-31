@@ -14,6 +14,9 @@ const DemoBasicGroup int64 = 14
 const DemoUpgradedGroup int64 = 1000015
 
 type managedChat struct {
+	welcome     []model.Message
+	welcomeRev  uint64
+	nextWelcome int
 	model.ChannelManage
 	linksDemo    []model.ChannelInvite
 	requestsDemo []model.ChannelPerson

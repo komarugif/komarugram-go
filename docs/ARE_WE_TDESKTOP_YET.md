@@ -1103,6 +1103,9 @@ WebView на Android. Покрытие
   вложение. В ленте есть пометка видимости, в меню — удаление, жалоба и
   пересылка при наличии разрешения. Шаблоны приветствий в ленту не попадают.
   Проверено на имитации Telegram и в демо.
+- **Welcome messages** — [td]. Group and channel owners and administrators
+  with the welcome right can preview, add, edit and delete templates in a
+  separate chat section. Tested with simulated Telegram responses and the demo.
 - ✅ **Callback-кнопки** — [td]. `messages.getBotCallbackAnswer`
   (`internal/messenger/tgstore/bot.go:PressButton`): тост с ответом, ссылка из
   ответа идёт в обычное подтверждение, `BOT_RESPONSE_TIMEOUT` — тост

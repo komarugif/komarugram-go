@@ -278,8 +278,10 @@ docs-research; у каждого пункта — статус открытос�
 
 - Эфемерные сообщения сверены с Telegram Desktop 7.6. Доставку и ответы
   ботов в темах, загрузку вложений и обновление кнопок проверять на
-  тестовом боте. Автотесты имитируют ответы Telegram. Настройка
-  приветствий и работа с шаблонами остаются отдельным этапом.
+  тестовом боте. Автотесты имитируют ответы Telegram.
+
+- Check welcome templates with a live admin and a newly joined member.
+  The editor and its RPCs are tested with the demo store and simulated updates.
 
 - **Inline-режим** (`@бот запрос`, `switch_inline`; план и решения —
   `INLINE_BOTS.md`). Сделаны все шесть этапов. Геолокация пользователя для

@@ -205,28 +205,9 @@ func (s *Store) sendEphemeral(ctx context.Context, shown int64, msg model.Outgoi
 		return true, err
 	}
 	defer done()
-	var media tg.InputMediaClass
-	if f := msg.Files; f != nil {
-		file, _, err := inspectOutgoing(ctx, f.Paths[0], msg.FFmpeg, f.Documents)
-		if err != nil {
-			return true, err
-		}
-		if f.IsAnimated(0) {
-			file = file.AsAnimation()
-		}
-		way := sendfiles.Way{Documents: f.Documents, HighQuality: f.HighQuality, SilentAsVideo: f.SilentAsVideo}
-		media, err = s.uploadMedia(ctx, api, file, way, msg.FFmpeg, uploader.NewUploader(api), nil)
-		if err != nil {
-			return true, err
-		}
-		if f.IsSpoiler(0) {
-			hideUnderSpoiler(media)
-		}
-	} else {
-		media, err = s.outgoingMedia(ctx, api, shown, msg, nil)
-		if err != nil {
-			return true, err
-		}
+	media, err := s.ephemeralMedia(ctx, api, shown, msg)
+	if err != nil {
+		return true, err
 	}
 	updates, err := api.EphemeralSendMessage(ctx, &tg.EphemeralSendMessageRequest{
 		Peer: p.input(), ReceiverID: receiver.inputUser(), ReplyTo: reply, RandomID: msg.RandomID,
@@ -236,4 +217,33 @@ func (s *Store) sendEphemeral(ctx context.Context, shown int64, msg model.Outgoi
 		return true, err
 	}
 	return true, s.Handle(ctx, updates)
+}
+
+// Both private replies and welcome templates accept a single attachment.
+func (s *Store) ephemeralMedia(ctx context.Context, api *tg.Client, shown int64, msg model.OutgoingMessage) (tg.InputMediaClass, error) {
+	var err error
+	var media tg.InputMediaClass
+	if f := msg.Files; f != nil {
+		file, _, err := inspectOutgoing(ctx, f.Paths[0], msg.FFmpeg, f.Documents)
+		if err != nil {
+			return nil, err
+		}
+		if f.IsAnimated(0) {
+			file = file.AsAnimation()
+		}
+		way := sendfiles.Way{Documents: f.Documents, HighQuality: f.HighQuality, SilentAsVideo: f.SilentAsVideo}
+		media, err = s.uploadMedia(ctx, api, file, way, msg.FFmpeg, uploader.NewUploader(api), nil)
+		if err != nil {
+			return nil, err
+		}
+		if f.IsSpoiler(0) {
+			hideUnderSpoiler(media)
+		}
+	} else {
+		media, err = s.outgoingMedia(ctx, api, shown, msg, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return media, nil
 }

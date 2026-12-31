@@ -1240,6 +1240,15 @@
 "removal.sure_history" = "lng_sure_delete_history";
 "removal.sure_saved" = "lng_sure_delete_saved_messages";
 "manage.title" = "lng_manage_channel_title";
+"manage.welcome" = "lng_manage_peer_welcome_messages";
+"welcome.title" = "lng_welcome_messages_title";
+"welcome.empty" = "lng_welcome_messages_empty_title";
+"welcome.about" = "lng_welcome_messages_empty_about";
+"welcome.notice" = "lng_welcome_messages_preview_about";
+"welcome.placeholder" = "lng_welcome_messages_placeholder";
+"welcome.delete_all" = "lng_welcome_messages_delete_all";
+"welcome.confirm" = "lng_welcome_messages_delete_all_sure";
+"welcome.limit" = "lng_business_limit_reached";
 "manage.recent" = "lng_manage_peer_recent_actions";
 "manage.delete" = "lng_profile_delete_channel";
 "manage.sure_delete" = "lng_sure_delete_channel";

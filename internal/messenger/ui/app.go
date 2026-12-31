@@ -1286,7 +1286,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
-		if p.queue != nil {
+		if p.queue != nil || p.templates != nil {
 			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
 			return
 		}
@@ -1298,7 +1298,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, at)
 			return
 		}
-		if p.queue != nil {
+		if p.queue != nil || p.templates != nil {
 			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), at)
 			return
 		}
@@ -1313,7 +1313,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
-		if p.queue != nil {
+		if p.queue != nil || p.templates != nil {
 			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
 			return
 		}
@@ -2888,6 +2888,13 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 		// frame, not after an empty one.
 		a.closeComments()
 	}
+	// Close before choosing the page: a forum returns directly to its
+	// topic list without opening the unfiltered group history for a frame.
+	if a.section.showsChats() && a.history != nil {
+		if v := &a.history.welcome; v.open() && clickedAway(gtx, v.back) {
+			v.close()
+		}
+	}
 	c, chat := a.selectedChat()
 	// Taken before the page is drawn: a click in it opens another, which
 	// the next frame draws. The lists of chats all show the same pages.
@@ -2906,8 +2913,8 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 		path.over = a.comments.over
 		return path
 	case a.section.showsChats() && chat && !a.listPage(c):
-		if a.history.takesFiles() {
-			a.drop.page = a.history
+		if page := a.history.top(); page.takesFiles() {
+			a.drop.page = page
 		}
 		layoutChatPage(gtx, c, l, a.viewerAvatar(&a.history.headAvatar), a.badges, a.returnButton(), func(gtx layout.Context) layout.Dimensions {
 			if a.history != nil {
@@ -2953,7 +2960,7 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 // listPage reports whether c opens as a list in place of a history: a
 // forum's topics, a community's chats.
 func (a *App) listPage(c model.Chat) bool {
-	return c.Forum && a.forum != nil || c.Kind == model.KindCommunity
+	return c.Forum && a.forum != nil && (a.history == nil || !a.history.welcome.open()) || c.Kind == model.KindCommunity
 }
 
 // withAudioBar draws the bar of what plays over a page that is not a chat's,
@@ -3473,6 +3480,12 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 			a.removal.open(c, false)
 			a.removal.deleteChannel = true
 		}
+	}
+	p.manageWelcome = func(c model.Chat, read welcomeRead) {
+		if a.selected != c.ID || a.thread != nil {
+			a.openFromHere(chatPick{ID: c.ID, Chat: &c})
+		}
+		a.history.openWelcome(c, read)
 	}
 	p.manageOpen = func(c model.Chat, recent bool) {
 		if a.selected != c.ID {

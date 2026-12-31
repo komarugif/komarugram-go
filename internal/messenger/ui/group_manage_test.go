@@ -58,8 +58,9 @@ func TestGroupManageHome(t *testing.T) {
 		rights               model.AdminRights
 		rows                 []string
 	}{
-		{true, true, true, 0, []string{"type", "reactions", "permissions", "links", "admins", "members", "requests", "recent", "delete"}},
+		{true, true, true, 0, []string{"type", "reactions", "welcome", "permissions", "links", "admins", "members", "requests", "recent", "delete"}},
 		{false, true, false, model.AdminAdd, []string{"links", "admins", "members", "requests", "recent"}},
+		{false, true, false, model.AdminWelcome, []string{"welcome", "admins", "members", "recent"}},
 		{false, true, false, model.AdminBlock, []string{"permissions", "admins", "members", "recent"}},
 		{false, true, true, model.AdminInfo, []string{"reactions", "admins", "members", "recent"}},
 		{false, false, true, 0, []string{"admins", "members"}},
@@ -68,7 +69,7 @@ func TestGroupManageHome(t *testing.T) {
 		role.rows = append(role.rows, "discussion")
 		clear(m.top().rows)
 		h.frames(2)
-		for _, key := range []string{"type", "reactions", "permissions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
+		for _, key := range []string{"type", "reactions", "welcome", "permissions", "links", "admins", "members", "requests", "recent", "delete", "direct", "discussion", "look", "blacklist"} {
 			if (m.top().rows[key] != nil) != slices.Contains(role.rows, key) {
 				t.Errorf("role %+v, row %s", role, key)
 			}

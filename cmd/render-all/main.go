@@ -182,6 +182,7 @@ func screens() []render {
 		render{"channel-manage", "TestRenderChannelManage", []string{"CHANNEL_MANAGE_PNG_DIR={out}"}},
 		render{"ephemeral", "TestRenderEphemeral", []string{"EPHEMERAL_PNG_DIR={out}"}},
 		render{"group-manage", "TestRenderGroupManage", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"welcome", "TestRenderWelcome", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
 		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},
 		render{"channel-header", "TestRenderChannelHeader", []string{"CHANNEL_HEADER_PNG={out}/channel-header.png"}},
@@ -255,6 +256,7 @@ func screens() []render {
 		render{"secret-attachment-timer", "TestSecretAttachmentTimer", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"cloud-timed-media", "TestCloudMediaTile", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"scheduled-leaves", "TestRenderScheduledLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"welcome-leaves", "TestRenderWelcomeLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-resize", "TestMessageRevisionAnimatesHeight", []string{"MESSAGE_RESIZE_PNG_DIR={out}/message-resize"}},
 	)
 }

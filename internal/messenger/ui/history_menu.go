@@ -300,6 +300,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if p.queue != nil {
 		return p.queue.actions(m)
 	}
+	if p.templates != nil {
+		return p.templates.actions(m)
+	}
 	if e := m.Ephemeral; e != nil {
 		var out []menuAction
 		rights := p.rightsFor([]model.Message{m})
@@ -594,6 +597,13 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	}
 	parts := messageParts(m)
+	if p.templates != nil && (a == actionDelete || a == actionDeleteSelected) {
+		if p.selection.selected[m.Key.MessageID] || a == actionDeleteSelected {
+			parts = p.selectedParts()
+		}
+		p.templates.ask(parts, false)
+		return
+	}
 	if p.attachDo(gtx, a, m) {
 		return
 	}

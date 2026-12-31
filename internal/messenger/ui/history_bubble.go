@@ -77,7 +77,7 @@ func joinable(a, b model.Message, saved bool) bool {
 	}
 	return a.Key.ChatID == b.Key.ChatID && a.Kind != model.MessageService && b.Kind != model.MessageService &&
 		a.Outgoing == b.Outgoing && a.SenderID == b.SenderID && a.SenderName == b.SenderName &&
-		sameDay(a.Date, b.Date) && b.Date.Sub(a.Date) < joinGap
+		(a.WelcomeID != 0 && b.WelcomeID != 0 || sameDay(a.Date, b.Date) && b.Date.Sub(a.Date) < joinGap)
 }
 
 // messageJoins tells for each message of msgs, in order, how it joins its
@@ -259,6 +259,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				datePlaced := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						if p.templates != nil {
+							return servicePlate(gtx, l.T("welcome.notice"), nil)
+						}
 						return datePill(gtx, messageDay(l, m, m.Date.Local().Format("02.01.2006"), gtx.Now))
 					})
 				})
@@ -788,7 +791,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			last = i
 		}
 	}
-	if last >= 0 && parts[last].edge && !m.Streaming {
+	if last >= 0 && parts[last].edge && !m.Streaming && m.WelcomeID == 0 {
 		macro := op.Record(gtx.Ops)
 		size := p.mediaFooter(cgtx, r, l).Size
 		r.time = timePlate{call: macro.Stop(), size: size}
@@ -853,7 +856,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		base = max(base, footer.Size.X)
 	}
 	right, bottom, onText := r.lastLine()
-	onText = onText && r.textLast
+	onText = onText && r.textLast && m.WelcomeID == 0
 	if onText {
 		if end := right + gtx.Dp(footerGap) + footer.Size.X; end <= most {
 			base = max(base, end)
@@ -920,6 +923,9 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			c.parts = append(c.parts, p.partProfile(r, part, laid[i].size, most))
 		}
 	}
+	if m.WelcomeID != 0 {
+		return layout.Dimensions{Size: image.Pt(width, y)}
+	}
 	if onMedia {
 		// The media end the bubble, mediaInset from its bottom as from its
 		// sides, the time on them.
@@ -976,8 +982,8 @@ func (p *chatPage) mediaFooter(gtx layout.Context, r *messageRow, l localization
 // reads from the row, as bubbleContent does.
 func (p *chatPage) bubbleFooter(gtx layout.Context, r *messageRow, l localization.Catalog) layout.Dimensions {
 	msg := &r.shown
-	if msg.Playlist {
-		// A song of a profile's playlist was sent at no time.
+	if msg.Playlist || msg.WelcomeID != 0 {
+		// Neither a profile song nor a welcome preview has a delivery time.
 		return layout.Dimensions{}
 	}
 	if msg.Streaming {

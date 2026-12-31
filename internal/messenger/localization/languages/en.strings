@@ -3719,6 +3719,17 @@
 "journal.mention_other" = "You were mentioned";
 "journal.admin.poll" = "{name} stopped a poll";
 "manage.title" = "Manage Channel";
+"manage.welcome" = "Welcome Message";
+"welcome.title" = "Welcome Message";
+"welcome.empty" = "Create a Welcome Message";
+"welcome.about" = "Automatically greet new members when they join.";
+"welcome.notice" = "New members will see this message when they join";
+"welcome.placeholder" = "Add a Welcome Message";
+"welcome.delete_all" = "Delete All";
+"welcome.confirm" = "Are you sure you want to delete all welcome messages?";
+"welcome.failed" = "Could not load welcome messages.";
+"welcome.limit" = "Limit of {count} messages reached.";
+"welcome.limit#one" = "Limit of {count} message reached.";
 "manage.recent" = "Recent actions";
 "manage.delete" = "Delete channel";
 "manage.sure_delete" = "Delete the channel for all subscribers? All messages will be lost.";

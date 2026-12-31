@@ -529,7 +529,7 @@ size-stability fixes remain in place.
 
 `App.slide` slides what opens over a chat's page or a forum's list, in from the
 right and out to it: the comments to a post, a topic, the history of a
-message's edits, a chat's journal or scheduled messages. `newsPage.slide` does it in the discussion
+message's edits, a chat's journal, scheduled messages or welcome messages. `newsPage.slide` does it in the discussion
 beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
 `pagePath`: a page of a new kind joins it by a value of `pageOver`, and
 `opensOver` tells which pages slide over which; others change at once.
@@ -2065,6 +2065,25 @@ the original time and repeat period. Render these states with
 `COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
 `queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
+
+## Welcome messages
+
+The management row for groups and channels needs `AdminWelcome` or ownership.
+It hands the preview read to `welcomeView`, an `overlayView` with the same chat page,
+bubbles, selection, file dialog and composer as a conversation. Back returns to
+the dialog or forum. The field has separate in-memory drafts per peer.
+`welcomeHistory` exposes the picker and a sender for templates only. Never pass
+an ordinary chat sender, cloud draft store or outbox to this composer.
+
+The list comes from `ephemeral.getWelcomeMessages`. Its rows preview what a new
+member will see, from the chat itself, without dates or delivery state.
+Use `WelcomeID` for edits and deletions. The negative row keys only order the
+preview. The limit comes from `ephemeral_welcome_messages_max` (default 5), and
+at the limit editing still works. Welcome and scheduled messages use
+`orderedHistory` to keep surviving rows in place while deleted ones dissolve
+or fade. The last bubbles finish leaving before the empty state appears.
+`TestRenderWelcome` writes to `GROUP_MANAGE_PNG_DIR`, and `TestRenderWelcomeLeaves`
+writes the animation frames to `EFFECTS_PNG_DIR`.
 
 ## Copying and pasting formatted text
 
