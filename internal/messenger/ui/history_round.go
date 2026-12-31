@@ -178,7 +178,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	}
 	r.mediaTold = thumbErr
 
-	sc := scheme(gtx)
+	colors := videoPlateColors(gtx)
 	white := token.NewMatColorFromHexRGB(0xffffff)
 	if s.opened {
 		s.opened = false
@@ -234,7 +234,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	plate := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, p.recordingTime(gtx, m, playTime(shown), l), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
+				return label(gtx, p.recordingTime(gtx, m, playTime(shown), l), token.TypestyleLabelMedium, colors.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !m.MediaUnread {
@@ -242,7 +242,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 				}
 				dot := gtx.Dp(6)
 				size := image.Pt(gtx.Dp(5)+dot, dot)
-				paint.FillShape(gtx.Ops, sc.InverseSurface.OnColor.AsNRGBA(), clip.Ellipse{Min: image.Pt(size.X-dot, 0), Max: size}.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, colors.OnColor.AsNRGBA(), clip.Ellipse{Min: image.Pt(size.X-dot, 0), Max: size}.Op(gtx.Ops))
 				return layout.Dimensions{Size: size}
 			}),
 		)
@@ -250,7 +250,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	call := macro.Stop()
 	at := image.Pt(0, square.Y-plate.Size.Y)
 	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, sc.InverseSurface.Color.SetOpacity(0.55), plate.Size, plate.Size.Y/2)
+		fillRounded(gtx, colors.Color.SetOpacity(0.55), plate.Size, plate.Size.Y/2)
 		call.Add(gtx.Ops)
 		return plate
 	})

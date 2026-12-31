@@ -145,9 +145,10 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // without an emoji font) made its row of chips taller than the others. 47
 // and 48, the line of a gift sent to a channel, which did not name it.
 // 49 and 50 predate attached voice and video message transcripts.
+// 51 and 52 included a collapsed text preview below the recording.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 51
+		return 53
 	}
-	return 52
+	return 54
 }

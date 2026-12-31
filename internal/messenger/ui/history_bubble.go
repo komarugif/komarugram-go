@@ -184,6 +184,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		r.revealed, r.text.reveal = p.snapshotRevealSpoilers, spoilerReveal{}
 		defer func() { r.revealed, r.text.reveal = revealed, wave }()
 	}
+	if m.Transcript != nil && m.Media != nil {
+		p.updateTranscript(gtx, r, m)
+	}
 	r.refreshDates(gtx, m, l)
 	p.refreshStamps(gtx, r, m, l)
 	r.capture = rowCapture{on: p.wantsProfile(r, m), chips: r.capture.chips[:0], parts: r.capture.parts[:0]}
@@ -540,16 +543,9 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	} else if msg.Media != nil {
 		parts = append(parts, bubblePart{kind: partMedia, edge: edgeMedia(msg.Kind), widget: func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
 	}
-	if msg.Transcript != nil {
-		if r.transcript == nil {
-			r.transcript = &transcriptView{}
-		}
+	if msg.Transcript != nil && r.transcript != nil && r.transcript.expanded {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			expand := !p.measuring && p.tint.expandTranscript && p.tint.chat == p.chat && p.tint.id == msg.Key.MessageID
-			if expand {
-				p.tint.expandTranscript = false
-			}
-			return r.transcript.layout(gtx, msg.Transcript.Text, l, expand)
+			return label(gtx, msg.Transcript.Text, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 		}))
 	}
 	if msg.Poll != nil {
@@ -952,6 +948,11 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
 		at.Y = textTop + bottom - footer.Size.Y
 		height = y
+	case last >= 0 && parts[last].kind == partMedia && m.Kind == model.MessageVoice &&
+		r.time.voiceLine.Y >= footer.Size.Y && r.time.voiceLine.X+gtx.Dp(footerGap)+footer.Size.X <= width:
+		// The sent time fits beside the duration under the waveform.
+		at.Y = mediaBottom - (r.time.voiceLine.Y+footer.Size.Y)/2
+		height = mediaBottom
 	case onChips:
 		// The reactions are: the time is in the middle of their last row.
 		row := r.lastChips
@@ -973,6 +974,9 @@ type timePlate struct {
 	call  op.CallOp
 	size  image.Point
 	drawn bool
+	// A voice message reserves this much of its bottom line for the
+	// duration, elapsed time and unread dot. Zero for external players.
+	voiceLine image.Point
 }
 
 // mediaFooter is the line of the time of the message r shows on a plate,

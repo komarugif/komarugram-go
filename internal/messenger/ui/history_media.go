@@ -55,11 +55,18 @@ func (p *chatPage) mediaLayout(gtx layout.Context, r *messageRow, m model.Messag
 		gtx = gtx.Disabled()
 	}
 	m = originalGroupMessage(m)
-	if m.Kind == model.MessageRound && m.Media != nil {
-		return p.roundLayout(gtx, r, m, l, animate)
-	}
-	if m.Kind != model.MessagePhoto && m.Kind != model.MessageVideo && m.Kind != model.MessageGIF && m.Kind != model.MessageSticker {
-		return p.fileLayout(gtx, r, m, l)
+	if !boxedMedia(m.Kind) {
+		round := m.Kind == model.MessageRound && m.Media != nil
+		recording := func(gtx layout.Context) layout.Dimensions {
+			if round {
+				return p.roundLayout(gtx, r, m, l, animate)
+			}
+			return p.fileLayout(gtx, r, m, l)
+		}
+		if m.Transcript != nil && r.transcript != nil && m.Media != nil {
+			return r.transcript.withButton(gtx, round, m.Outgoing, l, recording)
+		}
+		return recording(gtx)
 	}
 	size := mediaBox(gtx.Metric, m.Kind, m.Media.Width, m.Media.Height, gtx.Constraints.Max.X)
 	return p.mediaTile(gtx, r, m, size, false, l, animate)

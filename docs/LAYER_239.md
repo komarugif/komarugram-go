@@ -26,7 +26,12 @@ refer to the versions used for the original research.
   ephemeral messages, welcome templates and inline media. Desktop's
   `IsSavedTranscription` excludes timed media. Voice timestamp offsets
   are stored as UTF-8 byte positions. Video messages ignore timestamps.
-  The history shows two lines with an expansion button for longer text.
+  Desktop 7.6 previews saved transcripts in two lines. KomaruGram uses
+  Desktop's compact request button for the attached text, keeping the
+  recording at its usual height when collapsed. The arrow and A sit
+  beside the waveform or float beside a video message. The up arrow
+  hides the text. A voice message shows its sent time beside the
+  duration when both fit.
   Voice previews use the microphone icon. Offline search index version 2
   indexes the transcript. Search hits open with the transcript expanded.
   No transcription request or model download is

@@ -41,7 +41,7 @@ const (
 // unwrapped reports whether m is drawn without a bubble. What needs a bubble
 // to sit in — a caption, buttons, the comments bar — keeps it.
 func (p *chatPage) unwrapped(m model.Message) bool {
-	if m.Transcript != nil || len(m.Buttons) > 0 || m.Poll != nil || m.Todo != nil || m.WebPage != nil || len(m.Attachments) > 1 || p.showsComments(m) {
+	if len(m.Buttons) > 0 || m.Poll != nil || m.Todo != nil || m.WebPage != nil || len(m.Attachments) > 1 || p.showsComments(m) {
 		return false
 	}
 	if m.Kind == model.MessageSticker || m.Kind == model.MessageRound {
@@ -144,6 +144,11 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		// In the corner of a video message's square, as its duration is:
 		// the square keeps the circle off it (roundPad).
 		at := dims.Size.Sub(idims.Size)
+		if msg.Kind == model.MessageRound && !msg.Outgoing {
+			// The floating transcript button extends the row to the right
+			// of the square. Keep the time within the square.
+			at.X = dims.Size.Y - idims.Size.X
+		}
 		if msg.Kind != model.MessageRound {
 			at = at.Sub(image.Pt(gtx.Dp(4), gtx.Dp(4)))
 		}
@@ -154,6 +159,11 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		return dims
 	}
 	column := []layout.FlexChild{layout.Rigid(media)}
+	if msg.Transcript != nil && r.transcript != nil && r.transcript.expanded {
+		column = append(column, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return roundTranscript(gtx, msg)
+		}))
+	}
 	if len(msg.Reactions) > 0 {
 		column = append(column, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.reactions(gtx, r, *msg, animate)
@@ -298,17 +308,30 @@ func (p *chatPage) largeEmoji(gtx layout.Context, m model.Message, animate bool)
 	})
 }
 
+// Video messages use the same dark backing for the two times and the
+// floating transcript control, even on a dark wallpaper.
+func videoPlateColors(gtx layout.Context) token.MatColorSet {
+	sc := scheme(gtx)
+	if isDark(gtx) {
+		return token.MatColorSet{Color: sc.SurfaceContainerHighest, OnColor: sc.Surface.OnColor}
+	}
+	return sc.InverseSurface
+}
+
 // infoPlate is the time of a message without a bubble, on a plate that
 // keeps it readable over any background, with its views, edit mark and the
 // mark of state.
 func infoPlate(gtx layout.Context, m model.Message, l localization.Catalog, state model.SendState) layout.Dimensions {
-	sc := scheme(gtx)
+	plate := scheme(gtx).InverseSurface
+	if m.Kind == model.MessageRound {
+		plate = videoPlateColors(gtx)
+	}
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return messageFooterIn(gtx, m, l, true, state, sc.InverseSurface.OnColor)
+		return messageFooterIn(gtx, m, l, true, state, plate.OnColor)
 	})
 	call := macro.Stop()
-	fillRounded(gtx, sc.InverseSurface.Color.SetOpacity(0.55), dims.Size, dims.Size.Y/2)
+	fillRounded(gtx, plate.Color.SetOpacity(0.55), dims.Size, dims.Size.Y/2)
 	call.Add(gtx.Ops)
 	return dims
 }

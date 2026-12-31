@@ -1331,7 +1331,7 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 	state, progress := vr.update(gtx, p, m)
 	p.audio.showWaveform(p, m)
 	sc := scheme(gtx)
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+	dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.audioButton(gtx, vr, state, nil) }),
 		layout.Rigid(layout.Spacer{Width: 12}.Layout),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -1344,7 +1344,9 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 				}),
 				vspace(4),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					// Measure the duration itself, not the waveform's full width.
+					gtx.Constraints.Min.X = 0
+					line := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return label(gtx, p.recordingTime(gtx, m, audioTime(state, m.Media.Duration), l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 						}),
@@ -1359,10 +1361,15 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 							return layout.Dimensions{Size: size}
 						}),
 					)
+					r.time.voiceLine = line.Size
+					return line
 				}),
 			)
 		}),
 	)
+	// Include the play button and gap to the left of the duration.
+	r.time.voiceLine.X += dims.Size.X - vr.width
+	return dims
 }
 
 // musicLayout draws music as Telegram Desktop does: a round button on its
