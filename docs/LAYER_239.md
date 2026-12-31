@@ -64,13 +64,31 @@ For a live check, use a test account with Premium or an available trial.
 Expand a recording, collapse it before completion, then reopen it and rate
 the result. A new request may consume a free transcription.
 
+## Shaped video messages
+
+Video messages keep shape changes from the first 1024 display events.
+Events with equal PTS retain their wire order. The player reads the
+video track's own clock from the MP4. A poster shows the initial shape.
+An ordinary video message without shape changes keeps its full circle.
+
+The chat, floating player and viewer use the same outline. The four
+profiles are circle, heart, rounded hexagon and squircle. A change can
+be instant or follow the spring used by Telegram Desktop. A new transition
+starts from the visible mix, including after a seek. The progress line
+and its drag handle follow that mix. In the web build the canvas clips
+the opening over the browser's video element. An external player receives
+the original file without the Telegram mask.
+
+Run `go run ./cmd/render-all -only 'round-shapes' DIR` to see the four
+shapes, a transition, the floating player and the viewer strip.
+
 ## Remaining work from the 7.6 notes
 
 | Area | Next check or change |
 | --- | --- |
 | Undo | Start with hiding pins and archiving. Preserve pin order. Defer destructive calls until timeout and cover cancellation, replacement and shutdown. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
-| Video messages | Read bounded display metadata and the track timescale. Share the outline between history, player and viewer before tackling dual-camera layouts. |
+| Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | News | The current path uses feed.translatePosts. Check the client paths that use messages.translateText before adding a news ref. Review non-Premium translation gates. |
 | Account | Exercise the restricted SIM state with a fake server, including reconnect and notification suppression. |
 | Other protocol changes | Review staked wallet balances, channel top-message hints, collectible usernames, agent bot settings and gift resale. |

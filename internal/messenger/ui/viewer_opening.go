@@ -128,8 +128,9 @@ type viewerOpenTile struct {
 	fit          widget.Fit
 	position     layout.Direction
 	scaleCorners bool
-	// round is a circle all the way.
-	round bool
+	// Video messages keep their outline all the way.
+	round   bool
+	outline roundOutline
 }
 
 type viewerOpening struct {
@@ -235,17 +236,17 @@ func (t viewerOpenTile) layout(gtx layout.Context, images *imageOps, dest image.
 		corners *= float32(min(bounds.Dx(), bounds.Dy())) / float32(min(source.Dx(), source.Dy()))
 	}
 	radius := func(r int) int { return int(math.Round(float64(float32(r) * corners))) }
-	if t.round {
-		half := min(bounds.Dx(), bounds.Dy()) / 2
-		radius = func(int) int { return half }
-	}
 	mask := clip.RRect{
 		Rect: bounds,
 		NW:   radius(t.shape.NW), NE: radius(t.shape.NE),
 		SW: radius(t.shape.SW), SE: radius(t.shape.SE),
 	}
 	defer clip.Rect(mixRect(t.visible)).Push(gtx.Ops).Pop()
-	defer mask.Push(gtx.Ops).Pop()
+	if t.round {
+		defer t.outline.mask(gtx.Ops, bounds).Push(gtx.Ops).Pop()
+	} else {
+		defer mask.Push(gtx.Ops).Pop()
+	}
 	photoAt := mixRect(from)
 	if t.round {
 		// Its picture covers the circle on both ends.

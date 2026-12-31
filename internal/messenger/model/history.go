@@ -57,8 +57,9 @@ func (m *MessageMedia) Whole() bool {
 // location/file_reference belongs in the account database adapter because it
 // can expire and must not leak into UI state.
 type MessageMedia struct {
-	Preview   []byte
-	Thumbnail *MessageMedia
+	RoundShapes []RoundShapeEvent `json:",omitempty"`
+	Preview     []byte
+	Thumbnail   *MessageMedia
 	// LocalPreview is a cached still made before upload. It keeps its ID
 	// when Telegram gives the attachment its own media and thumbnail IDs.
 	LocalPreview *MessageMedia `json:",omitempty"`

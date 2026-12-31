@@ -735,7 +735,7 @@ settings with it off are read with the three off
   album's opening, closing and interrupted transitions frame by frame.
   A picture anywhere else goes the same way: in the sections of an info, the
   news, a bot's results, the box of files about to go, an article's window, and
-  a video message, whose circle stays one. Such a place keeps a `viewerSource`
+  a video message, which keeps its outline. Such a place keeps a `viewerSource`
   of the picture: `update` before its click is taken, `track` after what takes
   the click is drawn, and `mediaViewer.travelFrom` once the viewer is open;
   `mediaTile` does all of it. `VIEWER_PLACES_PNG_DIR` renders each place.
@@ -1764,7 +1764,7 @@ settings with it off are read with the three off
   album each by itself; the ring's cross cancels that file alone. A video
   message (`model.MessageRound`) plays in the same player, as the voice
   messages' kind (`listenable`, `audioKind`): `roundLayout`
-  (`history_round.go`) draws its circle, without a bubble, its ring of what
+  (`history_round.go`) draws its frame, without a bubble, its ring of what
   was seen and its time, `roundSeek` takes its clicks and the drags round
   its ring, and `roundVideo` (`round_player.go`) decodes its pictures with
   pkg/h264 as its sound comes to them, none while the circle is not drawn.
@@ -1776,6 +1776,9 @@ settings with it off are read with the three off
   source with only the combined voice section, the strip follows the raw
   cursor past pages without video messages. `ROUND_FLOAT_PNG` renders the
   floating player and `VIEWER_PNG` with `VIEWER_ROUNDS` the strip.
+  [Shaped video messages](LAYER_239.md#shaped-video-messages) share
+  `round_outline.go` across these views. `ROUND_SHAPES_PNG` renders
+  both themes and `VIEWER_ROUNDS=shapes` shows the shaped posters.
   `showWaveform`
   works one out, as soon as it is shown, for a voice message sent without
   one. `audioFormat` picks libopus, dr_libs or fdk-aac. A format none

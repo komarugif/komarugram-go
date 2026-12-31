@@ -124,6 +124,12 @@ func mediaViewerRender(t *testing.T) {
 			if m.Kind == model.MessagePhoto && m.Media != nil && len(m.Media.Variants) > 0 {
 				m.Kind, m.Text, m.Entities = model.MessageRound, "", nil
 				m.Media = &model.MessageMedia{ID: "demo/round", Width: 240, Height: 240, MIMEType: "video/mp4", Thumbnail: &m.Media.Variants[0]}
+				if os.Getenv("VIEWER_ROUNDS") == "shapes" {
+					shapes := [...]model.RoundShape{model.RoundCircle, model.RoundSquircle, model.RoundHexagon, model.RoundHeart}
+					if shape := shapes[len(rounds)%len(shapes)]; shape != model.RoundCircle {
+						m.Media.RoundShapes = []model.RoundShapeEvent{{Shape: shape, Instant: true}}
+					}
+				}
 				rounds = append(rounds, m)
 				if len(rounds) == 7 {
 					break

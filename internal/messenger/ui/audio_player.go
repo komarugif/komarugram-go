@@ -174,6 +174,8 @@ func preparePlayback(ctx context.Context, kind model.MessageKind, reader audio.S
 
 // audioState is what the player tells of a message.
 type audioState struct {
+	frameAt                  time.Duration
+	timescale                uint32
 	rate, bytes              int64
 	active, loading, playing bool
 	// progress is how much of the message was heard, from 0 to 1.
@@ -418,6 +420,11 @@ func (v *audioPlayer) stateLocked(m model.Message) audioState {
 		}
 		s.playing = v.playback.Playing()
 		s.elapsed = time.Duration(pos) * time.Second / audio.Rate
+	}
+	if v.video != nil {
+		s.frameAt, s.timescale = time.Duration(v.video.shownAt.Load()), v.video.timescale
+	} else if v.pageRound != nil {
+		s.frameAt, s.timescale = s.elapsed, v.pageRound.timescale
 	}
 	return s
 }

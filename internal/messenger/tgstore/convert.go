@@ -388,6 +388,7 @@ func documentMedia(d *tg.Document) (model.MessageKind, *model.MessageMedia, *fil
 				k = model.MessageVideo
 				if a.RoundMessage {
 					k = model.MessageRound
+					m.RoundShapes = roundShapes(a.DisplayMetadata.Events)
 				}
 			}
 			m.Width, m.Height = a.W, a.H

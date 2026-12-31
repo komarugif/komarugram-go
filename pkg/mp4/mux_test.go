@@ -69,6 +69,9 @@ func TestMux(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if meta := readMeta(t, data); got.Timescale != 90000 || meta.Timescale != got.Timescale {
+				t.Fatalf("video timescale %d, metadata %d", got.Timescale, meta.Timescale)
+			}
 			if got.Width != pictures.Width || got.Height != pictures.Height || !bytes.Equal(got.Config, pictures.Config) || len(got.Samples) != len(pictures.Samples) {
 				t.Fatalf("a video of %dx%d, %d samples", got.Width, got.Height, len(got.Samples))
 			}
