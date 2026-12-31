@@ -211,6 +211,8 @@ func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 	r.Unrestricted = f.BoostsUnrestrict > 0 && f.BoostsApplied >= f.BoostsUnrestrict
 	r.BoostsToLift = max(0, f.BoostsUnrestrict-f.BoostsApplied)
 	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
+	r.setStickers(groupStickerSet(f))
+	r.CanSetStickers = f.CanSetStickers
 }
 
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {

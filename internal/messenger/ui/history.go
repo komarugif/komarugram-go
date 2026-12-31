@@ -320,6 +320,7 @@ type chatPage struct {
 	// themeShown keeps for the info opened.
 	themeAsked, themeShown   bool
 	manageAsked, manageShown bool
+	editGroupStickers        func()
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *messageFilter

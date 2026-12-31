@@ -18,9 +18,22 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
+// Welcome can have more settings below it than fit on a phone.
+func (h *columnHarness) showWelcomeRow(m *managePage) {
+	h.t.Helper()
+	h.frames(3)
+	rows := semanticsOf(&h.router).labeled(h.a.catalog().T("manage.welcome"))
+	if len(rows) == 0 {
+		h.t.Fatal("no welcome row")
+	}
+	pos := &m.top().scroll.list.Position
+	pos.Offset = max(0, pos.Offset+rows[0].Desc.Bounds.Min.Y-h.size.Y/2)
+	h.frames(3)
+}
+
 func (h *columnHarness) welcomeSection(m *managePage) *welcomeView {
 	h.t.Helper()
-	m.top().scroll.list.Position.Offset = 5000
+	h.showWelcomeRow(m)
 	waitFor(h.t, "welcome preview", h.frame, func() bool { return m.welcome.ready })
 	h.frames(3)
 	h.tap(h.a.catalog().T("manage.welcome"))
@@ -197,7 +210,7 @@ func TestRenderWelcome(t *testing.T) {
 				}
 				m := h.manageGroup()
 				l := h.a.catalog()
-				m.top().scroll.list.Position.Offset = 5000
+				h.showWelcomeRow(m)
 				waitFor(t, "welcome row", h.frame, func() bool { return m.welcome.ready })
 				h.frames(3)
 				hoverLabel(t, &h.router, l.T("manage.welcome"))

@@ -85,6 +85,9 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	CanSetStickers bool                   `json:",omitempty"`
+	Stickers       *model.GroupStickerSet `json:",omitempty"`
+
 	SlowModeSeconds                       int               `json:",omitempty"`
 	SlowModeUntil                         int64             `json:",omitempty"`
 	GroupDefaultsUntil                    int               `json:",omitempty"`
@@ -748,6 +751,10 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				}
 				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
 				p.Rights.HiddenHistory, p.Rights.CanSetUsername = old.Rights.HiddenHistory, old.Rights.CanSetUsername
+				if ch.Megagroup && !ch.Left {
+					p.Rights.Stickers = old.Rights.Stickers
+					p.Rights.CanSetStickers = old.Rights.CanSetStickers && p.Rights.Admin
+				}
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}

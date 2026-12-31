@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"komarugram/internal/messenger/model"
 )
@@ -67,7 +68,11 @@ func (s *Store) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.
 		return model.StickerSet{}, err
 	}
 	for _, p := range s.packs() {
-		if p.Ref == ref {
+		if ref.Type == "id" && p.ID == ref.ID || ref.Type == "short_name" && p.ID <= demoVideoPack && strings.EqualFold(ref.ShortName, fmt.Sprintf("Demo%d", p.ID)) {
+			ref = p.Ref
+			if p.ID <= demoVideoPack {
+				ref.ShortName = fmt.Sprintf("Demo%d", p.ID)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			return model.StickerSet{Ref: ref, Title: p.Title, Count: len(p.Items), Items: p.Items, Installed: s.packAdded(p.ID)}, nil

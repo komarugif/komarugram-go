@@ -17,6 +17,7 @@ import (
 )
 
 type managePage struct {
+	openStickers    bool
 	welcome         welcomeRead
 	pendingCopy     string
 	pendingShare    string
@@ -241,6 +242,10 @@ func (m *managePage) read() {
 		}
 		m.original, m.draft = data, data
 		m.initFields()
+		if m.openStickers {
+			m.openStickers = false
+			m.groupStickers()
+		}
 	})
 	m.top().soft = again
 }
@@ -448,5 +453,11 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		settings = append(settings, v.row("look", iconPalette, l.T("manage.look"), "", func() { m.look() }))
 		settings = append(settings, m.options(l)...)
 	}
-	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), remove)
+	var stickers layout.Widget
+	if m.canSetStickers() {
+		stickers = v.card(4, func(gtx layout.Context) layout.Dimensions { return layoutHeading(gtx, m.text(l, "groupStickers")) },
+			v.row("stickerSet", iconEditSticker, m.text(l, "chooseStickers"), m.draft.Stickers.Title, func() { m.groupStickers() }),
+			manageHint(m.text(l, "stickerHint")))
+	}
+	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), stickers, remove)
 }

@@ -1586,6 +1586,15 @@ settings with it off are read with the three off
   does not empty and fill as a query is typed or cleared.
 - **Frozen account** (`frozen.go`): one view shared by a bar over the chat
   list, a bar in place of the composer and a `modal`.
+- **Group stickers** (`group_stickers.go`, `composer_group_stickers.go`): a
+  supergroup with `channelFull.can_set_stickers` offers a pack in management
+  and a shortcut in the sticker panel. The editor accepts a short name,
+  an addstickers link or an installed pack, falling back to trending packs
+  when none are installed. Its preview cannot send or change personal packs.
+  Save changes the group via `channels.setStickers`. Clearing the selection
+  uses `inputStickerSetEmpty`. The chat and its topics share the pack without
+  adding it to the account catalogue. `TestRenderGroupStickers` writes to
+  `GROUP_MANAGE_PNG_DIR`.
 - **Sticker set** (`sticker_set.go`): a `modal` with an animated media grid and
   add/remove action, shared by sticker and custom emoji packs. The header's
   more menu exports the original documents as a ZIP archive. A click sends the

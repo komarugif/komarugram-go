@@ -47,6 +47,8 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	CanSetStickers                                                          bool
+	Stickers                                                                GroupStickerSet
 	Kind                                                                    ManagedKind
 	MembersHidden, AntiSpam, InviteBlocked, TagBlocked, Unrestricted        bool
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool

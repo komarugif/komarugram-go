@@ -1269,6 +1269,17 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.openFromHere(chatPick{ID: chat, Message: id})
 		}
 	}
+	p.editGroupStickers = func() {
+		c, ok := a.selectedChat()
+		if !ok || c.Kind != model.KindGroup || a.info == nil || p.chat != c.ID && !p.topic {
+			return
+		}
+		a.info.Open(c)
+		a.info.openManagement()
+		if m := a.info.manage; m != nil {
+			m.openStickers = true
+		}
+	}
 	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
 		// What plays among the versions of a message is of that message.

@@ -182,6 +182,7 @@ func screens() []render {
 		render{"channel-manage", "TestRenderChannelManage", []string{"CHANNEL_MANAGE_PNG_DIR={out}"}},
 		render{"ephemeral", "TestRenderEphemeral", []string{"EPHEMERAL_PNG_DIR={out}"}},
 		render{"group-manage", "TestRenderGroupManage", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"group-stickers", "TestRenderGroupStickers", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"welcome", "TestRenderWelcome", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
 		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},

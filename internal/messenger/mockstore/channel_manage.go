@@ -185,6 +185,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 				return model.ChannelManage{}, model.ErrChatInaccessible
 			}
 		}
+		state.CanSetStickers = state.Kind == model.Supergroup && state.Creator
 		s.managed[id] = state
 		s.initInvites(state)
 	}

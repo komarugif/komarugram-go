@@ -180,6 +180,7 @@ type messageComposer struct {
 	loading                bool
 	loadCancel             context.CancelFunc
 	page                   model.PickerPage
+	groupPack              groupStickerPicker
 	pickerErr              error
 	// pickerToast tells, at the picker's bottom, why it could not load;
 	// pickerTold is the failure told last.
@@ -713,6 +714,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.resetGroupPack()
 		c.sendMenu = sendMenu{}
 		c.sendConfirm.modal.Hide()
 		c.cancelRecording()

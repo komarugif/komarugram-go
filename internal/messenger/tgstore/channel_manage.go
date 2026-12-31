@@ -129,6 +129,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			m.Restricted = f.BannedCount
 			m.CanViewMembers = m.CanList(model.Subscribers)
 			m.HiddenHistory, m.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
+			m.Stickers, m.CanSetStickers = groupStickerSet(f), f.CanSetStickers
 			id := s.history.rememberGroupInfo(chat, f)
 			m.Linked = id != 0
 			if m.Linked {
