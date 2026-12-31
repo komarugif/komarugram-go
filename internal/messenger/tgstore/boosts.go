@@ -268,7 +268,7 @@ func (s *Store) ApplyBoosts(ctx context.Context, chat int64, slots []int) error 
 	s.rememberPeers(mine.Users, mine.Chats)
 	if !p.Rights.Broadcast {
 		// Boosts may let the account write where the group's members may not.
-		_ = s.RefreshSendPermissions(ctx, chat)
+		_ = s.refreshPermissions(ctx, chat, true)
 	}
 	return nil
 }
@@ -314,7 +314,7 @@ func (s *Store) BoostRules(ctx context.Context, chat int64) (out model.BoostRule
 	if p.Kind != "channel" || p.Rights.Broadcast {
 		return out, model.ErrChatInaccessible
 	}
-	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	res, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return out, boostError(err)
 	}

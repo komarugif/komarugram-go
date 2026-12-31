@@ -30,6 +30,8 @@ func (s *Store) slowModeResult(id int64, err error) {
 	if err != nil && !refused {
 		return
 	}
+	// An answer of before the send tells of the deadline before it.
+	s.fullChannels.drop(id)
 	now := s.serverNow().Unix()
 	c := s.history
 	c.mu.Lock()

@@ -217,7 +217,7 @@ func TestBoostsToLift(t *testing.T) {
 	})
 	read := func() model.SendPermissions {
 		t.Helper()
-		if err := s.RefreshSendPermissions(t.Context(), id); err != nil {
+		if err := s.refreshPermissions(t.Context(), id, true); err != nil {
 			t.Fatal(err)
 		}
 		// What comes of the group with a message does not tell.

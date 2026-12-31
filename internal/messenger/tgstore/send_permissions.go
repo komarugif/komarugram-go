@@ -175,7 +175,7 @@ func (s *Store) Discussion(ctx context.Context, chat int64) (model.Chat, error) 
 	if peer.Kind != "channel" {
 		return model.Chat{}, errors.New("not a channel")
 	}
-	full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 	if err != nil {
 		return model.Chat{}, err
 	}
@@ -218,6 +218,12 @@ func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 }
 
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
+	return s.refreshPermissions(ctx, chat, false)
+}
+
+// refreshPermissions reads the full chat; fresh, not from an answer of a
+// moment ago, for what is decided by it or follows the account's own change.
+func (s *Store) refreshPermissions(ctx context.Context, chat int64, fresh bool) error {
 	chat = s.realChat(chat)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
@@ -227,7 +233,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	var full *tg.MessagesChatFull
 	switch peer.Kind {
 	case "channel":
-		full, err = api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err = s.askFullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}, fresh)
 	case "chat":
 		full, err = api.MessagesGetFullChat(ctx, peer.ID)
 	default:

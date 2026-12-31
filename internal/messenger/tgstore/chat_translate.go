@@ -36,6 +36,14 @@ func (t *chatTranslations) set(chat int64, hidden bool) {
 	t.hidden[chat] = hidden
 }
 
+// learn is set for a chat not known yet: what the user set since is newer than
+// an answer asked for before it.
+func (t *chatTranslations) learn(chat int64, hidden bool) {
+	if _, ok := t.get(chat); !ok {
+		t.set(chat, hidden)
+	}
+}
+
 var errUnknownPeer = errors.New("unknown chat")
 
 // chatPeer is the peer of chat, its thread's chat for a topic, and the
@@ -85,7 +93,7 @@ func (s *Store) ChatTranslationHidden(ctx context.Context, chat int64) (bool, er
 			hidden = f.TranslationsDisabled
 		}
 	case "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return false, err
 		}

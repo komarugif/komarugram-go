@@ -2208,10 +2208,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			if cache := s.historyCache(); cache != nil {
 				_ = cache.DeleteKey(ctx, profileKey(id))
 			}
-			go func() {
-				defer crash.Recover("send permissions", nil)
-				_ = s.RefreshSendPermissions(s.history.ctx, id)
-			}()
+			s.refreshShown(id)
 		case *tg.UpdateChatParticipantAdd:
 			s.membersChanged(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantDelete:
@@ -2227,10 +2224,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdateChat:
 			id := peerID(&tg.PeerChat{ChatID: u.ChatID})
 			s.bumpManagement(id)
-			go func() {
-				defer crash.Recover("send permissions", nil)
-				_ = s.RefreshSendPermissions(s.history.ctx, id)
-			}()
+			s.refreshShown(id)
 		case *tg.UpdateChatDefaultBannedRights:
 			c := s.history
 			c.mu.Lock()

@@ -32,7 +32,7 @@ func (s *Store) GroupRoster(ctx context.Context, id int64) (model.GroupRoster, e
 	if p.Kind == "chat" {
 		return s.readBasicGroup(ctx, api, id, p.ID, true)
 	}
-	full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return roster, err
 	}

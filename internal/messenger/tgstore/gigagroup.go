@@ -23,7 +23,7 @@ func setGigagroupOffer(m *model.ChannelManage, ch *tg.Channel, f *tg.ChannelFull
 // Check ownership and size against the same fresh response. A missing or
 // partial peer must not authorize an irreversible change using cached rights.
 func (s *Store) gigagroupState(ctx context.Context, api *tg.Client, id int64, input *tg.InputChannel) (model.ChannelManage, error) {
-	res, err := api.ChannelsGetFullChannel(ctx, input)
+	res, err := s.freshFullChannel(ctx, api, input)
 	if err != nil {
 		return model.ChannelManage{}, err
 	}

@@ -167,7 +167,7 @@ func (s *Store) avatarVideo(parent context.Context, key string, fresh bool) (mod
 			photo = f.ChatPhoto
 		}
 	case "channel":
-		full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, e := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if e != nil {
 			return message, e
 		}

@@ -94,6 +94,8 @@ type Store struct {
 	communities communityState
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
+	// fullChannels are the requests of channels' full info.
+	fullChannels fullChannels
 	// giftSending is what may be sent as gifts, and to whom.
 	giftSending giftSending
 	// money is the on-demand wallet section, guarded by history.mu.

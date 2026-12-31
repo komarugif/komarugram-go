@@ -53,7 +53,7 @@ func (s *Store) channelLinks(ctx context.Context, api *tg.Client, ch *tg.Channel
 	}
 	if m.Direct.Enabled && !found && ch.LinkedMonoforumID != 0 {
 		p := s.managePeer(peerID(&tg.PeerChannel{ChannelID: ch.LinkedMonoforumID}))
-		data, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: ch.LinkedMonoforumID, AccessHash: p.Hash})
+		data, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: ch.LinkedMonoforumID, AccessHash: p.Hash})
 		if err != nil {
 			return err
 		}
@@ -105,7 +105,7 @@ func (s *Store) DiscussionDetails(ctx context.Context, id int64, g model.Discuss
 		return g, err
 	}
 	defer done()
-	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	res, err := s.freshFullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return g, err
 	}

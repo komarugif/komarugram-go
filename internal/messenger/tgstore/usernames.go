@@ -67,6 +67,7 @@ func (s *Store) changeUsernames(ctx context.Context, chat int64, do func(api *tg
 	if err := do(api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}); err != nil {
 		return err
 	}
+	s.fullChannels.drop(chat)
 	if cache := s.historyCache(); cache != nil {
 		_ = cache.DeleteKey(ctx, profileKey(chat))
 	}

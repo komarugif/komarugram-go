@@ -35,6 +35,10 @@ import (
 	"gioui.org/widget"
 )
 
+// rightsRefresh is how often the rights in the open chat are read again.
+// What changes them comes in updates, except in a chat not joined.
+const rightsRefresh = 5 * time.Minute
+
 type messageDraft struct {
 	silent, restoring bool
 	inlineBefore      *draftBefore
@@ -741,7 +745,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		return
 	}
 	if c.nextRights.IsZero() || !gtx.Now.Before(c.nextRights) {
-		c.nextRights = gtx.Now.Add(time.Minute)
+		c.nextRights = gtx.Now.Add(rightsRefresh)
 		if source, ok := c.source.(model.SendPermissionsRefresher); ok {
 			go func() {
 				defer crash.Recover("send permissions", nil)

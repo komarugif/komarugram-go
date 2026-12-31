@@ -48,7 +48,7 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 	if p.Kind == "chat" {
 		data, err = api.MessagesGetFullChat(ctx, p.ID)
 	} else {
-		data, err = api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+		data, err = s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	}
 	if err != nil {
 		return a, err

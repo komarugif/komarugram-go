@@ -66,6 +66,7 @@ func (s *Store) CanManage(chat int64) bool {
 }
 
 func (s *Store) bumpManagement(chat int64) {
+	s.fullChannels.drop(chat)
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -98,7 +99,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		r, err := s.readBasicGroup(ctx, api, chat, p.ID, false)
 		return r.Group, err
 	}
-	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	res, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return m, err
 	}
@@ -305,6 +306,7 @@ func (s *Store) channelChanged(ctx context.Context, id int64, updates tg.Updates
 			return err
 		}
 	}
+	s.fullChannels.drop(id)
 	if cache := s.historyCache(); cache != nil {
 		_ = cache.DeleteKey(ctx, profileKey(id))
 	}

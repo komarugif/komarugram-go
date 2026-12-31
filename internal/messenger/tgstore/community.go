@@ -85,7 +85,7 @@ func (s *Store) loadCommunity(community int64, refresh bool) {
 			return
 		}
 		got.Title = peer.Name
-		res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		res, err := s.freshFullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			got.Err = err
 			s.setCommunity(got)
@@ -158,7 +158,7 @@ func (s *Store) communityPeer(ctx context.Context, api *tg.Client, community int
 		}
 		switch m.Kind {
 		case "channel":
-			if res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: m.ID, AccessHash: m.Hash}); err == nil {
+			if res, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: m.ID, AccessHash: m.Hash}); err == nil {
 				s.rememberPeers(res.Users, res.Chats)
 			}
 		case "user":

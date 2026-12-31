@@ -64,7 +64,7 @@ func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.Channel
 		return out, err
 	}
 	defer done()
-	full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return out, err
 	}

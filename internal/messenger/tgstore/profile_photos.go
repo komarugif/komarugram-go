@@ -130,7 +130,7 @@ func (s *Store) readProfilePhotos(ctx context.Context, chat int64, offset string
 					current = f.ChatPhoto
 				}
 			} else {
-				full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+				full, e := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 				if e != nil {
 					return model.GalleryPage{}, e
 				}
@@ -299,7 +299,7 @@ func (s *Store) refreshProfilePhoto(ctx context.Context, api *tg.Client, peer pe
 			photo = f.ChatPhoto
 		}
 	case peer.Kind == "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return err
 		}
