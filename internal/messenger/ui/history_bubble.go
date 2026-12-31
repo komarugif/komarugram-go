@@ -75,7 +75,7 @@ func joinable(a, b model.Message, saved bool) bool {
 	if saved && (a.ForwardFromID != b.ForwardFromID || a.ForwardName != b.ForwardName) {
 		return false
 	}
-	return a.Kind != model.MessageService && b.Kind != model.MessageService &&
+	return a.Key.ChatID == b.Key.ChatID && a.Kind != model.MessageService && b.Kind != model.MessageService &&
 		a.Outgoing == b.Outgoing && a.SenderID == b.SenderID && a.SenderName == b.SenderName &&
 		sameDay(a.Date, b.Date) && b.Date.Sub(a.Date) < joinGap
 }
@@ -209,7 +209,11 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		p.showJournal(id)
 	}
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
-		p.jumpPending = m.ReplyToMessageID
+		if m.MigratedID == 0 {
+			p.jumpPending = m.ReplyToMessageID
+		} else if id := previousRow(m.ReplyToMessageID); p.messageIndex(id) >= 0 {
+			p.jumpPending = id
+		}
 		p.invalidate()
 	}
 	if story := m.ReplyToStory; story != nil && m.ReplyToMessageID == 0 && r.reply.Clicked(gtx) && p.openStoryOf != nil {
@@ -1771,6 +1775,11 @@ func (p *chatPage) referenced(chat int64, id model.MessageID) (m model.Message, 
 	if p.measuring {
 		// Laid out off screen: nothing is looked up on Telegram for it.
 		return p.measuredReference(id)
+	}
+	if chat == p.previous.chat && chat != 0 {
+		if m, ok := p.messageByID(previousRow(id)); ok && m.Key.ChatID == chat {
+			return originalGroupMessage(m), model.LookupFound, true
+		}
 	}
 	if m, ok := p.messageByID(id); ok && m.Key.ChatID == chat {
 		return m, model.LookupFound, true

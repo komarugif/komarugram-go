@@ -813,6 +813,11 @@ func (s *Store) OpenChat(chat int64) {
 	c.histories[chat] = &model.History{LoadingOlder: true, HasOlder: true}
 	epoch := c.epochs[chat]
 	reveal, revealing := c.reveals[chat]
+	// The supergroup joins the end of the basic group, regardless of
+	// where the latter was left before the conversion.
+	if !revealing && c.peers[chat].Migrated {
+		revealing = true
+	}
 	delete(c.reveals, chat)
 	connected := c.api != nil
 	c.mu.Unlock()
@@ -1384,6 +1389,11 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		trace.note("messages.getHistory offset=%d add=%d limit=%d: %d messages (%T) span %d..%d end=%t ok=%t", req.OffsetID, req.AddOffset, req.Limit, len(ids), result, low, high, end, spanned)
 	}
 	s.rememberPeers(modified.GetUsers(), modified.GetChats())
+	for _, raw := range modified.GetMessages() {
+		if service, ok := raw.(*tg.MessageService); ok {
+			s.rememberMigration(service)
+		}
+	}
 	c.mu.Lock()
 	c.notePts(chat, pagePts(result))
 	c.mu.Unlock()
@@ -1835,6 +1845,11 @@ func (s *Store) finishPageAt(epoch uint64, chat int64, dir int, msgs []model.Mes
 				// whatever the page says.
 				first := c.firsts[chat]
 				h.HasOlder = more && (first == 0 || len(h.Messages) == 0 || first != int(h.Messages[0].Key.MessageID))
+				// With no cached message there is no cursor for another
+				// offline page. The preceding group may still have one.
+				if h.Offline && len(h.Messages) == 0 {
+					h.HasOlder = false
+				}
 			}
 			if dir >= 0 && len(h.Messages) > 0 {
 				last := int(h.Messages[len(h.Messages)-1].Key.MessageID)
@@ -2351,18 +2366,24 @@ func albumUpdates(raw []tg.MessageClass, all []tg.UpdateClass, at int) ([]tg.Mes
 	return raw, at
 }
 
+func (s *Store) rememberMigration(service *tg.MessageService) {
+	switch action := service.Action.(type) {
+	case *tg.MessageActionChatMigrateTo:
+		if p, ok := service.PeerID.(*tg.PeerChat); ok && action.ChannelID != 0 {
+			id := peerID(p)
+			s.moveGroup(groupMove{id, action.ChannelID, 0, s.managePeer(id).Name})
+		}
+	case *tg.MessageActionChannelMigrateFrom:
+		if p, ok := service.PeerID.(*tg.PeerChannel); ok && action.ChatID != 0 {
+			s.moveGroup(groupMove{peerID(&tg.PeerChat{ChatID: action.ChatID}), p.ChannelID, 0, action.Title})
+		}
+	}
+}
+
 func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool) error {
 	if service, ok := raw[0].(*tg.MessageService); ok {
-		switch action := service.Action.(type) {
-		case *tg.MessageActionChatMigrateTo:
-			if p, ok := service.PeerID.(*tg.PeerChat); ok && action.ChannelID != 0 {
-				id := peerID(p)
-				s.moveGroup(groupMove{id, action.ChannelID, 0, s.managePeer(id).Name})
-			}
-		case *tg.MessageActionChannelMigrateFrom:
-			if p, ok := service.PeerID.(*tg.PeerChannel); ok && action.ChatID != 0 {
-				s.moveGroup(groupMove{peerID(&tg.PeerChat{ChatID: action.ChatID}), p.ChannelID, 0, action.Title})
-			}
+		s.rememberMigration(service)
+		switch service.Action.(type) {
 		case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
 			s.invalidateChatTheme(peerID(service.PeerID))
 		}

@@ -72,6 +72,11 @@ func (p *chatPage) jumpTo(id model.MessageID) {
 		p.invalidate()
 		return
 	}
+	// A quote from the previous group can only jump within loaded
+	// rows. Never ask Telegram for its view-local number.
+	if id < 0 && p.previous.chat != 0 {
+		return
+	}
 	if r, ok := p.source.(model.MessageRevealer); ok {
 		p.reveal(r, p.chat, id)
 	}

@@ -173,6 +173,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	l := s.peerList(users, chats)
 	if channelFull != nil {
+		s.rememberPredecessor(peer, channelFull)
 		s.rememberGiftChannel(chat, channelFull)
 		s.rememberProfileCount(chat, channelFull)
 	}

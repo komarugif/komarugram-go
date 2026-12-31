@@ -111,8 +111,8 @@ func (m *managePage) rebaseGroup(fresh model.ChannelManage) {
 	}
 }
 
-// A conversion can also arrive from another device. Open a separate history
-// at its own position. No message id or reply target spans both chats.
+// A conversion can also arrive from another device. The new chat owns
+// the composer and viewport even when the list shows older messages.
 func (a *App) followGroup() {
 	s, ok := a.store.(model.GroupMigration)
 	if !ok || a.selected == 0 {

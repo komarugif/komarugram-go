@@ -374,6 +374,7 @@ type chatPage struct {
 	toast    toast
 	images   *imageOps
 	revision uint64
+	previous previousGroup
 	dates    []string
 	dayStart []bool
 	joins    []bubbleJoin
@@ -853,6 +854,17 @@ func (p *chatPage) save(force bool) {
 		// opens the chat at.
 		anchor = p.above[pos.First].id
 	case first < len(p.messages):
+		// The viewport belongs to the supergroup. Anchor it at the
+		// boundary when the visible rows start in the basic group.
+		if p.messages[first].MigratedID != 0 {
+			for first < len(p.messages) && p.messages[first].MigratedID != 0 {
+				first++
+			}
+			if first == len(p.messages) {
+				return
+			}
+			pos.First, pos.Offset = first+len(p.above), 0
+		}
 		if p.messages[first].Local() {
 			return
 		}
@@ -1007,6 +1019,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			o.OpenUnread(c.ID)
 		}
 		p.revision = 0
+		p.previous = previousGroup{}
 		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 		p.pace = scrollPace{}
 		p.messages = nil
@@ -1052,15 +1065,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.fileEditSeq = c.fileEditSeq
 		p.revision = 0
 	}
-	var history model.History
-	fresh := true
-	if source, ok := p.source.(interface {
-		HistorySince(int64, uint64) (model.History, bool)
-	}); ok {
-		history, fresh = source.HistorySince(c.ID, p.revision)
-	} else {
-		history = p.source.History(c.ID)
-	}
+	history, fresh := p.historySnapshot()
 	p.threadRoot = history.ThreadRoot
 	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
 		// The thread is read anew, as after updates missed: it opens at its
@@ -1489,10 +1494,10 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	leapt := p.leap(history)
 	first := p.list.Position.First - len(p.above)
 	if !leapt && p.restored && first < 3 && history.HasOlder && !history.LoadingOlder && history.Err == nil {
-		p.source.LoadOlder(p.chat)
+		p.source.LoadOlder(p.olderChat())
 	}
 	if !leapt && p.restored && first+p.list.Position.Count >= len(p.messages)-2 && history.HasNewer && !history.LoadingNewer && history.Err == nil {
-		p.source.LoadNewer(p.chat)
+		p.source.LoadNewer(p.newerChat())
 	}
 	p.save(false)
 	if g, ok := p.source.(model.GhostStore); ok && (p.threadRoot == 0 || p.topic) {

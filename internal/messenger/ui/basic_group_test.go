@@ -207,3 +207,110 @@ func TestBasicGroupPeople(t *testing.T) {
 		})
 	}
 }
+
+func TestBasicGroupHistory(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	old := mockstore.DemoBasicGroup
+	h.a.open(chatPick{ID: old})
+	p := h.a.history
+	waitFor(t, "old history", h.frame, func() bool { return p.chat == old && len(p.messages) > 0 })
+	first, n := p.messages[0], len(p.messages)
+	s := h.a.store.(*mockstore.Store)
+	if _, err := s.ChannelManage(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	to, err := s.MigrateGroup(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "previous messages in the empty supergroup", h.frame, func() bool { return p.chat == to && len(p.messages) == n })
+	if before := p.messages[0]; before.MigratedID != 1 || before.Text != first.Text || p.newest != 0 || p.bottomMessage() != 0 || p.canReact(before) || p.canReply(before) || !slices.Equal(p.menuActions(before), []menuAction{actionCopyText}) {
+		t.Fatal("the old history must be read-only", before.Key, before.MigratedID, p.newest, p.bottomMessage())
+	}
+	if err := s.Send(t.Context(), to, model.OutgoingMessage{RandomID: 1234, Text: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "new message after the old history", h.frame, func() bool { return len(p.messages) == n+1 })
+	waitFor(t, "delivery in the new chat", h.frame, func() bool {
+		m, ok := p.messageByID(1)
+		return ok && !m.Sending
+	})
+	if now, ok := p.messageByID(1); !ok || now.Text != "after" || now.Key.ChatID != to || p.newest != 1 || p.bottomMessage() != 1 {
+		t.Fatal("supergroup message 1", now.Key, p.newest, p.bottomMessage())
+	}
+	p.save(true)
+	if v, ok := s.Viewport(to); !ok || v.AnchorMessageID != 1 || !v.AtEnd {
+		t.Fatal("invalid supergroup viewport", v)
+	}
+	if before, state, _ := p.referenced(old, 1); state != model.LookupFound || before.Key != first.Key || before.Text != first.Text {
+		t.Fatal("old group message 1", before.Key, state)
+	}
+	if s.History(old).Messages[0].Key != first.Key || len(s.History(to).Messages) != 1 {
+		t.Fatal("merged the underlying histories")
+	}
+}
+
+type groupHistoryStore struct {
+	benchmarkHistory
+	old    benchmarkHistory
+	opened int64
+}
+
+func (s *groupHistoryStore) MigratedFrom(chat int64) int64 {
+	if chat == 44 {
+		return 33
+	}
+	return 0
+}
+
+func (s *groupHistoryStore) OpenChat(chat int64) { s.opened = chat }
+
+func (s *groupHistoryStore) HistorySince(chat int64, revision uint64) (model.History, bool) {
+	if chat == 33 {
+		return s.old.HistorySince(chat, revision)
+	}
+	return s.benchmarkHistory.HistorySince(chat, revision)
+}
+
+func TestGroupHistoryPaging(t *testing.T) {
+	s := new(groupHistoryStore)
+	msg := func(chat int64, id model.MessageID) model.Message {
+		return model.Message{Key: model.MessageKey{ChatID: chat, MessageID: id}}
+	}
+	s.h = model.History{Revision: 1, HasOlder: true, Messages: []model.Message{msg(44, 2)}}
+	s.old.h = model.History{Revision: 1, HasOlder: true, Messages: []model.Message{msg(33, 2)}}
+	p := &chatPage{chat: 44, kind: model.KindGroup, source: s}
+	read := func(n int, older, newer int64) model.History {
+		t.Helper()
+		h, changed := p.historySnapshot()
+		if !changed || len(h.Messages) != n || p.olderChat() != older || p.newerChat() != newer {
+			t.Fatal("wrong window", changed, len(h.Messages), p.olderChat(), p.newerChat())
+		}
+		p.revision = h.Revision
+		if _, again := p.historySnapshot(); again {
+			t.Fatal("unchanged histories rebuilt")
+		}
+		return h
+	}
+	read(1, 44, 44)
+	if s.opened != 0 {
+		t.Fatal("basic group requested too early")
+	}
+	s.h.HasOlder = false
+	s.h.Revision++
+	h := read(2, 33, 44)
+	if s.opened != 33 || !h.HasOlder || h.Messages[0].MigratedID != 2 || h.Messages[1].Key != s.h.Messages[0].Key {
+		t.Fatal("boundary", s.opened)
+	}
+	s.old.h = model.History{Revision: 2, HasNewer: true, Messages: []model.Message{msg(33, 1)}}
+	if h := read(1, 33, 33); !h.HasNewer || h.Messages[0].MigratedID != 1 {
+		t.Fatal("gap at the end of the basic group")
+	}
+	s.old.h.HasNewer = false
+	s.old.h.Messages = append(s.old.h.Messages, msg(33, 2))
+	s.old.h.Revision++
+	read(3, 33, 44)
+	s.h.HasOlder = true
+	s.h.Revision++
+	read(1, 44, 44)
+}

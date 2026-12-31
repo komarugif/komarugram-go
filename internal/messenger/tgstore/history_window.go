@@ -36,7 +36,9 @@ func (c *conversation) trimWindow(chat int64, h *model.History, dir int) {
 		return
 	}
 	viewed := -1
-	if v, ok := c.views[chat]; ok {
+	// A migrated chat is paged from its successor. Its former
+	// viewport must not pin the last page in memory.
+	if v, ok := c.views[chat]; ok && !c.peers[chat].Migrated {
 		if v.AtEnd {
 			viewed = n - 1
 		}

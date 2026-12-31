@@ -25,15 +25,23 @@ type groupMove struct {
 	title               string
 }
 
-func (s *Store) migrationTarget(id int64) bool {
+// MigratedFrom returns the basic group whose history precedes id's.
+func (s *Store) MigratedFrom(id int64) int64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, move := range s.migrations {
+	for from, move := range s.migrations {
 		if move.To == id {
-			return true
+			return from
 		}
 	}
-	return false
+	return 0
+}
+
+// On a fresh installation the old chat may never appear in the dialogs.
+func (s *Store) rememberPredecessor(peer peerRecord, full *tg.ChannelFull) {
+	if full.MigratedFromChatID > 0 && full.ID == peer.ID {
+		s.moveGroup(groupMove{-full.MigratedFromChatID, peer.ID, peer.Hash, peer.Name})
+	}
 }
 
 func (s *Store) MigratedGroup(id int64) int64 {

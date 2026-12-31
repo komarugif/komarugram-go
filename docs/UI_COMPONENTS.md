@@ -1385,8 +1385,12 @@ settings with it off are read with the three off
   grant, common permissions and ordinary group edits stay on the basic
   peer. `group_migration.go` moves the profile, preserves the home draft
   and reloads the supergroup's rights before resuming the interrupted
-  save. The active chat follows the new dialog without reusing message
-  ids. `GROUP_MANAGE_PNG_DIR` includes the basic group's home, members,
+  save. The active chat follows the new dialog. `history_migration.go`
+  joins the end of the basic group to the beginning of the supergroup.
+  Each keeps its own cache, revisions and paging cursors. The older rows
+  are read-only and use separate row numbers so a reply or read receipt
+  cannot address a message with the same id in the new chat.
+  `GROUP_MANAGE_PNG_DIR` includes the basic group's home, members,
   rights, permissions, history choices and confirmation with hover.
   The linked channel uses the discussion page without its group picker.
   Unlinking edits the home draft. In a linked group the type editor

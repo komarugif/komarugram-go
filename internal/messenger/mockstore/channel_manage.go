@@ -40,6 +40,13 @@ func (s *Store) CanManage(id int64) bool {
 	return ok
 }
 
+func (s *Store) MigratedFrom(id int64) int64 {
+	if id == DemoUpgradedGroup && s.MigratedGroup(DemoBasicGroup) == id {
+		return DemoBasicGroup
+	}
+	return 0
+}
+
 func (s *Store) MigratedGroup(id int64) int64 {
 	if id != DemoBasicGroup {
 		return 0

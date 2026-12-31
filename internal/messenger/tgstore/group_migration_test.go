@@ -160,14 +160,26 @@ func TestGroupMigrationRestart(t *testing.T) {
 	s := open()
 	a, b := basicChat(33), superChat(44)
 	s.chats = []model.Chat{{ID: a, Kind: model.KindGroup, Muted: true, Draft: &model.Draft{Text: "before", ReplyTo: 21, Entities: []model.Entity{{Length: 6}}}}}
+	if _, err := s.ingest(ctx, []tg.MessageClass{&tg.Message{ID: 21, PeerID: chatPeer(a), Date: 12, Message: "before"}}, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	s.SaveView(model.Viewport{ChatID: a, AnchorMessageID: 7}, nil)
 	s.moveGroup(groupMove{a, 44, 77, "club"})
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s = open()
 	defer s.Close()
-	if s.MigratedGroup(a) != b || s.managePeer(b).Hash != 77 {
+	if s.MigratedGroup(a) != b || s.MigratedFrom(b) != a || s.managePeer(b).Hash != 77 {
 		t.Fatal("missing cached migration")
+	}
+	s.OpenChat(b)
+	if h := waitThread(t, s, b, func(h model.History) bool { return h.Offline }); h.HasOlder || len(h.Messages) > 0 {
+		t.Fatal("empty offline supergroup blocks previous history")
+	}
+	s.OpenChat(s.MigratedFrom(b))
+	if h := waitHistory(t, s, a); !h.Offline || h.HasNewer || h.Messages[0].Text != "before" {
+		t.Fatal("did not open the end of the old history from disk")
 	}
 	page := newList(1)
 	page.add(&tg.MessagesDialogs{Dialogs: []tg.DialogClass{&tg.Dialog{Peer: chatPeer(a)}, &tg.Dialog{Peer: chatPeer(b)}}})
@@ -182,5 +194,78 @@ func TestGroupMigrationRestart(t *testing.T) {
 	rows, _ = s.withKept(page, false, true)
 	if len(rows) != 1 || rows[0].Muted || rows[0].Draft == nil || rows[0].Draft.Text != "server" {
 		t.Fatal("server settings lost", rows)
+	}
+}
+
+// A new device knows only the supergroup. Both Telegram's full channel
+// and the first history page can supply the missing link.
+func TestGroupMigrationHistory(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			ch := &tg.Channel{ID: 44, AccessHash: 77, Title: "Workshop", Megagroup: true}
+			a, b := basicChat(33), superChat(44)
+			s, _ := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+				switch r := in.(type) {
+				case *tg.ChannelsGetFullChannelRequest:
+					*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 44, MigratedFromChatID: 33, MigratedFromMaxID: 801}, Chats: []tg.ChatClass{ch}}
+				case *tg.MessagesGetHistoryRequest:
+					switch p := r.Peer.(type) {
+					case *tg.InputPeerChannel:
+						if p.ChannelID != 44 {
+							return fmt.Errorf("wrong channel %d", p.ChannelID)
+						}
+						page := &tg.MessagesChannelMessages{Messages: []tg.MessageClass{&tg.Message{ID: 2, PeerID: chatPeer(b), Date: 1000, Message: "after"}}}
+						if !full {
+							page.Messages = append(page.Messages, &tg.MessageService{ID: 1, PeerID: chatPeer(b), Date: 999, Action: &tg.MessageActionChannelMigrateFrom{ChatID: 33}})
+						}
+						out.(*tg.MessagesMessagesBox).Messages = page
+					case *tg.InputPeerChat:
+						if p.ChatID != 33 {
+							return fmt.Errorf("wrong group %d", p.ChatID)
+						}
+						if err := serveHistory(2, 801)(ctx, in, out); err != nil {
+							return err
+						}
+						for _, raw := range out.(*tg.MessagesMessagesBox).Messages.(*tg.MessagesMessages).Messages {
+							raw.(*tg.Message).PeerID = chatPeer(a)
+						}
+					default:
+						return fmt.Errorf("unexpected peer %T", p)
+					}
+				default:
+					return fmt.Errorf("unexpected %T", in)
+				}
+				return nil
+			})
+			if full {
+				if err := s.RefreshSendPermissions(t.Context(), b); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.OpenChat(b)
+			if h := waitHistory(t, s, b); h.HasOlder || s.MigratedFrom(b) != a {
+				t.Fatal("missing old chat", h.Err)
+			}
+			s.OpenChat(a)
+			h := waitHistory(t, s, a)
+			if !h.HasOlder || h.Messages[len(h.Messages)-1].Key.MessageID != 801 {
+				t.Fatal("wrong end", h.Err)
+			}
+			for n := 0; h.HasOlder && n < 40; n++ {
+				s.LoadOlder(a)
+				h = waitHistory(t, s, a)
+			}
+			if h.HasOlder || !h.HasNewer || len(h.Messages) > historyWindow || h.Messages[0].Key.MessageID != 2 {
+				t.Fatal("wrong start", len(h.Messages), h.HasOlder, h.HasNewer, h.Err)
+			}
+			for n := 0; h.HasNewer && n < 40; n++ {
+				s.LoadNewer(a)
+				h = waitHistory(t, s, a)
+			}
+			next := s.History(b).Messages
+			if h.HasNewer || h.Messages[len(h.Messages)-1].Key.MessageID != 801 || len(next) == 0 || next[len(next)-1].Text != "after" {
+				t.Fatal("did not return to migration", h.Err)
+			}
+		})
 	}
 }

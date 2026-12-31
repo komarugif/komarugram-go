@@ -149,10 +149,13 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.secret == nil && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
+	if i < 0 || i >= len(p.messages) {
 		return
 	}
 	msg := p.messages[i]
+	if msg.Kind == model.MessageService || msg.Local() && p.secret == nil && msg.SendError == "" && !msg.LocalPremium && msg.VersionOf == 0 && msg.MigratedID == 0 {
+		return
+	}
 	m.open, m.id, m.top, m.pressed = true, msg.Key.MessageID, top, pressed
 	m.menu = contextMenu{}
 	m.list.Position = layout.Position{}
@@ -300,6 +303,15 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if m.Sending {
 		if _, ok := p.source.(model.OutboxStore); ok && m.SendError != "" {
 			return []menuAction{actionRetryOutgoing, actionCancelOutgoing}
+		}
+		return nil
+	}
+	if m.MigratedID != 0 {
+		if p.menuSelectedText(m) != "" {
+			return []menuAction{actionCopySelected}
+		}
+		if !slices.ContainsFunc(messageParts(m), func(part model.Message) bool { return part.NoForwards }) && menuText(m) != "" {
+			return []menuAction{actionCopyText}
 		}
 		return nil
 	}
@@ -464,7 +476,7 @@ func (k *keptLookup) start(p *chatPage, m model.Message) {
 	k.stop()
 	store, ok := p.source.(model.KeepStore)
 	parts := messageParts(m)
-	if !ok || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
+	if !ok || m.MigratedID != 0 || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
 		!slices.ContainsFunc(parts, func(m model.Message) bool { return !m.HiddenEditAt.IsZero() }) {
 		return
 	}

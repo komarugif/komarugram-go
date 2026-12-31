@@ -170,9 +170,13 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 			p.scrollToStart(history)
 		case &p.retry:
 			if s, ok := p.source.(interface{ Reload(int64) }); ok {
-				s.Reload(p.chat)
+				chat := p.chat
+				if p.previous.failed {
+					chat = p.previous.chat
+				}
+				s.Reload(chat)
 			} else {
-				p.source.LoadOlder(p.chat)
+				p.source.LoadOlder(p.olderChat())
 			}
 		}
 	}

@@ -54,6 +54,7 @@ func (p *chatPage) mediaLayout(gtx layout.Context, r *messageRow, m model.Messag
 		}(gtx)
 		gtx = gtx.Disabled()
 	}
+	m = originalGroupMessage(m)
 	if m.Kind == model.MessageRound && m.Media != nil {
 		return p.roundLayout(gtx, r, m, l, animate)
 	}
@@ -107,6 +108,7 @@ func openErrorText(err error, l localization.Catalog) string {
 }
 
 func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message, size image.Point, crop bool, l localization.Catalog, animate bool) layout.Dimensions {
+	m = originalGroupMessage(m)
 	end := p.trace.Begin("history.media")
 	defer end()
 	stickerSet := m.Kind == model.MessageSticker && m.Media.StickerSet != nil

@@ -84,7 +84,7 @@ func (s *Store) ManageRevision(chat int64) uint64 {
 func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelManage, err error) {
 	if !s.CanManage(chat) {
 		// A recovered migrated_to may contain just the id and access hash.
-		if !s.migrationTarget(chat) || s.managePeer(chat).Rights.Known {
+		if s.MigratedFrom(chat) == 0 || s.managePeer(chat).Rights.Known {
 			return m, model.ErrChatInaccessible
 		}
 	}
@@ -106,6 +106,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 	if !ok {
 		return m, model.ErrChatInaccessible
 	}
+	s.rememberPredecessor(p, f)
 	for _, raw := range res.Chats {
 		ch, ok := raw.(*tg.Channel)
 		if !ok || ch.ID != p.ID {
