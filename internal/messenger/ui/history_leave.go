@@ -256,9 +256,9 @@ func (p *chatPage) placeMoves(exact bool) {
 	above := len(p.above)
 	pos := p.list.Position
 	base := p.heights.Prefix(pos.First) + int64(pos.Offset)
-	if end := max(0, p.heights.Total()-int64(p.viewHeight)); !exact && (!pos.BeforeEnd || base > end) {
-		// At its end, the history ends at the bottom of the view; and
-		// shorter by a row, it does not scroll past that.
+	if end := p.heights.Total() - int64(p.viewHeight); !exact && (!pos.BeforeEnd || base > end) {
+		// Gio bottom-aligns a short ScrollToEnd list with a negative
+		// offset. Keep it when predicting the first frame after deletion.
 		base = end
 	}
 	clear(m.shifts)

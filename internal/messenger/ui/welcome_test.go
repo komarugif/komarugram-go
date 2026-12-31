@@ -301,6 +301,38 @@ func TestWelcomeDeletionLeaves(t *testing.T) {
 	}
 }
 
+// Inspect the rendered label: placeMoves corrects its estimates after
+// drawing the list, too late to detect a jump by inspecting the offsets.
+func TestWelcomeNoticeDuringDeletion(t *testing.T) {
+	for _, index := range []int{0, 1, 2} {
+		h := newColumnHarness(t, phoneSize)
+		v := h.welcomeSection(h.manageGroup())
+		for _, text := range []string{"First", "Second", "Third"} {
+			h.addWelcome(v, text)
+		}
+		h.animated = true
+		h.disabled = ^wdk.AnimationMessageDelete
+		v.page.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		h.frame()
+		notice := func() image.Rectangle {
+			t.Helper()
+			nodes := semanticsOf(&h.router).labeled(h.a.catalog().T("welcome.notice"))
+			if len(nodes) != 1 {
+				t.Fatalf("deleting item %d: got %d welcome notices", index, len(nodes))
+			}
+			return nodes[0].Desc.Bounds
+		}
+		before := notice()
+		h.eraseWelcome(v, v.page.messages[index:index+1])
+		for frame := range 3 {
+			if at := notice(); at != before {
+				t.Errorf("deleting item %d, frame %d: notice jumped from %v to %v", index, frame, before, at)
+			}
+			h.frame()
+		}
+	}
+}
+
 func TestRenderWelcomeLeaves(t *testing.T) {
 	dir := os.Getenv("EFFECTS_PNG_DIR")
 	if dir == "" {
@@ -336,6 +368,7 @@ func TestRenderWelcomeLeaves(t *testing.T) {
 				} else {
 					h.eraseWelcome(v, nil)
 				}
+				take() // The first list layout after deletion, before offsets are corrected.
 				waitFor(t, "welcome dust", h.frame, func() bool { return len(p.leavings) == 0 || p.leavings[0].dust != nil || !p.leavings[0].dissolves })
 				for _, n := range []int{20, 20} {
 					h.frames(n)
