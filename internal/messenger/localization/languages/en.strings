@@ -3874,7 +3874,7 @@
 "manage.blocked" = "Removed users cannot rejoin using invite links.";
 "manage.partial" = "Telegram only shows some subscribers.";
 "manage.readonly" = "You cannot change this administrator’s rights.";
-"manage.missing" = "This user could not be added. Share an invite link instead?";
+"manage.missing" = "Could not add {user}. Send them this invite link in a private message?\n\n{url}";
 "manage.empty" = "No results";
 "manage.profile" = "View profile";
 "manage.right0" = "Change channel info";

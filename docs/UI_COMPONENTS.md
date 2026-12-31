@@ -1360,6 +1360,9 @@ settings with it off are read with the three off
   `peoplePage` lists both channel subscribers and supergroup members.
   `CanList` gates each list, including its picker. `CanAddMembers` also
   accounts for direct invitations allowed to everyone in a group.
+  When Telegram lists a missing invitee, a single confirmation names the
+  user and shows the invite link. Sending uses the selected user ID even
+  if no dialog with that user exists. Manual link sharing keeps the picker.
   Member visibility and anti-spam are saved above the corresponding list
   with `manageWrite`. Their confirmed values survive a discarded home draft.
   Group admin rights follow `AdminSections`, with shared permissions on

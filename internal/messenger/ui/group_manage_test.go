@@ -254,6 +254,23 @@ func TestRenderGroupManage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("invite-link", func(t *testing.T) {
+		rendering(t, func(t *testing.T) {
+			h := newColumnHarness(t, phoneSize)
+			m := h.manageGroup()
+			p := m.people(model.Invite)
+			waitFor(t, "invitees", h.frame, func() bool { return p.job == nil && h.shows("Мария") })
+			p.store = &missingInviteStore{Store: m.store.(*mockstore.Store)}
+			h.tap("Мария")
+			waitFor(t, "send invite link", h.frame, m.question.Entered)
+			win, err := headless.NewWindow(phoneSize.X, phoneSize.Y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer win.Release()
+			saveInfoFrame(t, win, &h.ops, phoneSize, filepath.Join(dir, "group-invite-link.png"))
+		})
+	})
 	t.Run("gigagroup", func(t *testing.T) {
 		rendering(t, func(t *testing.T) {
 			h := newColumnHarness(t, phoneSize)

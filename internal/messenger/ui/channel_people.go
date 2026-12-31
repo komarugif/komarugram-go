@@ -650,7 +650,7 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 				link = "https://t.me/" + m.original.PublicName()
 			}
 			if link != "" {
-				m.ask(l.T("manage.missing"), l.T("rich.share"), func() { m.pendingShare = link })
+				m.confirmInviteLink(a.Chat, model.OutgoingMessage{RandomID: randomMessageID(), Text: link}, l)
 				return
 			}
 		}
@@ -701,6 +701,27 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 			return
 		}
 		p.returnToList()
+	})
+}
+
+// A missing invitee is already the recipient, even without a dialog.
+// Keep the original message ID if the user retries after a send error.
+func (m *managePage) confirmInviteLink(to model.Chat, msg model.OutgoingMessage, l localization.Catalog) {
+	sender, ok := m.info.source.(model.MessageSender)
+	if !ok {
+		m.info.modal.Toast(l.T("history.forward_failed"))
+		return
+	}
+	prompt := l.Format("manage.missing", map[string]string{"user": l.ChatTitle(to), "url": msg.Text})
+	m.ask(prompt, l.T("composer.send"), func() {
+		manageWrite(m, func(ctx context.Context) error { return sender.Send(ctx, to.ID, msg) }, func(err error, l localization.Catalog) {
+			if err != nil {
+				m.confirmInviteLink(to, msg, l)
+				m.question.Toast(forwardErrorText(err, l))
+				return
+			}
+			m.info.modal.Toast(l.T("folder_links.sent"))
+		})
 	})
 }
 
