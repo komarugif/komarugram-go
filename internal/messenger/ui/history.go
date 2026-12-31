@@ -320,7 +320,7 @@ type chatPage struct {
 	// themeShown keeps for the info opened.
 	themeAsked, themeShown   bool
 	manageAsked, manageShown bool
-	editGroupStickers        func()
+	editGroupPack            func(emoji bool)
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *messageFilter
@@ -623,6 +623,8 @@ type chatPage struct {
 	// topic is set when the thread shown is a topic of a forum, whose
 	// messages are read like a chat's.
 	topic bool
+	// Topics inherit the forum wallpaper and any local theme override.
+	topicForum int64
 	// threadRoot is the root of the thread shown, which replies to it do
 	// not quote.
 	threadRoot model.MessageID
@@ -1135,7 +1137,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	page := image.Pt(size.X, size.Y+p.barsHeight)
 	if p.appearance != nil {
 		p.appearance.SetPage(page)
-		p.appearance.Update(c.ID, token.IsDarkColorSet(sc.Surface))
+		chat := c.ID
+		if p.topic && p.topicForum != 0 {
+			chat = p.topicForum
+		}
+		p.appearance.Update(chat, token.IsDarkColorSet(sc.Surface))
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
 	// heights, and finds those kept at another such width.

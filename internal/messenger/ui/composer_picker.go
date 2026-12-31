@@ -141,17 +141,17 @@ func (c *messageComposer) pickerRows(width, cell int, l localization.Catalog) []
 			recent = model.WithoutPaid(recent)
 		}
 		add(l.T("composer.recent"), c.drawn.filter(recent), 0, 0)
-		if c.emojiSectionsShown() {
-			sections := c.drawn.staticSections()
-			for i, category := range emojiCategories {
-				add(l.T(category.title), sections[i], i+1, 0)
-			}
-		}
 	}
 	group := c.showGroupPack()
 	if group && (c.selectedPack == 0 || c.selectedPack == groupStickerTab) {
-		rows = append(rows, pickerRow{title: l.T("manage_group.groupStickers"), pack: groupStickerTab})
+		rows = append(rows, pickerRow{title: c.groupPack.title(l), pack: groupStickerTab})
 		addItems(c.groupPack.items, nil, 0, groupStickerTab)
+	}
+	if c.selectedPack == 0 && c.emojiSectionsShown() {
+		sections := c.drawn.staticSections()
+		for i, category := range emojiCategories {
+			add(l.T(category.title), sections[i], i+1, 0)
+		}
 	}
 	for i := range c.page.Packs {
 		pack := &c.page.Packs[i]
@@ -657,14 +657,14 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 			title string
 		}
 		entries := []entry{{title: l.T("composer.recent")}}
+		group := c.showGroupPack()
+		if group {
+			entries = append(entries, entry{id: groupStickerTab, title: c.groupPack.title(l)})
+		}
 		if c.emojiSectionsShown() {
 			for i := range emojiCategories {
 				entries = append(entries, entry{section: i + 1, title: l.T(emojiCategories[i].title)})
 			}
-		}
-		group := c.showGroupPack()
-		if group {
-			entries = append(entries, entry{id: groupStickerTab, title: l.T("manage_group.groupStickers")})
 		}
 		for i := range c.page.Packs {
 			pack := &c.page.Packs[i]

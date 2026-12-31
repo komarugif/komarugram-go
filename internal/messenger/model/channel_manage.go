@@ -48,7 +48,7 @@ const (
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
 	CanSetStickers                                                          bool
-	Stickers                                                                GroupStickerSet
+	Stickers, EmojiSet                                                      GroupStickerSet
 	Kind                                                                    ManagedKind
 	MembersHidden, AntiSpam, InviteBlocked, TagBlocked, Unrestricted        bool
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
@@ -189,7 +189,7 @@ type ChannelManager interface {
 
 type ChannelLimits struct {
 	HideMembersMin, AntiSpamMin, ForumMin, MegagroupMax                 int
-	ReactionMax, WelcomeMax                                             int
+	ReactionMax, WelcomeMax, EmojiPack                                  int
 	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
 	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int

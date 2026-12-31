@@ -19,7 +19,8 @@ import (
 type Store struct {
 	privateRows     []model.Message
 	privateSeq      model.MessageID
-	channelPaper    model.WallpaperChoice
+	channelPaper    map[int64]model.WallpaperChoice
+	paperRevision   map[int64]uint64
 	managed         map[int64]*managedChat
 	boosts          *demoBoosts
 	clearedProfiles map[model.StorageShare]bool

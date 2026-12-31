@@ -130,6 +130,8 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			m.CanViewMembers = m.CanList(model.Subscribers)
 			m.HiddenHistory, m.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
 			m.Stickers, m.CanSetStickers = groupStickerSet(f), f.CanSetStickers
+			m.EmojiSet = groupEmojiSet(f)
+			m.Limits.SetGroupAppearance(s.boostConfig().group)
 			id := s.history.rememberGroupInfo(chat, f)
 			m.Linked = id != 0
 			if m.Linked {
@@ -143,8 +145,8 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
 				return m, err
 			}
-			m.Style = channelStyle(ch)
 		}
+		m.Style = channelStyle(ch)
 		m.Reactions = managedReactions(f, m.Limits.ReactionMax)
 		if m.Group() {
 			m.Reactions.Paid = false

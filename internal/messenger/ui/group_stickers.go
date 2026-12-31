@@ -20,7 +20,9 @@ import (
 type groupStickerEditor struct {
 	*manageSection
 	m             *managePage
-	store         model.GroupStickerStore
+	store         model.StickerSetStore
+	emoji         bool
+	write         func(context.Context, int64, model.GroupStickerSet) error
 	field         *textField
 	last, problem string
 	due           time.Time
@@ -41,19 +43,42 @@ func (m *managePage) groupStickers() *groupStickerEditor {
 	if !m.canSetStickers() {
 		return nil
 	}
-	v := m.push("stickerSet")
-	p := &groupStickerEditor{manageSection: v, m: m, store: m.store.(model.GroupStickerStore), field: manageField("", 256)}
+	store := m.store.(model.GroupStickerStore)
+	return m.groupPack(false, store, store.SetGroupStickers)
+}
+
+func (m *managePage) canSetGroupEmoji() bool {
+	_, ok := m.store.(model.GroupEmojiStore)
+	_, picker := m.store.(model.ComposerStore)
+	return ok && picker && m.draft.Kind == model.Supergroup && m.draft.CanEditLook()
+}
+
+func (m *managePage) groupEmoji() *groupStickerEditor {
+	if !m.canSetGroupEmoji() {
+		return nil
+	}
+	store := m.store.(model.GroupEmojiStore)
+	return m.groupPack(true, store, store.SetGroupEmoji)
+}
+
+func (m *managePage) groupPack(emoji bool, store model.StickerSetStore, write func(context.Context, int64, model.GroupStickerSet) error) *groupStickerEditor {
+	key, current, tab := "stickerSet", m.draft.Stickers, model.PickerStickers
+	if emoji {
+		key, current, tab = "emojiSet", m.draft.EmojiSet, model.PickerEmoji
+	}
+	v := m.push(key)
+	p := &groupStickerEditor{manageSection: v, m: m, store: store, emoji: emoji, write: write, field: manageField("", 256)}
 	v.listBody = true
 	v.scroll.list.Axis = layout.Vertical
 	v.body, v.update, v.apply = p.layout, p.edit, p.save
 	v.valid = func() bool {
-		return p.job == nil && p.due.IsZero() && p.problem == "" && p.selected.Ref.ID != m.draft.Stickers.Ref.ID
+		return p.job == nil && p.due.IsZero() && p.problem == "" && p.selected.Ref.ID != current.Ref.ID
 	}
 	pick := m.store.(model.ComposerStore)
-	current := m.draft.Stickers
+	req := model.PickerRequest{Tab: tab, ChatID: m.id}
 	v.reload = func() {
 		manageJob(m, func(ctx context.Context) (model.PickerPage, error) {
-			return pick.Picker(ctx, model.PickerRequest{Tab: model.PickerStickers})
+			return pick.Picker(ctx, req)
 		}, func(page model.PickerPage, err error, l localization.Catalog) {
 			p.packs, p.featured = page.Packs, len(page.Packs) == 0
 			if p.featured {
@@ -88,11 +113,15 @@ func (p *groupStickerEditor) selectSet(set model.GroupStickerSet, cover model.Pi
 	p.scroll.list.Position = layout.Position{}
 }
 
-// Only accept sticker links or a short name. An invalid replacement must
+// Only accept links of the requested kind or a short name. An invalid replacement must
 // never turn Save into an accidental removal of the group's existing set.
-func stickerAddress(raw string) string {
+func (p *groupStickerEditor) stickerAddress(raw string) string {
+	kind := model.LinkStickers
+	if p.emoji {
+		kind = model.LinkEmoji
+	}
 	text := strings.TrimSpace(raw)
-	if link, ok := model.ParseTelegramLink(text); ok && link.Kind == model.LinkStickers {
+	if link, ok := model.ParseTelegramLink(text); ok && link.Kind == kind {
 		text = link.Name
 	}
 	for _, c := range text {
@@ -123,8 +152,11 @@ func (p *groupStickerEditor) lookup(ref model.StickerSetRef) {
 				return
 			}
 			p.problem = "stickers.failed"
-		case set.Emoji || set.Masks:
+		case set.Emoji != p.emoji || set.Masks:
 			p.problem = "manage_group.stickerKind"
+			if p.emoji {
+				p.problem = "manage_group.emojiKind"
+			}
 		default:
 			var cover model.PickerItem
 			if len(set.Items) > 0 {
@@ -157,7 +189,7 @@ func (p *groupStickerEditor) edit(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	if !p.due.IsZero() || submit && raw != "" && p.job == nil {
-		p.lookup(model.StickerSetRef{Type: "short_name", ShortName: stickerAddress(raw)})
+		p.lookup(model.StickerSetRef{Type: "short_name", ShortName: p.stickerAddress(raw)})
 	}
 }
 
@@ -166,19 +198,33 @@ func (p *groupStickerEditor) save() {
 		return
 	}
 	m, set := p.m, p.selected
+	if p.emoji && set.Ref.ID != 0 && m.locked(p.catalog, needEmojiPack, m.draft.Limits.EmojiPack) {
+		return
+	}
 	chat := m.id
-	manageWrite(m, func(ctx context.Context) error { return p.store.SetGroupStickers(ctx, chat, set) }, func(err error, l localization.Catalog) {
+	manageWrite(m, func(ctx context.Context) error { return p.write(ctx, chat, set) }, func(err error, l localization.Catalog) {
 		if err != nil {
-			if errors.Is(err, model.ErrChatInaccessible) || tgerr.Is(err, "CHAT_ADMIN_REQUIRED", "CHANNEL_INVALID", "CHANNEL_PRIVATE") {
+			if p.emoji || errors.Is(err, model.ErrChatInaccessible) || tgerr.Is(err, "CHAT_ADMIN_REQUIRED", "CHANNEL_INVALID", "CHANNEL_PRIVATE") {
 				m.toast(err, l)
 			} else {
 				m.info.modal.Toast(l.T("stickers.action_failed"))
 			}
 			return
 		}
-		m.original.Stickers, m.draft.Stickers = set, set
+		if p.emoji {
+			m.original.EmojiSet, m.draft.EmojiSet = set, set
+		} else {
+			m.original.Stickers, m.draft.Stickers = set, set
+		}
 		m.back()
 	})
+}
+
+func (p *groupStickerEditor) text(l localization.Catalog, sticker, emoji string) string {
+	if p.emoji {
+		return p.m.text(l, emoji)
+	}
+	return p.m.text(l, sticker)
 }
 
 func (p *groupStickerEditor) row(gtx layout.Context, l localization.Catalog, pack model.PickerPack, selected bool) layout.Dimensions {
@@ -204,15 +250,19 @@ func (p *groupStickerEditor) row(gtx layout.Context, l localization.Catalog, pac
 	count := len(pack.Items)
 	if selected {
 		count = p.selected.Count
-		it.label = p.m.text(l, "previewStickers")
+		it.label = p.text(l, "previewStickers", "previewEmoji")
 		it.trailingPx = gtx.Dp(40)
 		it.trailing = func(gtx layout.Context) layout.Dimensions {
-			return navigationButton(gtx, &p.remove, iconClose, p.m.text(l, "removeStickers"))
+			return navigationButton(gtx, &p.remove, iconClose, p.text(l, "removeStickers", "removeEmoji"))
 		}
 	}
 	sub := ""
 	if count > 0 && (selected || !p.featured || pack.Complete) {
-		sub = l.Count("stickers.count", count, nil)
+		key := "stickers.count"
+		if p.emoji {
+			key = "stickers.emoji_count"
+		}
+		sub = l.Count(key, count, nil)
 	}
 	return it.layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if len(pack.Items) == 0 || pack.Items[0].Media.Media == nil {
@@ -227,7 +277,7 @@ func (p *groupStickerEditor) layout(gtx layout.Context, l localization.Catalog) 
 	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.field.Layout(gtx, p.m.text(l, "stickerLink"), p.problem != "")
+				return p.field.Layout(gtx, p.text(l, "stickerLink", "emojiLink"), p.problem != "")
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if p.problem != "" {
@@ -245,11 +295,10 @@ func (p *groupStickerEditor) layout(gtx layout.Context, l localization.Catalog) 
 				if len(p.packs) == 0 {
 					return manageHint(p.m.text(l, "emptyStickers"))(gtx)
 				}
-				title := "ownStickers"
 				if p.featured {
-					title = "featuredStickers"
+					return layoutHeading(gtx, p.text(l, "featuredStickers", "featuredEmoji"))
 				}
-				return layoutHeading(gtx, p.m.text(l, title))
+				return layoutHeading(gtx, p.text(l, "ownStickers", "ownEmoji"))
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return p.scroll.list.Layout(gtx, len(p.packs), func(gtx layout.Context, i int) layout.Dimensions { return p.row(gtx, l, p.packs[i], false) })

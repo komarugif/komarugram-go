@@ -31,7 +31,7 @@ func channelStyle(ch *tg.Channel) (out model.ChannelStyle) {
 	return out
 }
 
-func palette(raw tg.HelpPeerColorsClass, current int, profile bool) []model.ColorOption {
+func palette(raw tg.HelpPeerColorsClass, current int, profile, group bool) []model.ColorOption {
 	var out []model.ColorOption
 	list, ok := raw.(*tg.HelpPeerColors)
 	if !ok {
@@ -45,13 +45,18 @@ func palette(raw tg.HelpPeerColorsClass, current int, profile bool) []model.Colo
 		if profile {
 			c.Colors, c.DarkColors = profileBackground(opt.Colors), profileBackground(opt.DarkColors)
 		}
-		out = append(out, model.ColorOption{Color: c, Level: opt.ChannelMinLevel})
+		level := opt.ChannelMinLevel
+		if group {
+			level = opt.GroupMinLevel
+		}
+		out = append(out, model.ColorOption{Color: c, Level: level})
 	}
 	return out
 }
 
 func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.ChannelPalette, err error) {
-	if !s.canEditBroadcast(id) {
+	m, ok := s.managePeer(id).management()
+	if !ok || !m.CanEditLook() {
 		return out, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -70,16 +75,18 @@ func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.Channel
 			current = channelStyle(ch)
 		}
 	}
-	names, err := api.HelpGetPeerColors(ctx, 0)
-	if err != nil {
-		return out, err
+	if !m.Group() {
+		names, err := api.HelpGetPeerColors(ctx, 0)
+		if err != nil {
+			return out, err
+		}
+		out.Reply = palette(names, current.Reply.Index, false, false)
 	}
 	profiles, err := api.HelpGetPeerProfileColors(ctx, 0)
 	if err != nil {
 		return out, err
 	}
-	out.Reply = palette(names, current.Reply.Index, false)
-	out.Profile = palette(profiles, current.Profile.Index, true)
+	out.Profile = palette(profiles, current.Profile.Index, true, m.Group())
 	backgrounds, err := api.AccountGetDefaultBackgroundEmojis(ctx, 0)
 	if err != nil {
 		return out, err
@@ -118,7 +125,8 @@ func colorRequest(ch tg.InputChannelClass, c model.ChannelColor, profile bool) *
 }
 
 func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart, b model.ChannelStyle, required int) error {
-	if !s.canEditBroadcast(id) {
+	m, ok := s.managePeer(id).management()
+	if !ok || !m.CanEditLook() {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -126,6 +134,14 @@ func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart
 		return err
 	}
 	defer done()
+	if m.Group() {
+		if k == model.ReplyStyle {
+			return model.ErrChatInaccessible
+		}
+		if k == model.StatusStyle && b.Status != 0 {
+			required = s.boostConfig().group.EmojiStatus
+		}
+	}
 	if required > 0 {
 		if err = requireChannelLevel(ctx, api, p, required); err != nil {
 			return err
@@ -161,7 +177,8 @@ func paperSettings(w *model.ChatWallpaper) tg.WallPaperSettings {
 }
 
 func (s *Store) SetChannelWallpaper(ctx context.Context, id int64, b model.WallpaperChoice) error {
-	if !s.canEditBroadcast(id) {
+	m, ok := s.managePeer(id).management()
+	if !ok || !m.CanEditLook() {
 		return model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
@@ -171,6 +188,9 @@ func (s *Store) SetChannelWallpaper(ctx context.Context, id int64, b model.Wallp
 	defer done()
 	r := &tg.MessagesSetChatWallPaperRequest{Peer: p.input()}
 	limits := s.manageLimits()
+	if m.Group() {
+		limits.SetGroupAppearance(s.boostConfig().group)
+	}
 	if b.Theme != "" || b.Paper != nil || len(b.File) > 0 {
 		level := limits.CustomWallpaper
 		if b.Theme != "" {

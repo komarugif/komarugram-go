@@ -426,7 +426,7 @@ func TestChannelLook(t *testing.T) {
 	if colors != 2 || papers != 3 || boosts != 3 {
 		t.Fatal(colors, papers, boosts)
 	}
-	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false)
+	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false, false)
 	if len(pal) != 2 || pal[0].Color.Index != 7 {
 		t.Fatal(pal)
 	}

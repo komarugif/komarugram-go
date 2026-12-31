@@ -212,6 +212,7 @@ func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 	r.BoostsToLift = max(0, f.BoostsUnrestrict-f.BoostsApplied)
 	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
 	r.setStickers(groupStickerSet(f))
+	r.setGroupEmoji(groupEmojiSet(f))
 	r.CanSetStickers = f.CanSetStickers
 }
 

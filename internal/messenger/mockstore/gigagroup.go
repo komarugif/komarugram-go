@@ -41,6 +41,8 @@ func (s *Store) AddGigagroups() {
 			Reactions: model.AllowedReactions{All: true, Enabled: true},
 			Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
 		}}
+		state.Style.Reply.Index, state.Style.Profile.Index = -1, -1
+		state.Limits.SetGroupAppearance(model.DefaultBoostLevels(true))
 		if state.Creator {
 			state.Members = 199500
 			state.Rights = state.AdminMask()

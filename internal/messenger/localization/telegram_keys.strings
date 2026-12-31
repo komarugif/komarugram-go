@@ -1381,6 +1381,11 @@
 "manage_group.onlyMembersHint" = "lng_manage_peer_send_only_members_about";
 "manage_group.ownTag" = "lng_rights_group_edit_rank";
 "manage_group.ownTagSingle" = "lng_rights_group_edit_rank_single";
+"manage_group.wallpaper" = "lng_edit_channel_wallpaper_group";
+"manage_group.emojiSet" = "lng_emoji_group_set";
+"manage_group.emojiHint" = "lng_group_emoji_description";
+"manage_group.ownEmoji" = "lng_emoji_group_from_your";
+"manage_group.featuredEmoji" = "lng_emoji_group_from_featured";
 "manage_group.groupStickers" = "lng_group_stickers";
 "manage_group.chooseStickers" = "lng_group_stickers_add";
 "manage_group.stickerHint" = "lng_group_stickers_description";

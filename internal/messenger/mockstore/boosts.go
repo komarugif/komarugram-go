@@ -54,6 +54,7 @@ func (s *Store) boosted() *demoBoosts {
 	}
 	for id, c := range map[int64]model.BoostCounters{
 		8: {Level: 6, Boosts: 101, This: 90, Next: 105}, 3: {Next: demoBoostStep},
+		DemoForum: {Level: 10, Boosts: 153, This: 150, Next: 165},
 	} {
 		s.boosts.chats[id] = &model.BoostStatus{BoostCounters: c}
 	}

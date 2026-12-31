@@ -70,7 +70,7 @@ func (s *Store) editMessage(ctx context.Context, key model.MessageKey, text stri
 	// alone, and it no longer fits a text that changed.
 	projection := outgoingEntry{LocalEmoji: s.local().Media && !s.Premium().Active && !s.savedChat(chat)}
 	if projection.LocalEmoji {
-		projection.EmojiLocal = s.localEmojiKinds(ctx, entities)
+		projection.EmojiLocal = s.localEmojiKinds(ctx, chat, entities)
 	}
 	req.SetMessage(text)
 	req.SetEntities(inputEntities(projection.wireEntities(entities)))

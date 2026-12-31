@@ -89,6 +89,8 @@ func (s *Store) MigrateGroup(ctx context.Context, id int64) (int64, error) {
 		}
 		s.initRoster(state)
 		state.Kind = model.Supergroup
+		state.Style.Reply.Index, state.Style.Profile.Index = -1, -1
+		state.Limits.SetGroupAppearance(model.DefaultBoostLevels(true))
 		state.Rights = state.AdminMask()
 		state.HiddenHistory = true
 		s.managed[DemoUpgradedGroup] = state
@@ -155,6 +157,8 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 						Reactions: model.AllowedReactions{All: true, Enabled: true},
 						Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
 					}
+					state.Style.Reply.Index, state.Style.Profile.Index = -1, -1
+					state.Limits.SetGroupAppearance(model.DefaultBoostLevels(true))
 					state.Rights = state.AdminMask()
 					state.Kicked = 19
 					state.Restricted = 3
@@ -192,6 +196,9 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 	m := state.ChannelManage
 	if m.Kind == model.Supergroup {
 		m.BoostsToLift = s.boosted().toLift[id]
+		if status := s.boosted().chats[id]; status != nil {
+			m.Level, state.Level = status.Level, status.Level
+		}
 	}
 	m.Names = slices.Clone(s.channelUsernames(id))
 	for _, n := range m.Names {

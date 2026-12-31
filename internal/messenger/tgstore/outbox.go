@@ -278,7 +278,7 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	// Saved Messages take paid emoji from anyone: they go as they are.
 	e.LocalEmoji = local && !s.savedChat(chat)
 	if e.LocalEmoji {
-		e.EmojiLocal = s.localEmojiKinds(ctx, msg.Entities)
+		e.EmojiLocal = s.localEmojiKinds(ctx, chat, msg.Entities)
 	}
 	e.LocalSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && msg.Item.Media.Media.Premium
 	e.ResolveSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && !msg.Item.Media.Media.PremiumKnown && !msg.Item.Media.Media.Premium

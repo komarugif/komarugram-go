@@ -107,6 +107,13 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 		return page, nil
 	}
 	if r.Tab == model.PickerEmoji {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.packAdded(demoEmojiPack) {
+			page.Packs = []model.PickerPack{demoEmoji()}
+		} else if r.Query == "" && r.ChatID == DemoForum {
+			page.Featured = []model.PickerPack{demoEmoji()}
+		}
 		return page, nil
 	}
 	packs := s.packs()

@@ -56,7 +56,7 @@ func TestBasicGroupConfirmation(t *testing.T) {
 	s := &testMigration{ChannelManager: m.store, GroupMigration: m.store.(model.GroupMigration)}
 	m.store = s
 	l := h.a.catalog()
-	if m.original.Kind != model.BasicGroup || m.top().rows["recent"] != nil {
+	if m.original.Kind != model.BasicGroup || m.top().rows["recent"] != nil || m.top().rows["look"] != nil {
 		t.Fatal("wrong home")
 	}
 	d := h.a.history.composer.draft(m.id)

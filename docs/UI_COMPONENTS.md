@@ -1586,6 +1586,15 @@ settings with it off are read with the three off
   does not empty and fill as a query is typed or cleared.
 - **Frozen account** (`frozen.go`): one view shared by a bar over the chat
   list, a bar in place of the composer and a `modal`.
+- **Group appearance** (`channel_look.go`, `channel_wallpaper.go`):
+  supergroup owners and admins with Change Info share the channel editor's
+  profile controls. The group level links to boosts. Profile colors use
+  Telegram's group thresholds. Only broadcasts have a name and reply preview.
+  Wallpaper and emoji pack changes save separately and leave any pending
+  profile changes in place. The emoji editor accepts `addemoji` links and
+  calls `channels.setEmojiStickers`. Members can use the shared pack in the
+  emoji panel of the chat and its topics without adding it to their account.
+  `TestRenderGroupLook` writes to `GROUP_MANAGE_PNG_DIR`.
 - **Group stickers** (`group_stickers.go`, `composer_group_stickers.go`): a
   supergroup with `channelFull.can_set_stickers` offers a pack in management
   and a shortcut in the sticker panel. The editor accepts a short name,

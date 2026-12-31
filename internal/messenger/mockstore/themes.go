@@ -108,10 +108,10 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 	local, ok := s.themes[chat]
 	emoji := s.chatThemes[chat]
 	var paper *model.ChatWallpaper
-	if chat == 8 {
-		paper = s.channelPaper.Paper
-		if s.channelPaper.Theme != "" {
-			emoji = s.channelPaper.Theme
+	if choice, exists := s.channelPaper[chat]; exists {
+		paper = choice.Paper
+		if choice.Theme != "" {
+			emoji = choice.Theme
 		}
 	}
 	s.mu.Unlock()
@@ -130,6 +130,7 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 func (s *Store) CachedChatAppearances(ctx context.Context, visit func(int64, model.ChatAppearance)) {
 	s.mu.Lock()
 	chats := slices.AppendSeq(slices.Collect(maps.Keys(s.themes)), maps.Keys(s.chatThemes))
+	chats = slices.AppendSeq(chats, maps.Keys(s.channelPaper))
 	s.mu.Unlock()
 	for _, chat := range chats {
 		if a, err := s.ChatAppearance(ctx, chat); err == nil {

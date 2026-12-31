@@ -1269,7 +1269,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.openFromHere(chatPick{ID: chat, Message: id})
 		}
 	}
-	p.editGroupStickers = func() {
+	p.editGroupPack = func(emoji bool) {
 		c, ok := a.selectedChat()
 		if !ok || c.Kind != model.KindGroup || a.info == nil || p.chat != c.ID && !p.topic {
 			return
@@ -1277,7 +1277,10 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.info.Open(c)
 		a.info.openManagement()
 		if m := a.info.manage; m != nil {
-			m.openStickers = true
+			m.openPack = m.groupStickers
+			if emoji {
+				m.openPack = m.groupEmoji
+			}
 		}
 	}
 	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }

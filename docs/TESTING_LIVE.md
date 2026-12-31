@@ -22,6 +22,11 @@ platforms' own behaviour.
   as its owner. In Manage Group → Permissions, choose Broadcast group
   to try the conversion. Two more chats in the list show the result as
   an admin and as a member. Restart the demo to undo the conversion.
+- In `-demo`, open «Клуб Go: обсуждения» → Manage Group → Appearance.
+  This forum has level 10. Try a profile pattern, an emoji status, a
+  wallpaper and the `DemoEmoji` pack. Open a topic and use the group tab
+  next to recent emoji. In «Команда разработки» (level 0), locked options
+  open the group boost link instead.
 - **Files of your own in the demo:** `-demo-dir DIR` (or
   `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
   read where they are, nothing built in. They are the messages of a chat named

@@ -233,7 +233,7 @@ func (s *Store) HidesCustomEmoji(chat, id int64) bool {
 	}
 	if kept, ok := s.emojiPaid.Load(id); ok {
 		if k := kept.(emojiPaid); k.known || time.Since(k.at) < emojiPaidAgain {
-			return k.paid
+			return k.paid && !s.sharedEmoji(chat, k.set)
 		}
 	}
 	k := emojiPaid{paid: true, at: time.Now()}
@@ -241,10 +241,13 @@ func (s *Store) HidesCustomEmoji(chat, id int64) bool {
 		var doc model.Message
 		if found, _ := cache.Get(context.Background(), emojiKey(id), &doc); found && doc.Media != nil && doc.Media.PremiumKnown {
 			k.known, k.paid = true, doc.Media.Premium
+			if doc.Media.StickerSet != nil {
+				k.set = doc.Media.StickerSet.ID
+			}
 		}
 	}
 	s.emojiPaid.Store(id, k)
-	return k.paid
+	return k.paid && !s.sharedEmoji(chat, k.set)
 }
 
 // CannotSendPaid implements model.LocalEmojiFilter: a subscription and Local
@@ -261,6 +264,7 @@ func (s *Store) localMediaIn(chat int64) bool {
 // emojiPaid is what HidesCustomEmoji keeps of a custom emoji.
 type emojiPaid struct {
 	known, paid bool
+	set         int64
 	at          time.Time
 }
 
@@ -277,7 +281,17 @@ func (s *Store) local() model.LocalPremium {
 // LocalPinsEnabled implements model.LocalPremiumSource.
 func (s *Store) LocalPinsEnabled() bool { return s.local().Pins }
 
-func (s *Store) localEmojiKinds(ctx context.Context, entities []model.Entity) map[int64]bool {
+// Only the document's pack is cached globally. The right to use it
+// without Premium belongs to the group and can change at any time.
+func (s *Store) sharedEmoji(chat, set int64) bool {
+	if set == 0 {
+		return false
+	}
+	pack, _ := s.GroupEmoji(chat)
+	return pack.Ref.ID == set
+}
+
+func (s *Store) localEmojiKinds(ctx context.Context, chat int64, entities []model.Entity) map[int64]bool {
 	kinds := map[int64]bool{}
 	cache := s.Cache()
 	for _, entity := range entities {
@@ -292,7 +306,11 @@ func (s *Store) localEmojiKinds(ctx context.Context, entities []model.Entity) ma
 		if cache != nil {
 			known, _ = cache.Get(ctx, emojiKey(entity.DocumentID), &doc)
 		}
-		kinds[entity.DocumentID] = !known || doc.Media == nil || !doc.Media.PremiumKnown || doc.Media.Premium
+		local := !known || doc.Media == nil || !doc.Media.PremiumKnown || doc.Media.Premium
+		if local && doc.Media != nil && doc.Media.StickerSet != nil && s.sharedEmoji(chat, doc.Media.StickerSet.ID) {
+			local = false
+		}
+		kinds[entity.DocumentID] = local
 	}
 	return kinds
 }

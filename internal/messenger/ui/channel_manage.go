@@ -17,7 +17,7 @@ import (
 )
 
 type managePage struct {
-	openStickers    bool
+	openPack        func() *groupStickerEditor
 	welcome         welcomeRead
 	pendingCopy     string
 	pendingShare    string
@@ -242,9 +242,9 @@ func (m *managePage) read() {
 		}
 		m.original, m.draft = data, data
 		m.initFields()
-		if m.openStickers {
-			m.openStickers = false
-			m.groupStickers()
+		if open := m.openPack; open != nil {
+			m.openPack = nil
+			open()
 		}
 	})
 	m.top().soft = again
@@ -450,7 +450,11 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 	}
 	if m.draft.CanEdit(model.ChannelDirect) {
 		settings = append(settings, m.directRow(l))
+	}
+	if _, ok := m.store.(model.ChannelLook); ok && m.draft.CanEditLook() {
 		settings = append(settings, v.row("look", iconPalette, l.T("manage.look"), "", func() { m.look() }))
+	}
+	if m.draft.CanEdit(model.ChannelDirect) {
 		settings = append(settings, m.options(l)...)
 	}
 	var stickers layout.Widget

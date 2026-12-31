@@ -280,10 +280,11 @@ docs-research; у каждого пункта — статус открытос�
   ботов в темах, загрузку вложений и обновление кнопок проверять на
   тестовом боте. Автотесты имитируют ответы Telegram.
 
-- Group emoji packs belong to Appearance in Telegram Desktop
-  (edit_peer_color_box.cpp). Use the group boost threshold
-  `group_emoji_stickers_level_min` when adding that section. The group sticker
-  editor deliberately accepts regular sticker packs only.
+- Check group appearance on a boosted test supergroup. Verify the wallpaper
+  in topics and sending an emoji from the group pack on a second account
+  without Premium. The demo and simulated RPCs cover these without a live
+  Telegram session. As in channels, the editor sets a permanent emoji status.
+  Temporary statuses and choosing collectible gifts are still open.
 
 - Check welcome templates with a live admin and a newly joined member.
   The editor and its RPCs are tested with the demo store and simulated updates.
