@@ -356,6 +356,9 @@ func (p *chatInfo) Open(c model.Chat) {
 	p.cover = coverState{}
 	p.fades = coverFades{places: shuffledPlaces()}
 	p.motion = coverMotion{}
+	if c.Kind == model.KindCommunity {
+		return
+	}
 	// The profile known last shows at once, without fading in; Telegram's
 	// replaces it when it comes.
 	if p.profiles != nil && c.ID != 0 && c.Kind != model.KindSaved {

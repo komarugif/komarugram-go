@@ -4,6 +4,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gio-mw/wdk"
@@ -17,6 +18,7 @@ import (
 )
 
 type managePage struct {
+	communityToast  func(string)
 	openPack        func() *groupStickerEditor
 	welcome         welcomeRead
 	pendingCopy     string
@@ -83,6 +85,9 @@ func manageText(l localization.Catalog, kind model.ChatKind, key string) string 
 }
 
 func manageKey(l localization.Catalog, kind model.ChatKind, key string) string {
+	if strings.HasPrefix(key, "community.") {
+		return key
+	}
 	if kind == model.KindGroup {
 		name := "manage_group." + key
 		if l.T(name) != name {
@@ -150,6 +155,10 @@ func (m *managePage) busy() bool { return m.saving || m.top().writing }
 
 func (m *managePage) back() {
 	if m.busy() {
+		return
+	}
+	if len(m.stack) == 1 && m.info.chat.Kind == model.KindCommunity {
+		m.info.Close()
 		return
 	}
 	if len(m.stack) == 1 && m.dirty() {
@@ -242,6 +251,11 @@ func (m *managePage) read() {
 		}
 		m.original, m.draft = data, data
 		m.initFields()
+		if s, ok := m.store.(model.CommunityManager); ok && data.CanLinkCommunity() {
+			if linked := s.LinkedCommunity(m.id); linked != 0 && s.Community(linked).Title == "" {
+				s.OpenCommunity(linked)
+			}
+		}
 		if open := m.openPack; open != nil {
 			m.openPack = nil
 			open()
@@ -463,5 +477,5 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 			v.row("stickerSet", iconEditSticker, m.text(l, "chooseStickers"), m.draft.Stickers.Title, func() { m.groupStickers() }),
 			manageHint(m.text(l, "stickerHint")))
 	}
-	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), stickers, remove)
+	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), stickers, m.communityCard(l), remove)
 }

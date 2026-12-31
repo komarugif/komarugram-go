@@ -40,6 +40,14 @@ func (s *Store) ManageKind(id int64) (model.ChatKind, bool) {
 	case 3, DemoForum:
 		return model.KindGroup, true
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.managed[id]; m != nil && m.Creator {
+		if m.Group() {
+			return model.KindGroup, true
+		}
+		return model.KindChannel, true
+	}
 	return 0, false
 }
 

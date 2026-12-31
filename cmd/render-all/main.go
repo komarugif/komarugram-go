@@ -193,6 +193,7 @@ func screens() []render {
 		render{"one-column", "TestRenderOneColumn", []string{"ONE_COLUMN_PNG_DIR={out}/one-column"}},
 		render{"forum", "TestRenderForum", []string{"FORUM_PNG={out}/forum.png"}},
 		render{"community", "TestRenderCommunity", []string{"COMMUNITY_PNG={out}/community.png"}},
+		render{"community-manage", "TestRenderCommunityManage", []string{"COMMUNITY_MANAGE_PNG_DIR={out}"}},
 		render{"chat-previews", "TestRenderChatPreviews", []string{"CHAT_PREVIEW_PNG={out}/chat-previews.png"}},
 		render{"unwrapped", "TestRenderUnwrapped", []string{"UNWRAPPED_PNG={out}/unwrapped.png"}},
 		render{"service", "TestRenderService", []string{"SERVICE_PNG={out}/service.png"}},

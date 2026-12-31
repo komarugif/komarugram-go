@@ -33,7 +33,7 @@ func (s *Store) CanSetProfilePhoto(chat int64) bool {
 	switch peer.Kind {
 	case "user":
 		return peer.Rights.Self
-	case "chat", "channel":
+	case "chat", "channel", "community":
 		return peer.Rights.ChangeInfo
 	}
 	return false
@@ -92,7 +92,7 @@ func (s *Store) setPhoto(ctx context.Context, api *tg.Client, peer peerRecord, f
 		// The updates of the reply go to the manager, as every request's do.
 		_, err := api.MessagesEditChatPhoto(ctx, &tg.MessagesEditChatPhotoRequest{ChatID: peer.ID, Photo: &tg.InputChatUploadedPhoto{File: file}})
 		return err
-	case "channel":
+	case "channel", "community":
 		_, err := api.ChannelsEditPhoto(ctx, &tg.ChannelsEditPhotoRequest{Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}, Photo: &tg.InputChatUploadedPhoto{File: file}})
 		return err
 	}

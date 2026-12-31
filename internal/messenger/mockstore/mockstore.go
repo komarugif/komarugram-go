@@ -17,6 +17,8 @@ import (
 )
 
 type Store struct {
+	communities     map[int64]*demoCommunity
+	nextCommunityID int64
 	privateRows     []model.Message
 	privateSeq      model.MessageID
 	channelPaper    map[int64]model.WallpaperChoice

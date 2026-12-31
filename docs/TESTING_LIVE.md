@@ -14,6 +14,14 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- In `-demo -demo-quiet`, open the management page of «Команда разработки»
+  or Material Design. Scroll to Add Group or Add Channel to a Community.
+  Create a community, choose visibility and open it from the linked row.
+  Add a second chat, try Show as One Chat, then remove the link. Deleting
+  a community should leave the chats in the list. «Сообщество Go» has
+  two incoming suggestions and an editable admin. «Фотоклуб» requires
+  approval and leaves a proposed chat unlinked. Run `cmd/render-all`
+  with `-only '^community-manage$'` for the phone screens.
 - `-demo -demo-open ephemeral` opens a cycling group with two public
   messages and a private bot exchange. Send `/ticket`, press the button
   below the answer, then try Reply and Delete. The chat list should keep

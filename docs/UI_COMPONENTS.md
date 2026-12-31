@@ -1542,6 +1542,15 @@ settings with it off are read with the three off
   The row's menu marks all its chats read and ungroups it. Folders and the
   search list the chats as they are. `COMMUNITY_PNG` saves the page, and
   the lists beside it, as one chat and apart.
+- **Community management** uses the chat management stack in
+  `community_manage.go` and `community_settings.go`. Channel and supergroup
+  owners can pick a joined community or create one together with the first
+  chat. The visibility choice belongs to the link and cannot be edited.
+  From the community page, members can suggest a chat they own or create
+  a group or channel first. The settings page uses community rights for
+  name, photo, approval policy, requests, administrators and bans.
+  `model.CommunityManager` distinguishes a pending request from an accepted
+  link. `COMMUNITY_MANAGE_PNG_DIR` saves the creation and settings screens.
 - **Message sent** (`history_send.go`): a message the composer sent, when it
   shows at the end of a history that is at its end, flies up from the
   composer to its place while it fades in (300 ms). The history over it goes up

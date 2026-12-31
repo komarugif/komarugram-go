@@ -69,7 +69,9 @@ type peerRecord struct {
 	// link.
 	Community int64 `json:",omitempty"`
 	// Collapsed: a community shown as one chat.
-	Collapsed bool `json:",omitempty"`
+	Collapsed         bool                 `json:",omitempty"`
+	OwnedBot          bool                 `json:"-"`
+	CommunityDefaults *tg.ChatBannedRights `json:",omitempty"`
 }
 
 // key is the chat id of the peer p records.
@@ -808,7 +810,13 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				c.setPeer(key, old)
 				continue
 			}
-			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Muted: true}, Collapsed: ch.CollapsedInDialogs})
+			_, admin := ch.GetAdminRights()
+			c.setPeer(key, peerRecord{
+				ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo),
+				CommunityDefaults: &ch.DefaultBannedRights, Collapsed: ch.CollapsedInDialogs,
+				Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Admin: ch.Creator || admin,
+					ChangeInfo: ch.Creator || ch.AdminRights.ChangeInfo, Management: adminRights(ch.AdminRights), Muted: true},
+			})
 		case *tg.CommunityForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Rights: peerRights{Muted: true}})
@@ -2179,6 +2187,15 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 			s.bumpManagement(id)
+			if s.managePeer(id).Kind == "community" {
+				s.communities.mu.Lock()
+				_, open := s.communities.read[id]
+				s.communities.mu.Unlock()
+				if open {
+					s.refreshCommunity(id)
+				}
+				continue
+			}
 			// The channel changed, and the profile kept of it is
 			// outdated: its links among what may have, which the
 			// offline answer would tell wrong.
@@ -2213,6 +2230,13 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			c.mu.Lock()
 			id := peerID(u.Peer)
 			p := c.peers[id]
+			if p.Kind == "community" {
+				p.CommunityDefaults = &u.DefaultBannedRights
+				c.setPeer(id, p)
+				c.mu.Unlock()
+				s.changed()
+				continue
+			}
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
 			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
 			if p.Rights.Megagroup || p.Kind == "chat" {

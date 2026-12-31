@@ -259,6 +259,9 @@ var _ model.ProfilePhotoSetter = (*Store)(nil)
 // CanSetProfilePhoto implements model.ProfilePhotoSetter: the demo's account may
 // set its own photo and those of its groups and channels.
 func (s *Store) CanSetProfilePhoto(chat int64) bool {
+	if s.Community(chat).Can(model.AdminInfo) {
+		return true
+	}
 	if chat == s.Me().ID {
 		return true
 	}
