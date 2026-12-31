@@ -1731,10 +1731,11 @@
 "inline.unsupported" = "Отправка этого результата пока не поддерживается";
 "info.about" = "О себе";
 "info.collectible_copy" = "Копировать ссылку";
-"info.collectible_info" = "Это имя было куплено на **Fragment** {date} за {price}";
+"info.collectible_date" = "Дата покупки";
+"info.collectible_fragment" = "Открыть на Fragment";
 "info.collectible_hint" = "коллекционное имя";
-"info.collectible_more" = "Подробнее";
-"info.collectible_title" = "{username} — коллекционное имя, которое принадлежит";
+"info.collectible_price" = "Цена покупки";
+"info.collectible_subtitle" = "Имя пользователя в Telegram";
 "info.copied" = "Скопировано.";
 "info.copy_link" = "Копировать ссылку";
 "info.created" = "Дата создания";

@@ -1479,9 +1479,20 @@ settings with it off are read with the three off
   coordinates (the list's rows scroll them); the gift taken is drawn over
   the others, which slide (`linkMotion`), and a tap opens it. Under the cover, `settingsItem` cards: a user's
   channel (`settingsItem.layout` with its avatar for the icon), the
-  username, the collectible usernames as `folderChip`s in lines, whose
-  click opens their Fragment dialog (a `modal` of its own,
-  `filledButton`), the details, the theme and the sections.
+  username, collectible usernames as `folderChip`s in lines, the details,
+  the theme and the sections. A collectible opens its own `modal`.
+  The name fits on one line over the colors from Fragment
+  (`collectible_cover.go`). The dialog waits for the account's cached
+  palette before its first frame, reading it off the UI thread. A new
+  palette fades in over a neutral surface or the previous cover. An
+  unchanged palette stays in place while the details refresh.
+  `CHAT_MOTION=collectible` shows the first and subsequent openings.
+  The gifts' `infoTable` shows the owner's wallet
+  address when supplied, the purchase date and the price. A click on a
+  grouped address copies it without spaces. The name copies the mention,
+  the `filledButton` copies the link and the menu also offers sharing and
+  opening the Fragment page. `PROFILE_PNG_DIR` saves the card and its
+  hover states as `profile-username-*`.
   `model.PeerProfileSource` gives the profile; `SHARED_PNG` saves it.
   On the account's own profile page, the cover background and its fade
   span the page's full width while the avatar and cards stay in their

@@ -1622,10 +1622,11 @@
 "inline.unsupported" = "This result cannot be sent yet";
 "info.about" = "Bio";
 "info.collectible_copy" = "Copy Link";
-"info.collectible_info" = "This username was bought on **Fragment** on {date} for {price}";
+"info.collectible_date" = "Purchased";
+"info.collectible_fragment" = "View on Fragment";
 "info.collectible_hint" = "collectible username";
-"info.collectible_more" = "Learn More";
-"info.collectible_title" = "{username} is a collectible username that belongs to";
+"info.collectible_price" = "Bought for";
+"info.collectible_subtitle" = "Telegram username";
 "info.copied" = "Copied to clipboard.";
 "info.copy_link" = "Copy Link";
 "info.created" = "Creation date";

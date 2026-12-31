@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -341,6 +342,21 @@ func profileBackground(set tg.HelpPeerColorSetClass) []uint32 {
 	return out
 }
 
+func collectibleBackdropKey(username string) string {
+	return "collectible-backdrop/" + strings.ToLower(username)
+}
+
+// CachedCollectibleBackdrop implements model.PeerProfileSource.
+func (s *Store) CachedCollectibleBackdrop(ctx context.Context, username string) (*model.CollectibleBackdrop, bool) {
+	cache := s.historyCache()
+	if cache == nil {
+		return nil, false
+	}
+	var b *model.CollectibleBackdrop
+	ok, err := cache.Get(ctx, collectibleBackdropKey(username), &b)
+	return b, ok && err == nil
+}
+
 // CollectibleUsername implements model.PeerProfileSource.
 func (s *Store) CollectibleUsername(ctx context.Context, username string) (model.CollectibleUsername, error) {
 	out := model.CollectibleUsername{Username: username}
@@ -358,10 +374,23 @@ func (s *Store) CollectibleUsername(ctx context.Context, username string) (model
 	if err != nil {
 		return out, err
 	}
+	out.OwnerAddress, _ = info.GetOwnerAddress()
+	if b, ok := info.GetBackdrop(); ok {
+		out.Backdrop = &model.CollectibleBackdrop{
+			CenterColor:  uint32(b.CenterColor) & 0xffffff,
+			EdgeColor:    uint32(b.EdgeColor) & 0xffffff,
+			PatternColor: uint32(b.PatternColor) & 0xffffff,
+			TextColor:    uint32(b.TextColor) & 0xffffff,
+		}
+	}
 	out.Bought = time.Unix(int64(info.PurchaseDate), 0)
 	out.Currency, out.Amount = info.Currency, info.Amount
 	out.CryptoCurrency, out.CryptoAmount = info.CryptoCurrency, info.CryptoAmount
 	out.URL = info.URL
+	// Keep only the colors. The owner and purchase may change hands.
+	if cache := s.historyCache(); cache != nil {
+		_ = cache.Put(ctx, collectibleBackdropKey(username), out.Backdrop)
+	}
 	return out, nil
 }
 

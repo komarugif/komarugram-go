@@ -20,6 +20,8 @@ import (
 type infoRow struct {
 	label, value, badge string
 	accent              bool
+	// cell draws a formatted value in place of the plain text.
+	cell layout.Widget
 	// peer is who the value names, none for another; open, when set, takes
 	// the clicks on it, drawn with its avatar by avatar.
 	peer   giftPeer
@@ -34,8 +36,9 @@ const infoTableRadius = unit.Dp(10)
 // Ui::Table draws a gift's or a giveaway's: a label and a value on each
 // row, in a border of rounded corners, the labels' column tinted and
 // parted from the values by a line, a line between rows. It is as wide as
-// the constraints let it be, and as high as its rows.
-func infoTable(gtx layout.Context, rows []infoRow) layout.Dimensions {
+// the constraints let it be, and as high as its rows. The compact style
+// aligns the labels with the first line of a multi-line value.
+func infoTable(gtx layout.Context, rows []infoRow, compact bool) layout.Dimensions {
 	if len(rows) == 0 {
 		return layout.Dimensions{}
 	}
@@ -44,7 +47,11 @@ func infoTable(gtx layout.Context, rows []infoRow) layout.Dimensions {
 	line := max(1, gtx.Dp(1))
 	border := sc.OutlineVariant.SetOpacity(.55)
 	// Wide enough on a phone for a label of one long word.
-	labelWidth := max(gtx.Constraints.Max.X*34/100, min(gtx.Dp(122), gtx.Constraints.Max.X*45/100))
+	column := gtx.Dp(122)
+	if compact {
+		column = gtx.Dp(116)
+	}
+	labelWidth := max(gtx.Constraints.Max.X*34/100, min(column, gtx.Constraints.Max.X*45/100))
 	gtx.Constraints.Min = image.Point{}
 
 	macro := op.Record(gtx.Ops)
@@ -58,7 +65,7 @@ func infoTable(gtx layout.Context, rows []infoRow) layout.Dimensions {
 			}))
 		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return infoTableRow(gtx, row, labelWidth)
+			return infoTableRow(gtx, row, labelWidth, compact)
 		}))
 	}
 	dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -79,18 +86,27 @@ func infoTable(gtx layout.Context, rows []infoRow) layout.Dimensions {
 }
 
 // infoTableRow draws a row of infoTable, its label labelWidth wide.
-func infoTableRow(gtx layout.Context, row infoRow, labelWidth int) layout.Dimensions {
+func infoTableRow(gtx layout.Context, row infoRow, labelWidth int, compact bool) layout.Dimensions {
 	sc := scheme(gtx)
-	return layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+	pad, align := unit.Dp(10), layout.Middle
+	caption, value := token.TypestyleLabelLarge, token.TypestyleBodyMedium
+	if compact {
+		pad, align = 9, layout.Start
+		caption, value = token.TypestyleLabelMedium, token.TypestyleBodySmall
+	}
+	return layout.Inset{Top: pad, Bottom: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: align}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X, gtx.Constraints.Max.X = labelWidth, labelWidth
 				return layout.Inset{Left: 14, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, row.label, token.TypestyleLabelLarge, sc.Surface.OnColor, 2)
+					return label(gtx, row.label, caption, sc.Surface.OnColor, 2)
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if row.cell != nil {
+						return row.cell(gtx)
+					}
 					if row.open != nil {
 						// Its plate reaches out of the column, for the
 						// avatar to stand where the other values begin.
@@ -101,7 +117,7 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int) layout.Dimens
 						color = sc.Primary.Color
 					}
 					if row.badge == "" {
-						return label(gtx, row.value, token.TypestyleBodyMedium, color, 3)
+						return label(gtx, row.value, value, color, 3)
 					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {

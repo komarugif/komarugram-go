@@ -639,9 +639,9 @@
 
 "info.about" = "lng_info_bio_label";
 "info.collectible_copy" = "lng_collectible_username_copy";
-"info.collectible_info" = "lng_collectible_username_info";
-"info.collectible_more" = "lng_collectible_learn_more";
-"info.collectible_title" = "lng_collectible_username_title";
+"info.collectible_date" = "lng_wallet_collectible_purchased";
+"info.collectible_price" = "lng_wallet_collectible_bought_for";
+"info.collectible_subtitle" = "lng_wallet_collectible_username";
 "info.description" = "lng_info_about_label";
 "info.qr" = "lng_group_invite_context_qr";
 "info.qr_copied" = "lng_group_invite_qr_copied";

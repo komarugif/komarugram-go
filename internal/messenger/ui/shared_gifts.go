@@ -622,7 +622,7 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 		d.linkPeers(p, fields)
 		d.fields = fields
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return infoTable(gtx, fields)
+			return infoTable(gtx, fields, false)
 		}))
 		if d.manage != nil {
 			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

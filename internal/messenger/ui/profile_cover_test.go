@@ -97,12 +97,12 @@ func TestChatInfoProfile(t *testing.T) {
 // language's numbers.
 func TestCollectiblePrice(t *testing.T) {
 	info := model.CollectibleUsername{Currency: "USD", Amount: 1368, CryptoCurrency: "TON", CryptoAmount: 10_000_000_000}
-	if got := collectiblePrice(info, localization.For("ru")); got != "10,00 TON ($13,68)" {
-		t.Fatalf("ru %q", got)
+	if amount, fiat := collectibleAmounts(info, localization.For("ru")); amount != "10,00" || fiat != " ($13,68)" {
+		t.Fatalf("ru %q %q", amount, fiat)
 	}
 	info.CryptoAmount, info.Amount = 1_234_500_000, 150
-	if got := collectiblePrice(info, localization.For("en")); got != "1.2345 TON ($1.50)" {
-		t.Fatalf("en %q", got)
+	if amount, fiat := collectibleAmounts(info, localization.For("en")); amount != "1.2345" || fiat != " ($1.50)" {
+		t.Fatalf("en %q %q", amount, fiat)
 	}
 }
 

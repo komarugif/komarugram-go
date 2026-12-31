@@ -163,13 +163,23 @@ func chatMotionRender(t *testing.T) {
 		for _, dark := range []string{"", "-dark"} {
 			h, f := window(wide, 0)
 			h.dark = dark != ""
-			_, let := openHeldCollectible(h)
+			p, let := openHeldCollectible(h)
 			f.area, f.scale, f.cols = image.Rect(330, 120, 770, 640), .6, 7
 			f.take()
 			let <- nil
 			waitFor(t, "the answer", h.frame, func() bool { return h.a.info.collectible.info != nil })
 			f.film(13, 2)
 			f.save("collectible" + dark)
+			// A second opening starts with the cached cover, before
+			// Telegram answers, and keeps it through the refresh.
+			p.closeCollectible()
+			p.openCollectible("anna")
+			waitFor(t, "the cached cover", h.frame, func() bool { return p.collectible.background != nil })
+			f.film(7, 3)
+			let <- nil
+			waitFor(t, "the refresh", h.frame, func() bool { return p.collectible.info != nil })
+			f.film(7, 3)
+			f.save("collectible-cached" + dark)
 		}
 	}
 	if shows("counter") {

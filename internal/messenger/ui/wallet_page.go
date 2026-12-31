@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -518,18 +519,25 @@ type walletAddressBlock struct {
 }
 
 func recordWalletAddress(gtx layout.Context, address string, col token.MatColor) walletAddressBlock {
+	groups := (len(address) + walletAddressGroupSize - 1) / walletAddressGroupSize
+	return groupedWalletAddress(gtx, address, col, col.SetOpacity(.6), walletAddressScale, (groups+1)/2)
+}
+
+// groupedWalletAddress alternates the ink every four characters. The wallet
+// card uses two lines, a narrower table cell can take more.
+func groupedWalletAddress(gtx layout.Context, address string, col, muted token.MatColor, scale unit.Sp, perLine int) walletAddressBlock {
 	theme := wdk.GetMaterialTheme(gtx)
 	style := theme.Typescale[token.TypestyleLabelMedium]
-	formatted := walletCardAddress(address)
+	formatted := walletCardAddress(address, perLine)
 	mono := theme.Typescale[token.TypestylePreformatted].Font
 	const groupWithSeparator = walletAddressGroupSize + 1
 	spans := make([]styledtext.SpanStyle, 0, (len(formatted)+groupWithSeparator-1)/groupWithSeparator)
 	for i := 0; i < len(formatted); i += groupWithSeparator {
 		span := styledtext.SpanStyle{
 			Font:    font.Font{Typeface: mono, Weight: style.Weight},
-			Size:    walletAddressScale * style.Size,
-			Content: formatted[i:min(i+groupWithSeparator, len(formatted))],
-			Color:   col.SetOpacity(0.6).AsNRGBA(),
+			Size:    scale * style.Size,
+			Content: strings.TrimSuffix(formatted[i:min(i+groupWithSeparator, len(formatted))], "\n"),
+			Color:   muted.AsNRGBA(),
 		}
 		if len(spans)%2 == 0 {
 			span.Font.Weight = font.Bold
@@ -537,14 +545,21 @@ func recordWalletAddress(gtx layout.Context, address string, col token.MatColor)
 		}
 		spans = append(spans, span)
 	}
-	text := styledtext.Text(theme.TextShaper, spans...)
-	text.MaxLines = 2
-	// Fit the two complete lines as a block when the card is narrow.
+	// Shape each line separately. A paragraph break within a colored span
+	// would give the next group an extra line of leading.
 	wide := gtx
 	wide.Constraints.Max.X = 1 << 20
 	wide.Constraints.Min.X = 0
 	macro := op.Record(gtx.Ops)
-	dims := text.Layout(wide, nil)
+	var dims layout.Dimensions
+	for groups := range slices.Chunk(spans, max(1, perLine)) {
+		line := styledtext.Text(theme.TextShaper, groups...)
+		at := op.Offset(image.Pt(0, dims.Size.Y)).Push(gtx.Ops)
+		size := line.Layout(wide, nil).Size
+		at.Pop()
+		dims.Size.X = max(dims.Size.X, size.X)
+		dims.Size.Y += size.Y
+	}
 	return walletAddressBlock{dims: dims, call: macro.Stop(), label: formatted}
 }
 
@@ -1434,16 +1449,16 @@ func walletDate(l localization.Catalog, date, now time.Time) string {
 
 const walletAddressGroupSize = 4
 
-// walletCardAddress groups the ASCII address across two lines.
-func walletCardAddress(address string) string {
+// walletCardAddress groups the ASCII address without breaking a group.
+func walletCardAddress(address string, perLine int) string {
 	const groupSize = walletAddressGroupSize
 	groups := (len(address) + groupSize - 1) / groupSize
-	firstLine := (groups + 1) / 2 * groupSize
+	line := max(1, perLine) * groupSize
 	var formatted strings.Builder
 	formatted.Grow(len(address) + max(0, groups-1))
 	for i := 0; i < len(address); i += groupSize {
 		switch {
-		case i == firstLine:
+		case i > 0 && i%line == 0:
 			formatted.WriteByte('\n')
 		case i > 0:
 			formatted.WriteByte(' ')

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -189,10 +190,17 @@ func (s *Store) CustomEmoji(_ context.Context, id int64) (model.Message, error) 
 	return model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}}, nil
 }
 
+func (s *Store) CachedCollectibleBackdrop(_ context.Context, username string) (*model.CollectibleBackdrop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.collectibleBackdrops[strings.ToLower(username)]
+	return b, ok
+}
+
 // CollectibleUsername implements model.PeerProfileSource: every demo
 // collectible was bought on one day for 10 TON.
 func (s *Store) CollectibleUsername(_ context.Context, username string) (model.CollectibleUsername, error) {
-	return model.CollectibleUsername{
+	info := model.CollectibleUsername{
 		Username:       username,
 		Bought:         time.Date(2023, 8, 31, 19, 59, 0, 0, time.Local),
 		Currency:       "USD",
@@ -200,5 +208,17 @@ func (s *Store) CollectibleUsername(_ context.Context, username string) (model.C
 		CryptoCurrency: "TON",
 		CryptoAmount:   10_000_000_000,
 		URL:            "https://fragment.com/username/" + username,
-	}, nil
+	}
+	key := strings.ToLower(username)
+	if key != "gonews" {
+		info.OwnerAddress = "EQC0wbLt4Sqnb0pENTlEJYvMj5npx8R0cRoVLHi0MhjilkPX"
+		info.Backdrop = &model.CollectibleBackdrop{CenterColor: 0x383838, EdgeColor: 0x0f1010, PatternColor: 0x424242, TextColor: 0xafb1b3}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.collectibleBackdrops == nil {
+		s.collectibleBackdrops = make(map[string]*model.CollectibleBackdrop)
+	}
+	s.collectibleBackdrops[key] = info.Backdrop
+	return info, nil
 }

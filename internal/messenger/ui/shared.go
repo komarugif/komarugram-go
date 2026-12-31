@@ -731,8 +731,8 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.updateGiftManage(l)
 	p.giftMenuUpdate(gtx)
 	p.updateGiftDialog(gtx)
-	if p.collectible != nil {
-		p.collectible.modal.Update(gtx, false)
+	if d := p.collectible; d != nil {
+		p.updateCollectible(gtx, d, l)
 	}
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
@@ -964,7 +964,7 @@ func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, an
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutGiftMenu(gtx, l)
-	p.layoutCollectible(gtx, l)
+	p.layoutCollectible(gtx, l, animate)
 	p.layoutWalletCardView(gtx, l, animate)
 	p.walletToast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 	p.layoutArchive(gtx, l)

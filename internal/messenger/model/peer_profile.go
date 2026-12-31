@@ -96,11 +96,19 @@ type PersonalChannel struct {
 	Date     time.Time
 }
 
-// CollectibleUsername is how a collectible username was bought, as
-// fragment.getCollectibleInfo tells.
+// CollectibleBackdrop holds the four RGB colors of a collectible username.
+type CollectibleBackdrop struct {
+	CenterColor, EdgeColor, PatternColor, TextColor uint32
+}
+
+// CollectibleUsername is what fragment.getCollectibleInfo tells about a name.
 type CollectibleUsername struct {
 	Username string
-	Bought   time.Time
+	// The wallet that owns the name can differ from the profile using it.
+	// Both the address and the cover colors are optional.
+	OwnerAddress string
+	Backdrop     *CollectibleBackdrop
+	Bought       time.Time
 	// Amount is the price in Currency's smallest units (cents of "USD"),
 	// CryptoAmount in CryptoCurrency's ("TON": a billionth of one).
 	Currency       string
@@ -137,6 +145,9 @@ type PeerProfileSource interface {
 	// CachedPeerProfile is the profile of chat known last, without asking
 	// Telegram: quick enough to show it at once.
 	CachedPeerProfile(chat int64) (PeerProfile, bool)
+	// CachedCollectibleBackdrop reads only the colors of the last successful
+	// lookup. A nil backdrop with ok set means Telegram used the default.
+	CachedCollectibleBackdrop(ctx context.Context, username string) (backdrop *CollectibleBackdrop, ok bool)
 	// CollectibleUsername tells how the collectible username was bought.
 	CollectibleUsername(ctx context.Context, username string) (CollectibleUsername, error)
 }

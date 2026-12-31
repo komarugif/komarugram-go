@@ -19,6 +19,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -70,6 +71,7 @@ func profilesRender(t *testing.T) {
 		}
 		renderProfileQR(t, filepath.Join(dir, name), cases[0].chat, localization.For("ru"), dark)
 	}
+	renderCollectible(t, dir)
 	// The account's own, as its page: as it is, in a dark theme, covered by
 	// visual privacy, being edited, and its playlist, in a window as wide as
 	// the page right of the chat list.
@@ -84,6 +86,55 @@ func profilesRender(t *testing.T) {
 		{"own-cover", false, false, false, "", true}, {"own-cover-dark", true, false, false, "", true},
 	} {
 		renderOwnProfile(t, filepath.Join(dir, "profile-"+own.name+".png"), own.dark, own.private, own.editing, own.section, own.cover)
+	}
+}
+
+func renderCollectible(t *testing.T, dir string) {
+	t.Helper()
+	for _, c := range []struct {
+		name, username, lang string
+		size                 image.Point
+	}{
+		{"dark", "smirnova", "ru", image.Pt(720, 600)},
+		{"light", "anna", "en", image.Pt(720, 600)},
+		{"narrow", "a_very_long_collectible_username", "ru", image.Pt(320, 540)},
+		{"fallback", "gonews", "en", image.Pt(600, 420)},
+	} {
+		h := newColumnHarnessLanguage(t, c.size, c.lang)
+		h.dark = c.name == "dark"
+		p := h.a.info
+		chat, _ := chatByID(h.a.store.Chats(), mockstore.LandmarkChat)
+		p.Open(chat)
+		h.frames(2)
+		p.openCollectible(c.username)
+		waitFor(t, "the username card", h.frame, func() bool { return p.collectible.info != nil })
+		win, err := headless.NewWindow(h.size.X, h.size.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shoot := func(name string) {
+			t.Helper()
+			h.frame()
+			saveInfoFrame(t, win, &h.ops, h.size, filepath.Join(dir, "profile-username-"+name+".png"))
+		}
+		shoot(c.name)
+		if h.dark {
+			l := h.a.catalog()
+			hover := func(name, label string) {
+				t.Helper()
+				// The profile under the dialog can have the same label.
+				h.router.Queue(pointer.Event{Source: pointer.Mouse, Kind: pointer.Move, Position: h.middle(label, -1)})
+				h.frames(12)
+				shoot("hover-" + name)
+			}
+			hover("name", "@"+c.username)
+			hover("address", l.T("wallet.receive_copy_address"))
+			hover("copy", l.T("info.collectible_copy"))
+			h.click(l.T("chat_menu.more"), -1)
+			h.frames(12)
+			hover("menu", l.T("rich.share"))
+		}
+		win.Release()
 	}
 }
 
