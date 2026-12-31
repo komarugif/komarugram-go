@@ -30,15 +30,29 @@ func (m *managePage) discussion() {
 			groups = list
 		})
 	}
-	if m.draft.Discussion.Chat.ID == 0 {
+	if !m.draft.Group() && m.draft.Discussion.Chat.ID == 0 {
 		v.reload()
 	}
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 		if c := m.draft.Discussion.Chat; c.ID != 0 {
-			rows := []layout.Widget{manageHint(l.T("manage.linked")), v.row("group", iconGroups, c.Title, "", func() { m.leave(func() { p := m.info; p.Close(); p.manageOpen(c, false) }) })}
-			if m.draft.Can(model.AdminInfo) {
-				rows = append(rows, v.row("unlink", iconBlock, l.T("manage.unlink"), "", func() {
-					m.ask(l.T("manage.unlinkAsk"), l.T("manage.unlink"), func() { m.draft.Discussion = model.DiscussionGroup{}; m.back() })
+			icon, title := iconGroups, c.Title
+			if m.draft.Group() {
+				icon = iconKindChannel
+				if title == "" {
+					title = m.text(l, "addGroup")
+				}
+			}
+			rows := []layout.Widget{manageHint(m.text(l, "linked")), v.row("group", icon, title, "", func() { m.leave(func() { p := m.info; p.Close(); p.manageOpen(c, false) }) })}
+			if m.draft.CanEdit(model.ChannelLink) {
+				rows = append(rows, v.row("unlink", iconBlock, m.text(l, "unlink"), "", func() {
+					m.ask(m.text(l, "unlinkAsk"), m.text(l, "unlink"), func() {
+						m.draft.Discussion = model.DiscussionGroup{}
+						if m.draft.Group() {
+							m.draft.Linked = false
+							m.draft.JoinToSend = m.original.JoinToSend
+						}
+						m.back()
+					})
 				}))
 			}
 			return manageColumn(gtx, v.card(0, rows...))
@@ -107,12 +121,12 @@ func (m *managePage) selectDiscussion(g model.DiscussionGroup, l localization.Ca
 
 func channelPrices(maximum, current int) []int {
 	var values []int
-	for n := 0; n <= maximum; n += 1 {
-		values = append(values, n)
-		if n >= 1000 {
-			n += 99
-		} else if n >= 100 {
-			n += 9
+	// One-Star steps to 100, tens to 1,000, hundreds to 10,000.
+	// Keep the number of stops bounded even for larger server limits.
+	for n, step := int64(0), int64(1); n <= int64(maximum); n += step {
+		values = append(values, int(n))
+		if n == 100*step {
+			step *= 10
 		}
 	}
 	values = append(values, current, maximum)

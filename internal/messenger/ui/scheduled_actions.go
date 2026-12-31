@@ -59,12 +59,10 @@ func (v *scheduledView) actions(m model.Message) []menuAction {
 }
 
 type scheduledAction struct {
-	kind            menuAction
-	ids             []model.ScheduledID
-	modal           modal
-	cancel, confirm surface
-	schedule        scheduleDialog
-	done            <-chan error
+	kind menuAction
+	ids  []model.ScheduledID
+	messageConfirmation
+	schedule scheduleDialog
 	// carry is the caption another part of the album takes over.
 	carry *carriedCaption
 }
@@ -176,11 +174,29 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 	if !d.modal.Shown() {
 		return
 	}
+	title, action := l.Count("schedule.send_question", len(d.ids), nil), "schedule.send_now"
+	if d.kind == actionDelete {
+		title, action = l.Count("delete.sure", len(d.ids), nil), "menu.delete"
+	}
+	d.layout(gtx, l, title, action, func() { v.submit(model.Schedule{}) })
+}
+
+// messageConfirmation is shared by the scheduled and welcome sections.
+type messageConfirmation struct {
+	modal           modal
+	cancel, confirm surface
+	done            <-chan error
+}
+
+func (d *messageConfirmation) layout(gtx layout.Context, l localization.Catalog, title, action string, submit func()) {
+	if !d.modal.Shown() {
+		return
+	}
 	if !d.modal.closing && d.done == nil {
 		if d.cancel.Clicked(gtx) {
 			d.modal.Close()
 		} else if d.confirm.Clicked(gtx) {
-			v.submit(model.Schedule{})
+			submit()
 		}
 	}
 	d.modal.confirms(&d.confirm.click)
@@ -191,10 +207,6 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 		gtx.Constraints.Max.X = min(gtx.Dp(380), gtx.Constraints.Max.X)
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			title, action := l.Count("schedule.send_question", len(d.ids), nil), "schedule.send_now"
-			if d.kind == actionDelete {
-				title, action = l.Count("delete.sure", len(d.ids), nil), "menu.delete"
-			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, title, token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 0)

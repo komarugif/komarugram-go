@@ -99,7 +99,7 @@ func (p *invitePage) form(b model.ChannelInvite) {
 			return manageColumn(gtx, cards...)
 		}
 		var options []layout.Widget
-		if isNew && m.original.PublicName() == "" {
+		if isNew && !m.original.Group() && m.original.PublicName() == "" {
 			options = append(options, v.toggle("paid", l.T("manage.paid"), paid, func(on bool) {
 				paid = on
 				if on {

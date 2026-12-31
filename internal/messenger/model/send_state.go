@@ -28,7 +28,7 @@ func MessageSendState(m Message, kind ChatKind, readOutbox MessageID) SendState 
 		return SendFailed
 	case m.Sending:
 		return SendSending
-	case m.Scheduled != nil || !m.Outgoing || m.Post || m.Kind == MessageService || m.Streaming || m.LocalPremium && m.Key.MessageID < 0:
+	case m.WelcomeID != 0 || m.Ephemeral != nil || m.Scheduled != nil || !m.Outgoing || m.Post || m.Kind == MessageService || m.Streaming || m.LocalPremium && m.Key.MessageID < 0:
 		return SendNone
 	}
 	return sentState(m.Key.MessageID, kind, readOutbox)

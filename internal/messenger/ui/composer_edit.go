@@ -106,7 +106,16 @@ func (c *messageComposer) saveEdit(chat int64) {
 	entities := model.SortEntities(d.entities)
 	var save func(context.Context) error
 	editable := false
-	if m.Scheduled != nil {
+	if m.WelcomeID != 0 {
+		source, ok := c.source.(*welcomeHistory)
+		if !ok {
+			return
+		}
+		editable = model.EditableWelcome(m)
+		save = func(ctx context.Context) error {
+			return source.store.EditWelcome(ctx, chat, m.WelcomeID, text, entities)
+		}
+	} else if m.Scheduled != nil {
 		store, ok := c.source.(model.ScheduledMessagesStore)
 		if !ok {
 			return
@@ -207,7 +216,7 @@ func (p *chatPage) lastEditable() (model.Message, bool) {
 // album that has the caption, when the account may edit it.
 func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 	editor, ok := p.source.(model.MessageEditor)
-	if !ok && p.queue == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
+	if !ok && p.queue == nil && p.templates == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
 		return model.Message{}, false
 	}
 	parts := messageParts(m)
@@ -217,6 +226,9 @@ func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 			part = one
 			break
 		}
+	}
+	if p.templates != nil {
+		return part, model.EditableWelcome(part)
 	}
 	if p.queue != nil {
 		return part, part.Scheduled != nil && part.Scheduled.ID > 0 && model.EditableScheduled(part, p.kind)
@@ -239,6 +251,9 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 	for _, m := range p.messages {
 		for _, part := range messageParts(m) {
 			same := part.Key == d.editing.Key
+			if d.editing.WelcomeID != 0 {
+				same = part.WelcomeID == d.editing.WelcomeID
+			}
 			if part.Scheduled != nil && d.editing.Scheduled != nil {
 				// The rows of the queue may change their keys.
 				same = part.Scheduled.ID == d.editing.Scheduled.ID
@@ -258,8 +273,8 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 			}
 		}
 	}
-	if d.editing.Scheduled != nil && !found && !d.sending {
-		// The queue is loaded whole: it was sent or deleted.
+	if (d.editing.Scheduled != nil || d.editing.WelcomeID != 0) && !found && !d.sending {
+		// Both lists are loaded whole. The edited entry disappeared.
 		c.endEdit(chat)
 		p.toast.Show(l.T("composer.edit_deleted"))
 	}

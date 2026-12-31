@@ -35,6 +35,10 @@ import (
 	"gioui.org/widget"
 )
 
+// rightsRefresh is how often the rights in the open chat are read again.
+// What changes them comes in updates, except in a chat not joined.
+const rightsRefresh = 5 * time.Minute
+
 type messageDraft struct {
 	silent, restoring bool
 	inlineBefore      *draftBefore
@@ -81,6 +85,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	slow     slowModeButton
 	consent  previewConsent
 	sendMenu sendMenu
 	// fileEdits are the changes of messages' files on their way, and
@@ -179,6 +184,7 @@ type messageComposer struct {
 	loading                bool
 	loadCancel             context.CancelFunc
 	page                   model.PickerPage
+	groupPack              groupStickerPicker
 	pickerErr              error
 	// pickerToast tells, at the picker's bottom, why it could not load;
 	// pickerTold is the failure told last.
@@ -454,6 +460,10 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 // submitWith sends msg to chat. takesField tells that its text began as the
 // message field's, though msg is not one of the field: sent, it empties it.
 func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, takesField bool) {
+	if chat == c.chat && msg.Schedule.IsZero() && c.slow.block() {
+		c.invalidate()
+		return
+	}
 	d := c.draft(chat)
 	if err := c.checkMessage(chat, msg); err != nil {
 		d.err = err
@@ -464,6 +474,10 @@ func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, take
 	}
 	if d.reply != nil && msg.ReplyTo == 0 {
 		msg.ReplyTo = d.reply.Key.MessageID
+	}
+	if source, ok := c.source.(model.PrivateCommands); ok {
+		private, _ := source.PrivateCommand(chat, msg.Text)
+		msg.Private = private || msg.Private
 	}
 	if msg.Path != "" || msg.Files != nil {
 		msg.FFmpeg = c.ffmpegPath()
@@ -498,7 +512,10 @@ func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, take
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
-	if msg.Schedule.IsZero() {
+	if _, welcome := c.source.(*welcomeHistory); welcome {
+		c.sentJump = chat
+		c.invalidate()
+	} else if msg.Schedule.IsZero() {
 		c.noteSent(chat)
 	} else {
 		c.invalidate()
@@ -542,6 +559,9 @@ func (c *messageComposer) submitText() {
 // sendText sends what the field holds. What was refused for its date asks
 // for another: the same one would be refused again.
 func (c *messageComposer) sendText(gtx layout.Context, p *chatPage, d *messageDraft, l localization.Catalog) {
+	if d.editing == nil && (d.pending == nil || d.pending.Schedule.IsZero()) && c.slow.block() {
+		return
+	}
 	if d.pending == nil || !errors.Is(d.err, model.ErrScheduleTooSoon) || !c.canScheduleText(p, d) {
 		c.submitText()
 		return
@@ -572,6 +592,18 @@ func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
 	c.submit(c.chat, msg)
 }
 
+func (c *messageComposer) privateText(chat int64, text string, reply *model.Message) bool {
+	if reply != nil && reply.Ephemeral != nil {
+		return true
+	}
+	source, ok := c.source.(model.PrivateCommands)
+	if !ok {
+		return false
+	}
+	private, known := source.PrivateCommand(chat, text)
+	return private || !known
+}
+
 func (c *messageComposer) textChanged(d *messageDraft) {
 	next := d.editor.Text()
 	if next == d.text {
@@ -595,7 +627,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 			store.SendSecretTyping(c.chat)
 		}
 	}
-	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" {
+	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" && !c.privateText(c.chat, next, d.reply) {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
 }
@@ -605,6 +637,9 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 // picker; typing is told as the text changes. The store tells it again
 // only every few seconds, and only as far as Ghost Mode allows.
 func (c *messageComposer) tellAction(chat int64) {
+	if d := c.drafts[chat]; d != nil && c.privateText(chat, d.text, d.reply) {
+		return
+	}
 	g, ok := c.source.(model.GhostStore)
 	switch {
 	case !ok || c.queue != nil:
@@ -683,6 +718,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.resetGroupPack()
 		c.sendMenu = sendMenu{}
 		c.sendConfirm.modal.Hide()
 		c.cancelRecording()
@@ -701,6 +737,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		c.files.close()
 		c.wallet.close()
 	}
+	c.slow.update(gtx, chat, c.permissions(chat), c.queue != nil, l)
 	if c.wallet.Shown() {
 		if key := c.wallet.update(gtx, c.walletSender(chat) != nil); key != "" {
 			p.toast.Show(l.T(key))
@@ -708,7 +745,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		return
 	}
 	if c.nextRights.IsZero() || !gtx.Now.Before(c.nextRights) {
-		c.nextRights = gtx.Now.Add(time.Minute)
+		c.nextRights = gtx.Now.Add(rightsRefresh)
 		if source, ok := c.source.(model.SendPermissionsRefresher); ok {
 			go func() {
 				defer crash.Recover("send permissions", nil)
@@ -780,7 +817,12 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			} else if r.path != "" {
 				note := r.note
 				c.recorded[r.path] = true
-				c.submit(r.chat, model.OutgoingMessage{Path: r.path, Voice: &note})
+				if r.chat == chat && c.slow.active && c.recording == nil {
+					c.recording = &voiceRecording{chat: chat, ready: &r}
+					c.control.phase = recordReview
+				} else {
+					c.submit(r.chat, model.OutgoingMessage{Path: r.path, Voice: &note})
+				}
 			}
 		case p := <-c.voicePicks:
 			c.choosing = false
@@ -1302,7 +1344,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Telegram Desktop.
 		c.askDelete = nil
 		parts := []model.Message{*m}
-		if p.queue != nil {
+		if p.templates != nil {
+			p.templates.ask(parts, false)
+		} else if p.queue != nil {
 			p.queue.ask(gtx, actionDelete, parts)
 		} else {
 			p.openDeleteParts(gtx, parts, p.rightsFor(parts))
@@ -1401,6 +1445,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		}
 		event.Op(gtx.Ops, c)
 		scheduleText := c.canScheduleText(p, d)
+		far := c.farSlotOf(p, chat, d)
 		// Square slots put the icons' circles at the centers of the
 		// capsule's rounded ends, as far from its edges across as along.
 		iconWidth := barSlot(gtx, s)
@@ -1410,6 +1455,12 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				rights := c.permissions(chat)
 				disabled := click == &c.attach && (d.editing == nil && len(c.attachmentOrder()) == 0 || d.editing != nil && c.editingFile(d) == nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
+				if click == &c.send && c.slow.active && (c.recording != nil || far == farWrite || far == farSlow) {
+					if scheduleText && !d.sending {
+						defer c.sendMenu.target(gtx, size)
+					}
+					return c.slow.layout(gtx, &c.control.tips)
+				}
 				if disabled {
 					gtx = gtx.Disabled()
 				}
@@ -1464,7 +1515,6 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		if !c.textOnly() {
 			button(0, &c.attach, iconAttach, l.T("composer.attach"))
 		}
-		far := c.farSlotOf(p, chat, d)
 		fieldLeft, fieldRight := c.fieldSides(gtx, p, chat, d, s.X, iconWidth)
 		// A bot's menu button, which opens its Mini App, is beside the
 		// clip.
@@ -1484,6 +1534,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		case farStop:
 			c.forgetFar()
 			button(s.X-iconWidth, &c.stopDraft, iconStop, l.T("rich.stop_draft"))
+		case farSlow:
+			c.forgetFar()
+			button(s.X-iconWidth, &c.send, iconSend, l.T("composer.send"))
 		case farRecord:
 			name := "record.voice"
 			if c.videoMode() {
@@ -1498,7 +1551,16 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			if d.err != nil && d.pending != nil {
 				label = l.T("composer.retry")
 			}
-			button(s.X-iconWidth, &c.send, c.farIcon(gtx, chat, true), label)
+			icon := c.farIcon(gtx, chat, true)
+			if source, ok := c.source.(model.PrivateCommands); ok {
+				if private, _ := source.PrivateCommand(chat, d.text); private || d.reply != nil && d.reply.Ephemeral != nil {
+					icon = iconPrivacy
+					if !d.sending && d.err == nil {
+						label = l.T("ephemeral.send")
+					}
+				}
+			}
+			button(s.X-iconWidth, &c.send, icon, label)
 		default:
 			c.forgetFar()
 			smileAt = s.X - iconWidth
@@ -1549,6 +1611,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
 			hint := l.T("composer.message")
+			if p.templates != nil {
+				hint = l.T("welcome.placeholder")
+			}
 			if p.secret != nil {
 				hint = l.T("secret_chat.message")
 			}
@@ -1781,6 +1846,9 @@ func (c *messageComposer) attachmentOrder() []int {
 	}
 	var actions []int
 	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if _, ok := c.source.(*welcomeHistory); ok {
+			return []int{0, 1}
+		}
 		if model.IsSecretDialog(c.chat) {
 			return []int{0, 1, attachContact, attachPlace}
 		}

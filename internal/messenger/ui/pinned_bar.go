@@ -94,8 +94,15 @@ func (p *chatPage) bottomMessage() model.MessageID {
 	}
 	// Drafts bots stream and messages on their way are not messages to
 	// read.
-	for last > 0 && p.messages[last].Local() {
+	for last >= 0 && p.messages[last].Local() {
+		// All rows before a message of the basic group belong to it too.
+		if p.messages[last].MigratedID != 0 {
+			return 0
+		}
 		last--
+	}
+	if last < 0 {
+		return 0
 	}
 	// An album is drawn as its first message: its newest is its last.
 	id := p.messages[last].Key.MessageID

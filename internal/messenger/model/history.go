@@ -125,6 +125,10 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 // ContentRevision must change when anything affecting layout changes (an edit,
 // media metadata becoming available, reply preview update, and so on).
 type Message struct {
+	// Ephemeral belongs to this session only, with a local row id.
+	Ephemeral *Ephemeral `json:"-"`
+	// WelcomeID is a template ID, never an ordinary history message ID.
+	WelcomeID int `json:"-"`
 	// Scheduled is set only on display copies in the scheduled messages page.
 	Scheduled *ScheduledMessage `json:"-"`
 	WebPage   *WebPreview       `json:",omitempty"`
@@ -262,14 +266,16 @@ type Message struct {
 	// message as it is among them, in the history of its edits (Versions):
 	// the id of that message, whose own is made up.
 	VersionOf MessageID `json:"-"`
+	// MigratedID is the original id of a basic group's read-only row in
+	// its successor's list. Only the view uses a separate row number.
+	MigratedID MessageID `json:"-"`
 }
 
-// Local reports whether m is not a message of Telegram's yet, but one the
-// client shows on its own: a draft a bot streams, a message on its way, or
-// a version of an edited one.
+// Local reports whether m is a row the client shows on its own, such as a
+// bot's draft, a pending send, an edit or a row from the previous group.
 // It is not one to reply to, select or keep the layout of.
 func (m Message) Local() bool {
-	return m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.LocalPremium && m.Key.MessageID < 0
+	return m.Ephemeral != nil || m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.MigratedID != 0 || m.LocalPremium && m.Key.MessageID < 0
 }
 
 // GeneralTopic is the id of the topic every forum has, whose messages have

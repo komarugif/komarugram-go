@@ -16,7 +16,9 @@ func (s *Store) JournalRevision(int64) uint64 { return 1 }
 
 func (s *Store) AdminRevision(int64) uint64 { return 1 }
 
-func (s *Store) AdminLogAvailable(chat int64) bool { return chat == 3 || chat == 8 }
+func (s *Store) AdminLogAvailable(chat int64) bool {
+	return chat == 3 || chat == 8 || chat == DemoForum || chat == DemoUpgradedGroup || chat == DemoLargeGroup || chat == DemoGigaAdmin
+}
 
 func (s *Store) journalMessage(chat int64, id model.MessageID, text string, ago time.Duration) *model.Message {
 	m := &model.Message{Key: model.MessageKey{ChatID: chat, MessageID: id}, Date: s.created.Add(-ago), Text: text, SenderName: "Игорь", SenderID: 9, Kind: model.MessageText}

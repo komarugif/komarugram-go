@@ -50,7 +50,7 @@ func forwardedMessages(parts []model.Message, from model.ForwardSource, options 
 			options := options
 			options.DropAuthor = true
 			f = m.Forwarded(from, options)
-		case m.Key.MessageID < 0: // a story
+		case m.Key.MessageID < 0 && m.Ephemeral == nil: // a story
 			f = m.Forwarded(from, model.ForwardOptions{DropAuthor: true})
 			f.StoryOf = model.StoryOf(m, m.SenderName)
 		default:

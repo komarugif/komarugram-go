@@ -107,6 +107,7 @@ func (s *Store) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.
 		Items:     s.pickerItems(ctx, pack.Documents),
 		Installed: installed && !pack.Set.Archived,
 		Emoji:     pack.Set.Emojis,
+		Masks:     pack.Set.Masks,
 	}
 	s.cacheStickerSet(ctx, ref, set)
 	return set, nil

@@ -116,7 +116,7 @@ func (s *Store) editScheduled(ctx context.Context, chat int64, id model.Schedule
 				return err
 			}
 			if projection.LocalEmoji {
-				projection.EmojiLocal = s.localEmojiKinds(ctx, edit.Entities)
+				projection.EmojiLocal = s.localEmojiKinds(ctx, peer.key(), edit.Entities)
 			}
 			req.SetMessage(*edit.Text)
 			req.SetEntities(inputEntities(projection.wireEntities(edit.Entities)))

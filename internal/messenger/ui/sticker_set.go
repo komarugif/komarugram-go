@@ -40,12 +40,13 @@ type stickerSetResult struct {
 }
 
 type stickerSetDialog struct {
-	menus menuPreferences
-	modal modal
-	hover hoverPlay
-	ref   model.StickerSetRef
-	pack  *model.StickerSet
-	chat  int64
+	previewOnly bool // A preview in group settings cannot send or change personal packs.
+	menus       menuPreferences
+	modal       modal
+	hover       hoverPlay
+	ref         model.StickerSetRef
+	pack        *model.StickerSet
+	chat        int64
 	// busy is set while there is no set to show: it loads, or an action
 	// over it, a saving or the search of its author, goes on.
 	busy bool
@@ -322,14 +323,14 @@ func (d *stickerSetDialog) layout(gtx layout.Context, p *chatPage, l localizatio
 		}
 	}
 	if !d.working() && !d.modal.closing {
-		if d.pack != nil && d.action.Clicked(gtx) {
+		if !d.previewOnly && d.pack != nil && d.action.Clicked(gtx) {
 			d.change(p, !d.pack.Installed)
 		}
 		if d.pack == nil && d.retry.Clicked(gtx) {
 			d.fetch(p)
 		}
 	}
-	if d.pack != nil && d.pack.Installed {
+	if d.previewOnly || d.pack != nil && d.pack.Installed {
 		// The other button removes the set.
 		d.modal.confirms(&d.close.click)
 	} else {
@@ -397,7 +398,7 @@ func (d *stickerSetDialog) layout(gtx layout.Context, p *chatPage, l localizatio
 							return textButton(gtx, &d.close, l.T("stickers.close"))
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if d.busy {
+							if d.busy || d.previewOnly && d.pack != nil {
 								return layout.Dimensions{}
 							}
 							if d.pack == nil {
@@ -516,7 +517,7 @@ func (d *stickerSetDialog) cell(gtx layout.Context) image.Point {
 // canChoose reports whether an item may be sent to, or inserted into the
 // draft of, the dialog's chat.
 func (d *stickerSetDialog) canChoose(p *chatPage) bool {
-	if p.composer == nil || p.frozen.Frozen() {
+	if d.previewOnly || p.composer == nil || p.frozen.Frozen() {
 		return false
 	}
 	kind := model.SendSticker

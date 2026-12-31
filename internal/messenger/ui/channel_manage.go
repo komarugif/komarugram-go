@@ -4,6 +4,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gio-mw/wdk"
@@ -17,6 +18,9 @@ import (
 )
 
 type managePage struct {
+	communityToast  func(string)
+	openPack        func() *groupStickerEditor
+	welcome         welcomeRead
 	pendingCopy     string
 	pendingShare    string
 	menu            manageMenu
@@ -32,12 +36,12 @@ type managePage struct {
 	title, about    *textField
 	// titleRead and aboutRead are the fields' texts as they were filled in,
 	// which a field may keep otherwise than Telegram has them.
-	titleRead, aboutRead string
-	saving               bool
-	question             modal
-	yes, no, stay        surface
-	prompt, positive     string
-	accept, decline      func()
+	titleRead, aboutRead  string
+	saving, awaitingGroup bool
+	question              modal
+	yes, no, stay         surface
+	prompt, positive      string
+	accept, decline       func()
 }
 
 type manageSection struct {
@@ -68,7 +72,37 @@ type manageSection struct {
 
 func canManage(store any, id int64, kind model.ChatKind) bool {
 	s, ok := store.(model.ChannelManager)
-	return ok && kind == model.KindChannel && s.CanManage(id)
+	if !ok || kind != model.KindChannel && kind != model.KindGroup {
+		return false
+	}
+	actual, allowed := s.ManageKind(id)
+	return allowed && kind == actual
+}
+
+// manageText also works before the full peer arrives, in the menu and header.
+func manageText(l localization.Catalog, kind model.ChatKind, key string) string {
+	return l.T(manageKey(l, kind, key))
+}
+
+func manageKey(l localization.Catalog, kind model.ChatKind, key string) string {
+	if strings.HasPrefix(key, "community.") {
+		return key
+	}
+	if kind == model.KindGroup {
+		name := "manage_group." + key
+		if l.T(name) != name {
+			return name
+		}
+	}
+	return "manage." + key
+}
+
+func (m *managePage) format(l localization.Catalog, key string, args map[string]string) string {
+	return l.Format(manageKey(l, m.info.chat.Kind, key), args)
+}
+
+func (m *managePage) text(l localization.Catalog, key string) string {
+	return manageText(l, m.info.chat.Kind, key)
 }
 
 func (p *chatInfo) canManage() bool {
@@ -107,8 +141,12 @@ func (p *chatInfo) openManagement() {
 	m.read()
 }
 
+func newManageSection(key string) *manageSection {
+	return &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
+}
+
 func (m *managePage) push(key string) *manageSection {
-	v := &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
+	v := newManageSection(key)
 	m.stack = append(m.stack, v)
 	m.info.invalidate()
 	return v
@@ -123,6 +161,10 @@ func (m *managePage) back() {
 	if m.busy() {
 		return
 	}
+	if len(m.stack) == 1 && m.info.chat.Kind == model.KindCommunity {
+		m.info.Close()
+		return
+	}
 	if len(m.stack) == 1 && m.dirty() {
 		m.leave(m.info.stopManagement)
 		return
@@ -135,6 +177,11 @@ func (m *managePage) back() {
 		m.info.stopManagement()
 	} else {
 		m.stack = m.stack[:len(m.stack)-1]
+		// Leaving a failed post-conversion read cannot expose an editor
+		// backed by the obsolete basic group rights.
+		if m.awaitingGroup {
+			m.adoptGroup(m.id, nil)
+		}
 	}
 	m.info.invalidate()
 }
@@ -179,6 +226,15 @@ func (m *managePage) read() {
 	m.revision = m.store.ManageRevision(m.id)
 	again := m.ready
 	manageJob(m, func(ctx context.Context) (model.ChannelManage, error) { return m.store.ChannelManage(ctx, m.id) }, func(data model.ChannelManage, err error, l localization.Catalog) {
+		if s, ok := m.store.(model.GroupMigration); ok {
+			if to := s.MigratedGroup(m.id); to != 0 {
+				if again {
+					m.takeFields()
+				}
+				m.adoptGroup(to, nil)
+				return
+			}
+		}
 		if again && err != nil {
 			return
 		}
@@ -197,14 +253,28 @@ func (m *managePage) read() {
 			m.fillFields()
 			return
 		}
-		m.original, m.draft, m.ready = data, data, true
-		m.title, m.about = manageField("", 128), manageField("", 255)
-		// Before its text: a field of one line has no line breaks.
-		m.about.editor.SingleLine = false
-		m.about.editor.Submit = false
-		m.fillFields()
+		m.original, m.draft = data, data
+		m.initFields()
+		if s, ok := m.store.(model.CommunityManager); ok && data.CanLinkCommunity() {
+			if linked := s.LinkedCommunity(m.id); linked != 0 && s.Community(linked).Title == "" {
+				s.OpenCommunity(linked)
+			}
+		}
+		if open := m.openPack; open != nil {
+			m.openPack = nil
+			open()
+		}
 	})
 	m.top().soft = again
+}
+
+func (m *managePage) initFields() {
+	m.ready = true
+	m.title, m.about = manageField("", 128), manageField("", 255)
+	// Before its text: a field of one line has no line breaks.
+	m.about.editor.SingleLine = false
+	m.about.editor.Submit = false
+	m.fillFields()
 }
 
 // fillFields shows the title and the description of the channel as read.
@@ -224,7 +294,7 @@ func setManageField(f *textField, text string) {
 
 func (m *managePage) failed(err error, l localization.Catalog) {
 	m.top().problem = err
-	m.info.modal.Toast(linksErrorText(err, l))
+	m.toast(err, l)
 }
 
 func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
@@ -348,15 +418,25 @@ func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, 
 func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p, v := m.info, m.top()
 	actions := m.peopleRows(l)
+	if store, ok := m.store.(model.WelcomeMessagesStore); ok && m.draft.Can(model.AdminWelcome) && p.manageWelcome != nil {
+		m.welcome.sync(store, m.id, p.invalidate)
+		actions = append([]layout.Widget{v.row("welcome", iconMessages, l.T("manage.welcome"), m.welcome.preview(l), func() {
+			m.leave(func() {
+				c := p.chat
+				p.Close()
+				p.manageWelcome(c, m.welcome)
+			})
+		})}, actions...)
+	}
 	if m.draft.Can(model.AdminInfo) {
 		actions = append([]layout.Widget{m.reactionRow(l)}, actions...)
 	}
 	var remove layout.Widget
-	if s, ok := p.source.(model.AdminLogStore); ok && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
+	if s, ok := p.source.(model.AdminLogStore); ok && m.draft.Kind != model.BasicGroup && (!m.draft.Group() || m.draft.Admin || m.draft.Creator) && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
 		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))
 	}
 	if m.draft.Creator && p.manageDelete != nil {
-		remove = v.card(3, v.row("delete", iconDelete, l.T("manage.delete"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageDelete(c) }) }))
+		remove = v.card(3, v.row("delete", iconDelete, m.text(l, "delete"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageDelete(c) }) }))
 	}
 	var fields layout.Widget
 	var settings []layout.Widget
@@ -368,20 +448,38 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 				key = "restricted"
 			}
 		}
-		settings = append(settings, v.row("type", iconSettings, l.T("manage.type"), l.T("manage."+key), func() { m.openType(nil) }))
+		settings = append(settings, v.row("type", iconSettings, m.text(l, "type"), m.text(l, key), func() { m.openType(nil) }))
 	}
-	if m.draft.Can(model.AdminInfo) || m.draft.Discussion.Chat.ID != 0 {
+	if m.draft.Discussion.Chat.ID != 0 || !m.draft.Group() && m.draft.Can(model.AdminInfo) {
 		name := m.draft.Discussion.Chat.Title
 		if name == "" {
-			name = l.T("manage.addGroup")
+			name = m.text(l, "addGroup")
 		}
-		settings = append(settings, v.row("discussion", iconDiscussion, l.T("manage.discussion"), name, m.discussion))
+		settings = append(settings, v.row("discussion", iconDiscussion, m.text(l, "discussion"), name, m.discussion))
 	}
-	if m.draft.Can(model.AdminInfo) {
+	if m.draft.EditorRules().CanEdit(model.ChannelHistory) {
+		settings = append(settings, v.row("historyVisibility", iconHistory, m.text(l, "historyRow"), m.historyLabel(l, m.draft.HiddenHistory), m.historyVisibility))
+	}
+	if m.draft.EditorRules().ShowsForum() {
+		settings = append(settings, m.forumRows(l)...)
+	}
+	if m.draft.CanEditInfo() {
 		fields = m.fields(l)
+	}
+	if m.draft.CanEdit(model.ChannelDirect) {
 		settings = append(settings, m.directRow(l))
+	}
+	if _, ok := m.store.(model.ChannelLook); ok && m.draft.CanEditLook() {
 		settings = append(settings, v.row("look", iconPalette, l.T("manage.look"), "", func() { m.look() }))
+	}
+	if m.draft.CanEdit(model.ChannelDirect) {
 		settings = append(settings, m.options(l)...)
 	}
-	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), remove)
+	var stickers layout.Widget
+	if m.canSetStickers() {
+		stickers = v.card(4, func(gtx layout.Context) layout.Dimensions { return layoutHeading(gtx, m.text(l, "groupStickers")) },
+			v.row("stickerSet", iconEditSticker, m.text(l, "chooseStickers"), m.draft.Stickers.Title, func() { m.groupStickers() }),
+			manageHint(m.text(l, "stickerHint")))
+	}
+	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), stickers, m.communityCard(l), remove)
 }

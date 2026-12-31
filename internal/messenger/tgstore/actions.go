@@ -16,6 +16,15 @@ func channelRights(ch *tg.Channel) peerRights {
 	r := peerRights{Known: !ch.Min, Creator: ch.Creator, NoForwards: ch.Noforwards, Broadcast: ch.Broadcast, Delete: ch.Creator, Post: ch.Creator, Left: ch.Left, InNews: ch.Broadcast && ch.Left && ch.InNews, JoinToSend: ch.JoinToSend, JoinRequest: ch.JoinRequest, Gigagroup: ch.Gigagroup, HasDiscussion: ch.HasLink, AutoTranslation: ch.Autotranslation}
 	_, admin := ch.GetAdminRights()
 	r.Admin = ch.Creator || admin
+	r.Megagroup, r.Forum = ch.Megagroup, ch.Forum
+	if ch.Megagroup {
+		r.HasGeo, r.ForumTabs, r.ForumSidebar = ch.HasGeo, ch.ForumTabs, ch.ForumSidebar
+		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+		r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
+		r.TagBlocked = ch.BannedRights.EditRank || ch.BannedRights.ViewMessages
+		r.InviteBlocked = ch.BannedRights.InviteUsers || ch.BannedRights.ViewMessages
+	}
+	r.InfoBlocked = ch.HasGeo || channelUsername(ch) != "" || ch.BannedRights.ChangeInfo || ch.BannedRights.ViewMessages
 	r.Management = adminRights(ch.AdminRights)
 	r.Delete = r.Delete || ch.AdminRights.DeleteMessages
 	r.Post = r.Post || ch.AdminRights.PostMessages
@@ -23,7 +32,7 @@ func channelRights(ch *tg.Channel) peerRights {
 	r.Until = int64(ch.BannedRights.UntilDate)
 	r.Muted = ch.Left || ch.Broadcast && !r.Post
 	r.Banned = !r.Admin && (r.Default|r.Personal)&model.SendText != 0
-	r.ChangeInfo = channelChangesInfo(ch)
+	r.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
 	if ch.Broadcast && ch.BroadcastMessagesAllowed && ch.LinkedMonoforumID != 0 {
 		r.DirectMessagesID = peerID(&tg.PeerChannel{ChannelID: ch.LinkedMonoforumID})
 	}
@@ -47,6 +56,11 @@ func (s *Store) MessageRights(chat int64, msgs []model.Message) model.MessageRig
 	s.history.mu.Unlock()
 	if len(msgs) == 0 {
 		return model.MessageRights{}
+	}
+	if len(msgs) == 1 && msgs[0].Ephemeral != nil {
+		m := msgs[0]
+		copyable := !peer.Rights.NoForwards && !m.NoForwards && !m.Ephemeral.Anchored
+		return model.MessageRights{Delete: known, Forward: copyable, Save: copyable}
 	}
 	r := model.MessageRights{Forward: !peer.Rights.NoForwards, Save: !peer.Rights.NoForwards, Delete: known, Revoke: known}
 	channel := peer.Kind == "channel"

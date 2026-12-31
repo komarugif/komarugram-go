@@ -108,7 +108,7 @@ type rowMoves struct {
 	// parts are of the rows that got more than they had from the message
 	// that left before them.
 	parts map[model.MessageID]rowParts
-	// ordered is set on the page of scheduled messages, whose negative IDs
+	// ordered is set for scheduled and welcome messages, whose negative IDs
 	// go up as the others do.
 	ordered bool
 }
@@ -141,12 +141,14 @@ func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.R
 	source, ok := p.source.(model.ErasedMessages)
 	if p.queue != nil {
 		source, ok = &p.queue.history, true
+	} else if p.templates != nil {
+		source, ok = &p.templates.history, true
 	}
 	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) || !p.restored || p.heights == nil || env != p.env {
 		return nil, nil, 0
 	}
 	// An expiry and an arrival can share the same private snapshot.
-	if len(next) >= len(p.messages) && (p.secret == nil || len(p.secret.data.erased) == 0) {
+	if len(next) >= len(p.messages) && p.templates == nil && (p.secret == nil || len(p.secret.data.erased) == 0) {
 		return nil, nil, 0
 	}
 	above := len(p.above)
@@ -192,7 +194,7 @@ func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.R
 		if r == nil || r.bodySize.X <= 0 || r.bodySize.Y <= 0 || m.Local() && p.queue == nil || m.Deleted {
 			continue
 		}
-		if p.queue == nil && (p.kind == model.KindGroup || p.kind == model.KindBot) && gtx.Now.Sub(m.Date) < leaveMinAge {
+		if p.queue == nil && p.templates == nil && (p.kind == model.KindGroup || p.kind == model.KindBot) && gtx.Now.Sub(m.Date) < leaveMinAge {
 			continue
 		}
 		erased := true
@@ -233,7 +235,7 @@ func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, olds map[mod
 	if dissolves {
 		hold = leaveHold
 	}
-	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: olds, shifts: map[model.MessageID]int{}, parts: map[model.MessageID]rowParts{}, ordered: p.queue != nil}
+	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: olds, shifts: map[model.MessageID]int{}, parts: map[model.MessageID]rowParts{}, ordered: p.queue != nil || p.templates != nil}
 	p.placeMoves(false)
 	for _, lv := range p.leavings {
 		// The rows move to other places, not the history under those
@@ -254,9 +256,9 @@ func (p *chatPage) placeMoves(exact bool) {
 	above := len(p.above)
 	pos := p.list.Position
 	base := p.heights.Prefix(pos.First) + int64(pos.Offset)
-	if end := max(0, p.heights.Total()-int64(p.viewHeight)); !exact && (!pos.BeforeEnd || base > end) {
-		// At its end, the history ends at the bottom of the view; and
-		// shorter by a row, it does not scroll past that.
+	if end := p.heights.Total() - int64(p.viewHeight); !exact && (!pos.BeforeEnd || base > end) {
+		// Gio bottom-aligns a short ScrollToEnd list with a negative
+		// offset. Keep it when predicting the first frame after deletion.
 		base = end
 	}
 	clear(m.shifts)
@@ -338,7 +340,7 @@ func (m *rowMoves) near(id model.MessageID) int {
 	// Messages on their way, of negative IDs, are after the others.
 	order := func(id model.MessageID) int64 {
 		if m.ordered {
-			return int64(id) - scheduledRowBase
+			return int64(id) - overlayRowBase
 		}
 		if id < 0 {
 			return math.MaxInt64/2 - int64(id)

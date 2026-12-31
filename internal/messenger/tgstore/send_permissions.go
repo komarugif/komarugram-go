@@ -38,32 +38,24 @@ func bannedKinds(b tg.ChatBannedRights) model.SendKind {
 func groupRights(ch *tg.Chat) peerRights {
 	_, admin := ch.GetAdminRights()
 	r := peerRights{Known: true, Creator: ch.Creator, Left: ch.Left || ch.Deactivated, NoForwards: ch.Noforwards, Delete: ch.Creator || ch.AdminRights.DeleteMessages, Muted: ch.Left || ch.Deactivated, Admin: ch.Creator || admin}
+	r.Management = adminRights(ch.AdminRights)
+	r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+	r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
 	if !r.Admin {
 		r.Default = bannedKinds(ch.DefaultBannedRights)
 	}
 	// Telegram Desktop's ChatData::canEditInformation.
-	r.ChangeInfo = !r.Left && (ch.Creator || ch.AdminRights.ChangeInfo || !ch.DefaultBannedRights.ChangeInfo)
+	r.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
 	return r
 }
 
-// channelChangesInfo tells whether the account may change a channel's or a
-// supergroup's photo, title and about, as Telegram Desktop's
-// ChannelData::canEditInformation: a channel's admin with the right; in a
-// supergroup also a member everyone's rights and the account's own let, a public
-// one's members never. Boosts that lift everyone's rights are not counted.
-func channelChangesInfo(ch *tg.Channel) bool {
-	if ch.Creator || ch.AdminRights.ChangeInfo {
-		return true
-	}
-	if ch.Broadcast || ch.Left {
-		return false
-	}
-	public := ch.Username != "" || len(ch.Usernames) > 0
-	if ch.DefaultBannedRights.ChangeInfo || public {
-		return false
-	}
-	return !ch.BannedRights.ChangeInfo
+// setChangeInfo also runs for a change to the group's default permissions
+// without a new chat object. Admin rights override both kinds of restriction.
+func (r *peerRights) setChangeInfo(restricted bool) {
+	r.ChangeInfo = r.Known && !r.Left && !r.Monoforum && (r.Creator || r.Management&model.AdminInfo != 0 ||
+		!r.Broadcast && !restricted && !r.InfoBlocked)
 }
+
 func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	if model.IsSecretDialog(chat) {
 		return model.SendPermissions{Unavailable: true}
@@ -72,9 +64,23 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	chat = s.realChat(chat)
 	s.history.mu.Lock()
 	peer, known := s.history.peers[chat]
-	s.history.mu.Unlock()
 	r := peer.Rights
-	p := model.SendPermissions{Unavailable: !known || !r.Known && peer.Kind != "user", Broadcast: r.Broadcast, Default: r.Default, Personal: r.Personal, Until: r.Until, DiscussionID: r.DiscussionID, DirectMessagesID: r.DirectMessagesID}
+	// Queueing a message blocks another immediate send, but its local
+	// timestamp cannot tell us when Telegram will accept it.
+	pending := false
+	if r.slowModeApplies() && r.SlowModeSeconds > 0 {
+		for _, message := range s.history.pending.list {
+			if message.scheduled || message.msg.SendError != "" {
+				continue
+			}
+			if group, _ := s.history.threadChat(message.chat); group == chat {
+				pending = true
+				break
+			}
+		}
+	}
+	s.history.mu.Unlock()
+	p := model.SendPermissions{Unavailable: !known || !r.Known && peer.Kind != "user", Broadcast: r.Broadcast, Gigagroup: r.Gigagroup, Default: r.Default, Personal: r.Personal, Until: r.Until, DiscussionID: r.DiscussionID, DirectMessagesID: r.DirectMessagesID}
 	if r.HasDiscussion && p.DiscussionID == 0 {
 		p.DiscussionID = -1
 	}
@@ -84,10 +90,17 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	if r.Admin {
 		p.Default, p.Personal = 0, 0
 	}
+	if r.slowModeApplies() && r.SlowModeSeconds > 0 {
+		p.SlowModeSeconds = r.SlowModeSeconds
+		p.SlowModePending = pending
+		if !pending && r.SlowModeUntil > 0 {
+			p.SlowModeUntil = time.Unix(r.SlowModeUntil, 0).Add(-s.serverOffset())
+		}
+	}
 	if r.Unrestricted {
 		p.Default = 0
 	}
-	if p.Default != 0 {
+	if p.Default != 0 && !r.Gigagroup {
 		p.BoostsToLift = r.BoostsToLift
 	}
 	if r.Broadcast {
@@ -162,7 +175,7 @@ func (s *Store) Discussion(ctx context.Context, chat int64) (model.Chat, error) 
 	if peer.Kind != "channel" {
 		return model.Chat{}, errors.New("not a channel")
 	}
-	full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 	if err != nil {
 		return model.Chat{}, err
 	}
@@ -181,7 +194,36 @@ func (s *Store) Discussion(ctx context.Context, chat int64) (model.Chat, error) 
 	return group.withMetadata(model.Chat{ID: id}), nil
 }
 
+func (r *peerRights) setDiscussion(linked int64) {
+	r.HasDiscussion = linked != 0
+	r.DiscussionID = 0
+	if r.HasDiscussion {
+		r.DiscussionID = peerID(&tg.PeerChannel{ChannelID: linked})
+	}
+}
+
+func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
+	r.setDiscussion(f.LinkedChatID)
+	if f.SlowmodeNextSendDate > 0 || r.SlowModeSeconds != f.SlowmodeSeconds || f.SlowmodeSeconds == 0 {
+		r.SlowModeUntil = int64(f.SlowmodeNextSendDate)
+	}
+	r.SlowModeSeconds = f.SlowmodeSeconds
+	r.Unrestricted = f.BoostsUnrestrict > 0 && f.BoostsApplied >= f.BoostsUnrestrict
+	r.BoostsToLift = max(0, f.BoostsUnrestrict-f.BoostsApplied)
+	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername
+	r.setStickers(groupStickerSet(f))
+	r.setGroupEmoji(groupEmojiSet(f))
+	r.CanSetStickers = f.CanSetStickers
+	r.PaidMessagesAvailable = f.PaidMessagesAvailable
+}
+
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
+	return s.refreshPermissions(ctx, chat, false)
+}
+
+// refreshPermissions reads the full chat; fresh, not from an answer of a
+// moment ago, for what is decided by it or follows the account's own change.
+func (s *Store) refreshPermissions(ctx context.Context, chat int64, fresh bool) error {
 	chat = s.realChat(chat)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
@@ -191,7 +233,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	var full *tg.MessagesChatFull
 	switch peer.Kind {
 	case "channel":
-		full, err = api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err = s.askFullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}, fresh)
 	case "chat":
 		full, err = api.MessagesGetFullChat(ctx, peer.ID)
 	default:
@@ -201,19 +243,20 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		return err
 	}
 	s.rememberPeers(full.Users, full.Chats)
+	switch f := full.FullChat.(type) {
+	case *tg.ChatFull:
+		s.rememberCommands(chat, f.BotInfo)
+	case *tg.ChannelFull:
+		s.rememberCommands(chat, f.BotInfo)
+	}
 	if c, ok := full.FullChat.(*tg.ChannelFull); ok {
+		s.rememberPredecessor(peer, c)
 		s.rememberGiftChannel(chat, c)
 		s.history.mu.Lock()
 		p := s.history.peers[chat]
 		p.Metadata.rememberCount(c.GetParticipantsCount())
 		p.Rights.CanViewStats, p.Rights.StatsDC = c.CanViewStats, c.StatsDC
-		p.Rights.DiscussionID = 0
-		if c.LinkedChatID != 0 {
-			p.Rights.DiscussionID = peerID(&tg.PeerChannel{ChannelID: c.LinkedChatID})
-		}
-		p.Rights.HasDiscussion = c.LinkedChatID != 0
-		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
-		p.Rights.BoostsToLift = max(0, c.BoostsUnrestrict-c.BoostsApplied)
+		p.Rights.setGroupInfo(c)
 		s.history.setPeer(chat, p)
 		s.history.mu.Unlock()
 	}

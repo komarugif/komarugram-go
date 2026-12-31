@@ -45,6 +45,7 @@ const (
 	pageOverNone pageOver = iota
 	pageOverEdits
 	pageOverScheduled
+	pageOverWelcome
 	pageOverJournal
 	pageOverStatsPost
 )

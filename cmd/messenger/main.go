@@ -72,7 +72,7 @@ func main() {
 	demoChats := flag.Int("demo-chats", 0, "run on demo data with this many generated chats added")
 	demoPanic := flag.Bool("demo-panic", false, "show the recovered-panic dialog once on demo data")
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
-	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
+	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, ephemeral for private bot replies, gigagroup for the three broadcast group roles, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
 	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
 	demoDir := flag.String("demo-dir", os.Getenv("KOMARUGRAM_DEMO_DIR"), "on demo data, show the files of this directory: in a chat of their own (-demo-open dir), its stickers in the picker, and a file named as one of the demo's (stickers/sample.tgs, stickers/circle.webm, video.mp4) in its place (default: $KOMARUGRAM_DEMO_DIR)")
 	demoSettings := flag.String("demo-settings", "", "on demo data, take the settings from this JSON file over the defaults, in memory alone: settings.json's form, {\"global\": {...}, \"accounts\": {\"\": {...}}} (the demo's account is \"\"), with only what it changes; -demo-settings-defaults prints them all")
@@ -900,6 +900,14 @@ func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error)
 			key.MessageID = model.MessageID(n)
 		}
 		return key, nil
+	}
+	if value == "ephemeral" {
+		store.AddEphemeral()
+		return model.MessageKey{ChatID: mockstore.DemoEphemeral}, nil
+	}
+	if value == "gigagroup" {
+		store.AddGigagroups()
+		return model.MessageKey{ChatID: mockstore.DemoLargeGroup}, nil
 	}
 	if value == "dir" {
 		if !store.HasDir() {

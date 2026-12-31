@@ -41,11 +41,13 @@ type sharedResult struct {
 	err        error
 }
 type chatInfo struct {
-	manage       *managePage
-	photo        photoChange
-	manageEdit   surface
-	manageOpen   func(model.Chat, bool)
-	manageDelete func(model.Chat)
+	manage        *managePage
+	photo         photoChange
+	manageEdit    surface
+	members       settingsItem
+	manageOpen    func(model.Chat, bool)
+	manageWelcome func(model.Chat, welcomeRead)
+	manageDelete  func(model.Chat)
 	// askBoosts tells that a channel lacks a level, and asks for boosts; nil
 	// where there are none.
 	askBoosts func(model.Chat, boostNeed)
@@ -354,6 +356,9 @@ func (p *chatInfo) Open(c model.Chat) {
 	p.cover = coverState{}
 	p.fades = coverFades{places: shuffledPlaces()}
 	p.motion = coverMotion{}
+	if c.Kind == model.KindCommunity {
+		return
+	}
 	// The profile known last shows at once, without fading in; Telegram's
 	// replaces it when it comes.
 	if p.profiles != nil && c.ID != 0 && c.Kind != model.KindSaved {
@@ -735,6 +740,9 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.updatePhoto(gtx, l) {
 		return true
 	}
+	if p.members.click.Clicked(gtx) && !p.inSection() {
+		p.openMembers()
+	}
 	if p.manageEdit.Clicked(gtx) {
 		p.openManagement()
 	}
@@ -907,7 +915,7 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	title := p.sectionTitle(p.section, l)
 	if p.manage != nil {
-		title = l.T("manage." + p.manage.top().key)
+		title = p.manage.text(l, p.manage.top().key)
 	}
 	if total, ok := p.counts[p.section]; ok {
 		title += " · " + groupDigits(total)
@@ -1088,6 +1096,21 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return p.cardHeights[4].Card(gtx, func(gtx layout.Context) layout.Dimensions {
 						return p.goToChat.Layout(gtx, iconChats, l.T("info.open_chat"), l.T("info.open_chat_new"))
+					}, 6)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.groupDirectory() == nil {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return card(gtx, func(gtx layout.Context) layout.Dimensions {
+						count := ""
+						if p.chat.Members > 0 {
+							count = groupDigits(p.chat.Members)
+						}
+						p.members.alignValue = true
+						return p.members.Layout(gtx, iconGroups, l.T("manage_group.subscribers"), count)
 					}, 6)
 				})
 			}),

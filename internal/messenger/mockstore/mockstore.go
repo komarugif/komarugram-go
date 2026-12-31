@@ -17,12 +17,13 @@ import (
 )
 
 type Store struct {
-	channelPaper    model.WallpaperChoice
-	linksDemo       []model.ChannelInvite
-	requestsDemo    []model.ChannelPerson
-	nextInvite      int
-	roster          []model.ChannelPerson
-	managed         *model.ChannelManage
+	communities     map[int64]*demoCommunity
+	nextCommunityID int64
+	privateRows     []model.Message
+	privateSeq      model.MessageID
+	channelPaper    map[int64]model.WallpaperChoice
+	paperRevision   map[int64]uint64
+	managed         map[int64]*managedChat
 	boosts          *demoBoosts
 	clearedProfiles map[model.StorageShare]bool
 	// clearedMessages are 1 for the accounts whose messages were cleared.

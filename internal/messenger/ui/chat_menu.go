@@ -61,6 +61,7 @@ const (
 	chatMenuKey
 	chatMenuTimer
 	chatMenuPin
+	chatMenuWelcomeDelete
 	chatMenuCount
 )
 
@@ -82,6 +83,9 @@ type chatMenu struct {
 
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
+	if p.templates != nil {
+		return []chatMenuAction{chatMenuWelcomeDelete}
+	}
 	if p.secret != nil && !p.secret.state.Ready {
 		return []chatMenuAction{chatMenuSearch, chatMenuDelete}
 	}
@@ -186,6 +190,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		}
 	}
 	switch a {
+	case chatMenuWelcomeDelete:
+		return l.T("welcome.delete_all")
 	case chatMenuAutoDelete:
 		return l.T("chat_menu.auto_delete")
 	case chatMenuRemoveNews:
@@ -201,7 +207,7 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 	case chatMenuJournal:
 		return l.T("journal.menu")
 	case chatMenuManage:
-		return l.T("manage.title")
+		return manageText(l, p.kind, "title")
 	case chatMenuStatistics:
 		return l.T("stats.title")
 	case chatMenuBoosts:
@@ -247,7 +253,7 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconClose
 	case chatMenuClear:
 		return iconClearHistory
-	case chatMenuDelete:
+	case chatMenuDelete, chatMenuWelcomeDelete:
 		return iconDelete
 	case chatMenuLeave:
 		return iconLogOut
@@ -297,6 +303,9 @@ func (p *chatPage) headActionsWidth(gtx layout.Context) int {
 // has none once the settings hide all it would show, and that of a page over
 // the chat, as a message's edits, has none.
 func (p *chatPage) hasHeadMenu() bool {
+	if p.templates != nil {
+		return len(p.messages) > 0 && !p.frozen.Frozen()
+	}
 	return p.overChat == nil && (!p.thread || len(p.chatMenuActions()) > 0)
 }
 
@@ -379,6 +388,10 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			continue
 		}
 		m.open = false
+		if a == chatMenuWelcomeDelete {
+			p.templates.ask(nil, true)
+			return
+		}
 		if a == chatMenuAutoDelete {
 			p.historyTimer.open(p.chat)
 			gtx.Execute(op.InvalidateCmd{})

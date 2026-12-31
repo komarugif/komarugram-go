@@ -172,7 +172,7 @@ func (s *Store) refreshGiftTaker(ctx context.Context, api *tg.Client, chat int64
 		s.rememberPeers(full.Users, full.Chats)
 		s.rememberGiftTaker(chat, &full.FullUser)
 	case "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return err
 		}

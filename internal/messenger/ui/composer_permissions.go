@@ -20,6 +20,16 @@ type discussionResult struct {
 }
 
 func (c *messageComposer) permissions(chat int64) model.SendPermissions {
+	if h, ok := c.source.(*welcomeHistory); ok {
+		rights := model.SendPermissions{Personal: model.SendRoundVideo | model.SendVoice | model.SendInline}
+		if c.draft(chat).editing != nil {
+			// Editing at the limit still allows text and emoji, never a new attachment.
+			rights.Personal |= model.SendAttachments | model.SendSticker | model.SendGIF
+		} else {
+			rights.Unavailable = h.blocked
+		}
+		return rights
+	}
 	if source, ok := c.source.(model.SendPermissionsSource); ok {
 		return source.SendPermissions(chat)
 	}
@@ -42,6 +52,14 @@ func restrictionText(p model.SendPermissions, k model.SendKind, l localization.C
 	return l.T(key)
 }
 func composerErrorText(err error, l localization.Catalog) string {
+	switch {
+	case errors.Is(err, model.ErrEphemeralGone):
+		return l.T("ephemeral.gone")
+	case errors.Is(err, model.ErrEphemeralUnsupported):
+		return l.T("ephemeral.unsupported")
+	case errors.Is(err, model.ErrEphemeralUnknown):
+		return l.T("ephemeral.unknown")
+	}
 	if errors.Is(err, model.ErrTimerScheduled) {
 		return l.T("files.timer_scheduled")
 	}
@@ -126,6 +144,17 @@ func (c *messageComposer) enforcePermissions(gtx layout.Context) {
 	}
 }
 func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l localization.Catalog) layout.Dimensions {
+	if v := p.templates; v != nil {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			text := l.Count("welcome.limit", v.read.list.Limit, nil)
+			if v.read.err != nil {
+				text = l.T("welcome.failed")
+			} else if !v.read.ready {
+				text = l.T("composer.loading")
+			}
+			return centeredLabel(gtx, text, token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
+		})
+	}
 	rights := c.permissions(c.chat)
 	membership := model.ChatMembership{}
 	if source := p.membershipSource(); source != nil {
@@ -139,7 +168,7 @@ func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l loca
 	if lifted && c.boost.Clicked(gtx) {
 		p.boosts.lift(p.chatShown(), rights.BoostsToLift)
 	}
-	if !rights.Broadcast {
+	if !rights.Broadcast && (!rights.Gigagroup || joinable) {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if joinable {
 				// A supergroup the account is not in is joined, or applied
@@ -299,7 +328,7 @@ drained:
 			}
 			return c.mute.Layout(gtx, icon, l.T(key), col)
 		})
-		if rights.DiscussionID != 0 {
+		if rights.Broadcast && rights.DiscussionID != 0 {
 			action(func(gtx layout.Context) layout.Dimensions {
 				if c.discussionLoading {
 					gtx = gtx.Disabled()

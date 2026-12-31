@@ -171,6 +171,9 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 }
 
 func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	_, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err == nil {
 		s.startOutgoing()
@@ -181,6 +184,9 @@ func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.Outgoing
 // Send waits for delivery; the composer uses QueueMessage so that the next
 // message can be written as soon as this one has been saved locally.
 func (s *Store) Send(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	e, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err != nil {
 		return err
@@ -272,7 +278,7 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	// Saved Messages take paid emoji from anyone: they go as they are.
 	e.LocalEmoji = local && !s.savedChat(chat)
 	if e.LocalEmoji {
-		e.EmojiLocal = s.localEmojiKinds(ctx, msg.Entities)
+		e.EmojiLocal = s.localEmojiKinds(ctx, chat, msg.Entities)
 	}
 	e.LocalSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && msg.Item.Media.Media.Premium
 	e.ResolveSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && !msg.Item.Media.Media.PremiumKnown && !msg.Item.Media.Media.Premium
@@ -651,6 +657,9 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 		}
 		s.changed()
 		return
+	}
+	if e.Peer.Rights.Megagroup && !e.LocalSticker && e.Request.Schedule.IsZero() && !e.waits() {
+		s.slowModeResult(e.Peer.key(), err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

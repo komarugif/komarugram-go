@@ -248,12 +248,16 @@ func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids 
 	}
 	groups := make(map[int64]int64)
 	for _, wanted := range ids {
-		i := slices.IndexFunc(s.histories[from].Messages, func(m model.Message) bool { return m.Key.MessageID == wanted })
+		messages := s.histories[from].Messages
+		if from == DemoEphemeral && wanted < 0 {
+			messages = s.privateRows
+		}
+		i := slices.IndexFunc(messages, func(m model.Message) bool { return m.Key.MessageID == wanted })
 		if i < 0 {
 			return errors.New("missing message")
 		}
-		m := s.histories[from].Messages[i]
-		if m.NoForwards || m.Deleted {
+		m := messages[i]
+		if m.NoForwards || m.Deleted || m.Ephemeral != nil && m.Ephemeral.Anchored {
 			return errors.New("message cannot be forwarded")
 		}
 		copy := model.Message{Key: model.MessageKey{AccountID: m.Key.AccountID, ChatID: to, MessageID: id}, Date: time.Now(), Outgoing: true, SenderID: s.me.ID, ForwardFromID: from, ForwardPostID: wanted, ForwardDate: m.Date, Kind: m.Kind, Media: m.Media, MediaSpoiler: m.MediaSpoiler, Text: m.Text, Entities: m.Entities, ContentRevision: 1}

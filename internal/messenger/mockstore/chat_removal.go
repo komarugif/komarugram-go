@@ -37,7 +37,9 @@ func (s *Store) PlanRemoval(ctx context.Context, chat int64, clear bool) (model.
 	}
 	plan := model.RemovalPlan{ChatID: chat, Kind: c.Kind, Clear: clear, Bot: c.Kind == model.KindBot, Leave: model.LeavePlan{ChatID: chat}}
 	switch {
-	case chat == 8 && !clear:
+	case chat == DemoBasicGroup && !clear:
+		plan.ForAll, plan.Leave.BasicGroup, plan.Leave.Creator = true, true, true
+	case (chat == 8 || chat == DemoForum) && !clear:
 		plan.Leave.Creator, plan.ForAll = true, true
 	case c.Kind == model.KindUser:
 		plan.ForAll = true

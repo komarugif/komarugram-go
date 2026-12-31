@@ -188,6 +188,9 @@ func (p *chatPage) replyNames(m model.Message, l localization.Catalog) (name, te
 	if name == "" {
 		name = p.title
 	}
+	if m.Ephemeral != nil {
+		name += " · " + l.T("ephemeral.private")
+	}
 	text = foundText(m, l)
 	if m.SenderName != "" {
 		text = strings.TrimPrefix(text, m.SenderName+": ")

@@ -70,6 +70,9 @@ const (
 	actionReplaceFile
 	actionAddFiles
 	actionDetachFile
+	actionEphemeralAbout
+	actionEphemeralReport
+	actionRevert
 	menuActions
 )
 
@@ -149,10 +152,13 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.secret == nil && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
+	if i < 0 || i >= len(p.messages) {
 		return
 	}
 	msg := p.messages[i]
+	if msg.Kind == model.MessageService || msg.Local() && p.secret == nil && msg.SendError == "" && !msg.LocalPremium && msg.VersionOf == 0 && msg.MigratedID == 0 && msg.Ephemeral == nil {
+		return
+	}
 	m.open, m.id, m.top, m.pressed = true, msg.Key.MessageID, top, pressed
 	m.menu = contextMenu{}
 	m.list.Position = layout.Position{}
@@ -235,7 +241,7 @@ func (p *chatPage) canReply(m model.Message) bool {
 	if p.secret != nil {
 		return p.composer != nil && !p.frozen.Frozen() && m.Key.ChatID == p.chat && m.Key.MessageID != 0 && !m.Sending && !m.Deleted && m.Kind != model.MessageService
 	}
-	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || m.Key.MessageID <= 0 || m.Deleted {
+	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || (m.Key.MessageID <= 0 && (m.Ephemeral == nil || !m.Ephemeral.CanReply || m.Ephemeral.Anchored)) || m.Deleted {
 		return false
 	}
 	rights, ok := p.source.(model.RightsSource)
@@ -294,12 +300,51 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if p.queue != nil {
 		return p.queue.actions(m)
 	}
+	if p.templates != nil {
+		return p.templates.actions(m)
+	}
+	if e := m.Ephemeral; e != nil {
+		var out []menuAction
+		rights := p.rightsFor([]model.Message{m})
+		if p.canReply(m) {
+			out = append(out, actionReply)
+		}
+		if rights.Save && menuText(m) != "" {
+			out = append(out, actionCopyText)
+		}
+		if rights.Save && p.canSave(m) {
+			out = append(out, actionSave)
+		}
+		if rights.Forward && !e.Anchored {
+			out = append(out, actionForward)
+		}
+		if _, ok := p.source.(model.EphemeralReporter); ok && !m.Outgoing && !p.frozen.Frozen() {
+			out = append(out, actionEphemeralReport)
+		}
+		if rights.Delete {
+			if e.Anchored {
+				out = append(out, actionRevert)
+			} else {
+				out = append(out, actionDelete)
+			}
+		}
+		return append(out, actionEphemeralAbout)
+	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
 	}
 	if m.Sending {
 		if _, ok := p.source.(model.OutboxStore); ok && m.SendError != "" {
 			return []menuAction{actionRetryOutgoing, actionCancelOutgoing}
+		}
+		return nil
+	}
+	if m.MigratedID != 0 {
+		if p.menuSelectedText(m) != "" {
+			return []menuAction{actionCopySelected}
+		}
+		if !slices.ContainsFunc(messageParts(m), func(part model.Message) bool { return part.NoForwards }) && menuText(m) != "" {
+			return []menuAction{actionCopyText}
 		}
 		return nil
 	}
@@ -464,7 +509,7 @@ func (k *keptLookup) start(p *chatPage, m model.Message) {
 	k.stop()
 	store, ok := p.source.(model.KeepStore)
 	parts := messageParts(m)
-	if !ok || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
+	if !ok || m.MigratedID != 0 || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
 		!slices.ContainsFunc(parts, func(m model.Message) bool { return !m.HiddenEditAt.IsZero() }) {
 		return
 	}
@@ -552,6 +597,13 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	}
 	parts := messageParts(m)
+	if p.templates != nil && (a == actionDelete || a == actionDeleteSelected) {
+		if p.selection.selected[m.Key.MessageID] || a == actionDeleteSelected {
+			parts = p.selectedParts()
+		}
+		p.templates.ask(parts, false)
+		return
+	}
 	if p.attachDo(gtx, a, m) {
 		return
 	}
@@ -635,6 +687,19 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		p.openForwardParts(gtx, parts, false)
 	case actionForwardSelected:
 		p.openForward(gtx)
+	case actionEphemeralReport:
+		p.privateReport.open(m.Key)
+	case actionEphemeralAbout:
+		p.toast.Show(l.T("ephemeral.about"))
+	case actionRevert:
+		if store, ok := p.source.(model.MessageDeleter); ok {
+			go func() {
+				defer crash.Recover("restore message", nil)
+				if err := store.DeleteMessages(context.Background(), m.Key.ChatID, []model.MessageID{m.Key.MessageID}, false); err != nil {
+					p.reportMedia(err)
+				}
+			}()
+		}
 	case actionDelete:
 		p.openDeleteParts(gtx, parts, p.rightsFor(parts))
 	case actionDeleteSelected:
@@ -767,6 +832,12 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("attachment.add")
 	case actionDetachFile:
 		return l.T("attachment.detach")
+	case actionEphemeralReport:
+		return l.T("ephemeral.report")
+	case actionEphemeralAbout:
+		return l.T("ephemeral.private")
+	case actionRevert:
+		return l.T("ephemeral.revert")
 	case actionReply:
 		return l.T("menu.reply")
 	case actionEdit:
@@ -869,6 +940,12 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconAttachPhoto
 	case actionDetachFile:
 		return iconClose
+	case actionEphemeralReport:
+		return iconBlock
+	case actionEphemeralAbout:
+		return iconInfo
+	case actionRevert:
+		return iconRefresh
 	case actionReply:
 		return iconReply
 	case actionEdit:

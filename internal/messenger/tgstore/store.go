@@ -39,6 +39,7 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	migrationMu        sync.Mutex
 	mediaTimers        mediaTimers
 	keepSettings       atomic.Pointer[model.Keep]
 	secretRevision     atomic.Uint64
@@ -50,7 +51,8 @@ type Store struct {
 	diskFull           atomic.Bool // see full.go
 	auto               autoDownloads
 	cacheFaults        cacheFaults
-	localInbox         localInbox // guarded by mu
+	localInbox         localInbox               // guarded by mu
+	migrations         map[int64]groupMigration // old dialog id, guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
 	outbox             outgoingQueue
@@ -92,6 +94,8 @@ type Store struct {
 	communities communityState
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
+	// fullChannels are the requests of channels' full info.
+	fullChannels fullChannels
 	// giftSending is what may be sent as gifts, and to whom.
 	giftSending giftSending
 	// money is the on-demand wallet section, guarded by history.mu.
@@ -122,6 +126,7 @@ type Store struct {
 	// again: see Middleware.
 	freezeChecked time.Time
 	premium       model.Premium
+	megagroupMax  int // server config, guarded by mu
 	channelLimits *model.ChannelLimits
 	boosts        *boostConfig
 	newsAccess    string
@@ -574,11 +579,12 @@ type entry struct {
 // list gathers dialogs page by page, with the users, chats and messages the
 // pages refer to.
 type list struct {
-	self     int64
-	users    map[int64]*tg.User
-	groups   map[int64]*tg.Chat
-	channels map[int64]*tg.Channel
-	titles   map[int64]string // forbidden chats and channels
+	self        int64
+	users       map[int64]*tg.User
+	groups      map[int64]*tg.Chat
+	notifyKnown map[int64]bool
+	channels    map[int64]*tg.Channel
+	titles      map[int64]string // forbidden chats and channels
 	// communities are the communities the pages name.
 	communities map[int64]*tg.Community
 	messages    map[[2]int64]tg.MessageClass
@@ -712,6 +718,12 @@ func (l *list) chat(d *tg.Dialog) (model.Chat, entry) {
 			chat.Title, chat.Members = g.Title, g.ParticipantsCount
 		}
 	case *tg.PeerChannel:
+		if _, known := d.NotifySettings.GetMuteUntil(); known {
+			if l.notifyKnown == nil {
+				l.notifyKnown = make(map[int64]bool)
+			}
+			l.notifyKnown[id] = true
+		}
 		chat.Kind = model.KindGroup
 		if c := l.channels[p.ChannelID]; c != nil {
 			chat.Title = c.Title

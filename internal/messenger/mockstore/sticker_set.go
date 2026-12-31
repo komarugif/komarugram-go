@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"komarugram/internal/messenger/model"
 )
@@ -19,6 +20,7 @@ const (
 	demoPacks = 12
 	// demoVideoPack is of the video sticker, and is not added at first.
 	demoVideoPack = demoPacks + 1
+	demoEmojiPack = 100
 	dirPacks      = 1000
 )
 
@@ -41,6 +43,17 @@ func demoPack(id int64) model.PickerPack {
 	return p
 }
 
+func demoEmoji() model.PickerPack {
+	ref := *demoSetRef(demoEmojiPack)
+	ref.ShortName = "DemoEmoji"
+	p := model.PickerPack{ID: ref.ID, Title: "Demo Emoji", Ref: ref, Complete: true}
+	for i, alt := range []string{"💎", "🌱", "🔥"} {
+		media := model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512, StickerSet: &ref}}
+		p.Items = append(p.Items, model.PickerItem{ID: fmt.Sprintf("demo/emoji/%d", i), Emoji: alt, Media: media, Custom: true, DocumentID: int64(i + 1)})
+	}
+	return p
+}
+
 // packs are all the sets of the demo, the directory's first.
 func (s *Store) packs() []model.PickerPack {
 	var packs []model.PickerPack
@@ -58,7 +71,7 @@ func (s *Store) packAdded(id int64) bool {
 	if added, changed := s.packsChanged[id]; changed {
 		return added
 	}
-	return id != demoVideoPack
+	return id != demoVideoPack && id != demoEmojiPack
 }
 
 // StickerSet implements model.StickerSetStore.
@@ -66,8 +79,18 @@ func (s *Store) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.
 	if err := ctx.Err(); err != nil {
 		return model.StickerSet{}, err
 	}
+	if ref.Type == "id" && ref.ID == demoEmojiPack || ref.Type == "short_name" && strings.EqualFold(ref.ShortName, "DemoEmoji") {
+		p := demoEmoji()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return model.StickerSet{Ref: p.Ref, Title: p.Title, Count: len(p.Items), Items: p.Items, Emoji: true, Installed: s.packAdded(p.ID)}, nil
+	}
 	for _, p := range s.packs() {
-		if p.Ref == ref {
+		if ref.Type == "id" && p.ID == ref.ID || ref.Type == "short_name" && p.ID <= demoVideoPack && strings.EqualFold(ref.ShortName, fmt.Sprintf("Demo%d", p.ID)) {
+			ref = p.Ref
+			if p.ID <= demoVideoPack {
+				ref.ShortName = fmt.Sprintf("Demo%d", p.ID)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			return model.StickerSet{Ref: ref, Title: p.Title, Count: len(p.Items), Items: p.Items, Installed: s.packAdded(p.ID)}, nil

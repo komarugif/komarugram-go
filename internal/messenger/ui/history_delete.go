@@ -29,6 +29,8 @@ type messageDeletion struct {
 	// carry is the caption another part of the album takes over, once what has
 	// it is deleted for all.
 	carry *carriedCaption
+	// moderation is what an admin may do about the senders besides.
+	moderation *messageModeration
 }
 
 func (p *chatPage) openDelete(gtx layout.Context, rights model.MessageRights) {
@@ -57,6 +59,8 @@ func (p *chatPage) openDeleteParts(gtx layout.Context, parts []model.Message, ri
 	}
 	d.ids, d.carry = ids, nil
 	d.chat = p.chat
+	d.moderation.close()
+	d.moderation = p.moderate(parts, rights)
 	d.modal.Open()
 	gtx.Execute(op.InvalidateCmd{})
 }
@@ -73,7 +77,11 @@ func (p *chatPage) updateDelete(chat int64, l localization.Catalog) {
 		d.busy = false
 		d.results = nil
 		if err != nil {
-			d.modal.Toast(l.T("delete.failed") + ": " + mediaErrorText(err))
+			failed := "delete.failed"
+			if d.moderation != nil {
+				failed = "moderate.failed"
+			}
+			d.modal.Toast(l.T(failed) + ": " + mediaErrorText(err))
 		}
 		if err == nil {
 			d.modal.Close()
@@ -127,20 +135,33 @@ func (p *chatPage) deleteSelected(revoke bool) {
 	if p.composer != nil {
 		ctx = p.composer.ctx
 	}
-	go func() {
-		defer crash.Recover("delete messages", func(e *crash.Panic) { results <- e; p.invalidate() })
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		err := carry.carry(ctx, func(ctx context.Context, m model.Message, text string, entities []model.Entity) error {
+	remove := func(ctx context.Context) error {
+		return carry.carry(ctx, func(ctx context.Context, m model.Message, text string, entities []model.Entity) error {
 			return editor.EditMessage(ctx, m.Key, text, entities)
 		}, func() error { return source.DeleteMessages(ctx, chat, ids, revoke) })
-		results <- err
+	}
+	timeout := time.Minute
+	if m := d.moderation; m != nil {
+		steps := m.steps(remove)
+		remove, timeout = func(ctx context.Context) error { return m.run(ctx, steps) }, moderationTimeout
+	}
+	go func() {
+		defer crash.Recover("delete messages", func(e *crash.Panic) { results <- e; p.invalidate() })
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		results <- remove(ctx)
 		p.invalidate()
 	}()
 }
 func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 	d := &p.deletion
 	if !d.modal.Shown() {
+		d.moderation.close()
+		d.moderation = nil
+		return
+	}
+	if d.moderation != nil {
+		p.moderationDialog(gtx, l)
 		return
 	}
 	// Channels and supergroups delete for everyone only; elsewhere for

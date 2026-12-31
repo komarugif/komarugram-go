@@ -11,6 +11,7 @@ type StickerSet struct {
 	Items     []PickerItem
 	Installed bool
 	Emoji     bool
+	Masks     bool
 }
 
 // StickerSetStore is optional so offline and demo stores can still show chats.

@@ -22,13 +22,13 @@ import (
 var Err = errors.New("the client only reads")
 
 // reads are the methods let through besides those Reads knows by name:
-// a data center other than the account's is authorized with the first two,
-// and a file of a CDN is asked for with the last.
+// including the availability check when opening the chat type editor.
 var reads = map[string]bool{
 	"auth.exportAuthorization": true,
 	"auth.importAuthorization": true,
 	"upload.reuploadCdnFile":   true,
 	"stats.loadAsyncGraph":     true,
+	"channels.checkUsername":   true,
 }
 
 // changes are methods named as reads that are not only that: they press a
@@ -36,6 +36,7 @@ var reads = map[string]bool{
 // day's free searches.
 var changes = map[string]bool{
 	"messages.getBotCallbackAnswer": true,
+	"ephemeral.getCallbackAnswer":   true,
 	"messages.getInlineBotResults":  true,
 	"payments.getPaymentForm":       true,
 	"channels.searchPosts":          true,

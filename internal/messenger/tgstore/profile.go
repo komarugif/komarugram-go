@@ -138,7 +138,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 			}
 		}
 	case "channel":
-		full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, e := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if e != nil {
 			return out, e
 		}
@@ -173,6 +173,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	l := s.peerList(users, chats)
 	if channelFull != nil {
+		s.rememberPredecessor(peer, channelFull)
 		s.rememberGiftChannel(chat, channelFull)
 		s.rememberProfileCount(chat, channelFull)
 	}
@@ -264,7 +265,7 @@ func (s *Store) personalChannel(ctx context.Context, api *tg.Client, l *list, ch
 	input := &tg.InputChannel{ChannelID: id, AccessHash: channel.AccessHash}
 	out := &model.PersonalChannel{Chat: s.chatFor(chat, l)}
 	if _, known := channel.GetParticipantsCount(); !known {
-		if full, err := api.ChannelsGetFullChannel(ctx, input); err == nil {
+		if full, err := s.fullChannel(ctx, api, input); err == nil {
 			s.rememberPeers(full.Users, full.Chats)
 			if f, ok := full.FullChat.(*tg.ChannelFull); ok {
 				if n, ok := f.GetParticipantsCount(); ok {

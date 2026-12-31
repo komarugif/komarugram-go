@@ -96,6 +96,12 @@ func EditableScheduled(m Message, kind ChatKind) bool {
 	return m.Scheduled != nil && editableContent(m, kind)
 }
 
+// EditableWelcome allows an administrator to edit another administrator's
+// template without applying the posting time limit of the chat.
+func EditableWelcome(m Message) bool {
+	return m.WelcomeID > 0 && editableContent(m, KindSaved)
+}
+
 func editableContent(m Message, kind ChatKind) bool {
 	if m.Local() || m.Deleted || m.Service != nil || m.Rich != nil {
 		return false

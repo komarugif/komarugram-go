@@ -246,6 +246,8 @@ type chatPage struct {
 	edits     editsView
 	journal   journalView
 	scheduled scheduledView
+	welcome   welcomeView
+	templates *welcomeView   // only on the welcome page
 	queue     *scheduledView // only on the page displaying its parent's queue
 	// over is what the last frame drew in place of the page.
 	over           pageOver
@@ -274,10 +276,11 @@ type chatPage struct {
 	me           func() model.Profile
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
-	sendGift func()
-	stats    *channelStats
-	boosts   *boostDialogs
-	pollStop pollStop
+	sendGift      func()
+	stats         *channelStats
+	boosts        *boostDialogs
+	pollStop      pollStop
+	privateReport ephemeralReportDialog
 	// translation shows a message translated.
 	translation translateDialog
 	// chatTr is the chat's translation as a whole (chat_translate.go);
@@ -317,6 +320,7 @@ type chatPage struct {
 	// themeShown keeps for the info opened.
 	themeAsked, themeShown   bool
 	manageAsked, manageShown bool
+	editGroupPack            func(emoji bool)
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *messageFilter
@@ -374,6 +378,7 @@ type chatPage struct {
 	toast    toast
 	images   *imageOps
 	revision uint64
+	previous previousGroup
 	dates    []string
 	dayStart []bool
 	joins    []bubbleJoin
@@ -618,6 +623,8 @@ type chatPage struct {
 	// topic is set when the thread shown is a topic of a forum, whose
 	// messages are read like a chat's.
 	topic bool
+	// Topics inherit the forum wallpaper and any local theme override.
+	topicForum int64
 	// threadRoot is the root of the thread shown, which replies to it do
 	// not quote.
 	threadRoot model.MessageID
@@ -795,6 +802,10 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.welcome.page != nil {
+		p.welcome.close()
+		p.welcome.page.Close()
+	}
 	if p.scheduled.page != nil {
 		p.scheduled.close()
 		p.scheduled.page.Close()
@@ -853,6 +864,17 @@ func (p *chatPage) save(force bool) {
 		// opens the chat at.
 		anchor = p.above[pos.First].id
 	case first < len(p.messages):
+		// The viewport belongs to the supergroup. Anchor it at the
+		// boundary when the visible rows start in the basic group.
+		if p.messages[first].MigratedID != 0 {
+			for first < len(p.messages) && p.messages[first].MigratedID != 0 {
+				first++
+			}
+			if first == len(p.messages) {
+				return
+			}
+			pos.First, pos.Offset = first+len(p.above), 0
+		}
 		if p.messages[first].Local() {
 			return
 		}
@@ -989,6 +1011,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.pollVotes.stop()
 			p.gift = nil
 			p.pollStop.modal.Hide()
+			p.privateReport.modal.Hide()
 			p.closeEdits()
 			p.shot.stop()
 			p.stickerVideo.close()
@@ -1007,6 +1030,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			o.OpenUnread(c.ID)
 		}
 		p.revision = 0
+		p.previous = previousGroup{}
 		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 		p.pace = scrollPace{}
 		p.messages = nil
@@ -1052,15 +1076,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.fileEditSeq = c.fileEditSeq
 		p.revision = 0
 	}
-	var history model.History
-	fresh := true
-	if source, ok := p.source.(interface {
-		HistorySince(int64, uint64) (model.History, bool)
-	}); ok {
-		history, fresh = source.HistorySince(c.ID, p.revision)
-	} else {
-		history = p.source.History(c.ID)
-	}
+	history, fresh := p.historySnapshot()
 	p.threadRoot = history.ThreadRoot
 	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
 		// The thread is read anew, as after updates missed: it opens at its
@@ -1121,7 +1137,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	page := image.Pt(size.X, size.Y+p.barsHeight)
 	if p.appearance != nil {
 		p.appearance.SetPage(page)
-		p.appearance.Update(c.ID, token.IsDarkColorSet(sc.Surface))
+		chat := c.ID
+		if p.topic && p.topicForum != 0 {
+			chat = p.topicForum
+		}
+		p.appearance.Update(chat, token.IsDarkColorSet(sc.Surface))
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
 	// heights, and finds those kept at another such width.
@@ -1325,6 +1345,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
+				if p.templates != nil && history.Err == nil {
+					return welcomeEmpty(gtx, l)
+				}
 				if p.overChat != nil {
 					p.overlayTold = p.overlayEmpty
 					if history.Err != nil {
@@ -1489,10 +1512,10 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	leapt := p.leap(history)
 	first := p.list.Position.First - len(p.above)
 	if !leapt && p.restored && first < 3 && history.HasOlder && !history.LoadingOlder && history.Err == nil {
-		p.source.LoadOlder(p.chat)
+		p.source.LoadOlder(p.olderChat())
 	}
 	if !leapt && p.restored && first+p.list.Position.Count >= len(p.messages)-2 && history.HasNewer && !history.LoadingNewer && history.Err == nil {
-		p.source.LoadNewer(p.chat)
+		p.source.LoadNewer(p.newerChat())
 	}
 	p.save(false)
 	if g, ok := p.source.(model.GhostStore); ok && (p.threadRoot == 0 || p.topic) {
@@ -1540,6 +1563,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.queue != nil {
 		p.queue.dialogs(gtx, l)
 	}
+	if p.templates != nil {
+		p.templates.dialogs(gtx, l)
+	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
@@ -1555,6 +1581,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.gift = nil
 	}
 	p.pollStop.layout(gtx, p, l)
+	p.privateReport.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)
 	p.stickerVideo.layout(gtx, p, l)
 	p.albumSave.layout(gtx, p, l)
@@ -1684,7 +1711,7 @@ func (p *chatPage) rebuild(messages []model.Message, env model.RenderEnvironment
 	next := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
 		p.dates[i] = messages[i].Date.Local().Format("02.01.2006")
-		p.dayStart[i] = i == 0 || !sameDay(messages[i].Date, messages[i-1].Date)
+		p.dayStart[i] = i == 0 || p.templates == nil && !sameDay(messages[i].Date, messages[i-1].Date)
 		p.nextDay[i] = next
 		if p.dayStart[i] {
 			next = i

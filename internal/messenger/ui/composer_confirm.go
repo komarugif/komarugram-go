@@ -52,6 +52,10 @@ func (c *messageComposer) layoutConfirm(gtx layout.Context, p *chatPage, l local
 	}
 	top := gtx
 	send := func(choice delivery) {
+		if choice.when.IsZero() && c.slow.active {
+			s.modal.Toast(c.slow.text)
+			return
+		}
 		item := s.item
 		c.submit(c.chat, model.OutgoingMessage{Item: &item, Schedule: choice.when, Silent: choice.silent})
 		s.modal.Close()

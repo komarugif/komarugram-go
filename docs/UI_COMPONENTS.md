@@ -257,7 +257,7 @@ in it, and the widths on both sides of the limit.
 | `downloadsPage` (`downloads_page.go`) | The Downloads section of the sidebar and the drawer, as Telegram Desktop's: the files on their way (the window's `attachmentFiles`, which its pages share, so a download goes on in another chat), each with its `downloadRing`, a click cancelling; then the files downloaded, newest or largest first (two `folderChip`s), with their size, date and what became of them (deleted or moved, changed since), the count and size of those there above. A row opens its file and its button goes to the message; the header's button shows the folder they are all downloaded into (made if it is not there yet); marks pick files, which "Delete from disk" deletes after a dialog, as Telegram Desktop asks. A file is the user's: nothing else deletes it. `DOWNLOADS_PNG` renders it, sorted and picked, the dialog and empty. |
 | `downloadRing` | A download in a circle (`download_ring.go`): an arc as long as the part received over a faint track, turning while the size is not known, around the mark of what a click does (cancel, load again). The media tiles and the file rows draw theirs in their own circle; each row keeps its own, for the arc to grow smoothly. A video or a GIF on its way into the user's downloads, alone or with its album, has it in the middle of its tile (`downloadMark`), over a plate of how much came: a `surface` laid over the tile, whose click cancels that file, while one beside it plays the video. The menu's item that started it cancels it then too (`menuDownloads`). What comes into the cache on its own (`model.AutoDownloader`, `chatPage.autoDownloading`) draws and cancels the same way, a file in its row; a photo or a GIF the settings do not download shows the mark to load it and its size. `DOWNLOAD_MARK_PNG_DIR` renders all of it, with the pointer over the ring. |
 | `scroll.List`, `search.Bar` (gio-mw) | Scrolling lists with a scrollbar; the search field of the chat list. |
-| `toggle`, `checkbox`, `radio`, `slider` (gio-mw) | Settings controls. |
+| `toggle`, `checkbox`, `radio`, `slider` (gio-mw) | Settings controls. For radio buttons with explanations, `LayoutWithDescriptions` takes labels and a separate map of optional descriptions. The whole row selects the option, as in the channel and group type editor. |
 
 ## Messages (`history_bubble.go`)
 
@@ -529,7 +529,7 @@ size-stability fixes remain in place.
 
 `App.slide` slides what opens over a chat's page or a forum's list, in from the
 right and out to it: the comments to a post, a topic, the history of a
-message's edits, a chat's journal or scheduled messages. `newsPage.slide` does it in the discussion
+message's edits, a chat's journal, scheduled messages or welcome messages. `newsPage.slide` does it in the discussion
 beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
 `pagePath`: a page of a new kind joins it by a value of `pageOver`, and
 `opensOver` tells which pages slide over which; others change at once.
@@ -1012,6 +1012,14 @@ settings with it off are read with the three off
   `bot-keyboard-hidden` render both.
   An empty chat with a bot draws `layoutStart` in the bar's place. Typing
   `/` lists commands over the composer (`layoutCommands`).
+- **Ephemeral messages**. The store merges session-only rows into the
+  displayed window by time and thread. The local row id stays stable
+  across edits and differs from Telegram's id even for anchored content.
+  The original remains in history. Read receipts, cloud drafts, the
+  outbox, search and saved layouts exclude private rows. The composer
+  uses a lock for a private command or a private reply. The message menu
+  uses the server's report options and allows reverting an updated
+  version. `EPHEMERAL_PNG_DIR` renders the demo group.
 - **Overlays and blur** (`overlay.go`): the floating composer, the context menus
   (including the composer picker) and the toasts may blur what is behind them
   and let it show through
@@ -1338,20 +1346,118 @@ settings with it off are read with the three off
   `drawPin` where its counter would be.
 - **Channel management** (`channel_manage.go`, `channel_save.go` and the
   other `channel_*.go` pages) lives in the chat info dialog. A pencil and
-  the chat menu open the same `managePage` for broadcast administrators.
+  the chat menu open the same `managePage` for channel and group
+  administrators and for group members allowed to edit the group's
+  information. `ChannelManage.CanEdit` gates each step of the draft in the
+  store. `CanEditInfo` includes a member's permission to edit the title
+  and description. Reactions still require the admin right. Groups use
+  All, Some or None, with the same reaction grid for Some. `manageText`
+  picks the group wording for the entry points, section headers, rows and
+  confirmations, falling back to the common text.
   Each `manageSection` owns its scroll position, controls and pending
   request. Back pops a section. Opening a member profile keeps the list
   in an `infoStep`. The home page saves a draft one change at a time.
-  Subscribers and Removed Users share multiple selection for bans and unbans
+  `peoplePage` lists both channel subscribers and supergroup members.
+  `CanList` gates each list, including its picker. `CanAddMembers` also
+  accounts for direct invitations allowed to everyone in a group.
+  When Telegram lists a missing invitee, a single confirmation names the
+  user and shows the invite link. Sending uses the selected user ID even
+  if no dialog with that user exists. Manual link sharing keeps the picker.
+  Member visibility and anti-spam are saved above the corresponding list
+  with `manageWrite`. Their confirmed values survive a discarded home draft.
+  Group admin rights follow `AdminSections`, with shared permissions on
+  and locked, a reason below them and topic management in forums only.
+  Subscribers, group members and Removed Users share multiple selection for bans and unbans
   with `chatPickerList.row` and a counted action. A separate `modal` uses
   `progressRows` for the removal queue. Cancel stops pending work, including
   the wait before a retry after Telegram rate limits a request.
   The dialog uses `modal.canClose` to ask about unsaved changes.
   `CHANNEL_MANAGE_PNG_DIR` saves light and dark views, narrow Russian and
   English views, pointer states and frames during card transitions.
+  `GROUP_MANAGE_PNG_DIR` covers the owner, an invite administrator and
+  a member, the type editor, reaction modes, links, requests and prompts.
+  It also covers member and admin lists, pickers, searches, bulk selection,
+  admin rights and the two list settings in a small group and a forum.
+  `permissionEditor` in `group_permissions.go` draws both the defaults
+  and a member's overrides. The media row has a switch and an independent
+  expand button. A locked switch explains the reason when clicked.
+  `model.GroupRestrictions` keeps the original flags and term separately
+  from what the inherited permissions disable on screen. Save uses
+  `NextEdit` and `Accept` to commit defaults, slow mode, the boost
+  threshold and the group message price in order. Eligible supergroups
+  expose `groupMessagePrice` before slow mode. Its switch turns charging
+  on or off. The slider follows Telegram Desktop's steps and includes
+  the exact price from the numeric field. The income estimate uses the
+  configured share and withdrawal rate as in Telegram for Android.
+  `group-message-price` in `cmd/render-all` renders both switch states.
+  `boostControls` is shared with the boosts page,
+  which retains its own delayed save. A member's term uses `calendar`
+  and `timePicker`. `peoplePage` keeps its parent when picking a member
+  for an exception, so a change returns to the list within permissions.
+  `GROUP_MANAGE_PNG_DIR` also covers media, locked permissions, boosts,
+  terms, exceptions, removed users and their confirmations.
+  Basic groups use these same editors and a single locally filtered
+  roster. The owner can preview supergroup settings. Only a save that
+  requires migration opens the irreversible change prompt. A full admin
+  grant, common permissions and ordinary group edits stay on the basic
+  peer. `group_migration.go` moves the profile, preserves the home draft
+  and reloads the supergroup's rights before resuming the interrupted
+  save. The active chat follows the new dialog. `history_migration.go`
+  joins the end of the basic group to the beginning of the supergroup.
+  Each keeps its own cache, revisions and paging cursors. The older rows
+  are read-only and use separate row numbers so a reply or read receipt
+  cannot address a message with the same id in the new chat.
+  `GROUP_MANAGE_PNG_DIR` includes the basic group's home, members,
+  rights, permissions, history choices and confirmation with hover.
+  It also covers the broadcast group offer, explanation and final
+  confirmation in `gigagroup.go`. The owner sees the offer in Permissions
+  within 1,000 members of the supergroup limit or on a server suggestion.
+  Conversion runs separately from Save and keeps the same chat. Members
+  get the mute button in place of the composer. Admins can post and use
+  invite links but cannot add members directly. Run
+  `go run ./cmd/messenger -demo -demo-open gigagroup -demo-quiet`
+  for a large supergroup as owner and two converted groups as admin
+  and ordinary member.
+  The linked channel uses the discussion page without its group picker.
+  Unlinking edits the home draft. In a linked group the type editor
+  shows approval only while sending requires membership. In a private
+  group without a link, location or topics, the history editor uses
+  the same radio buttons with descriptions as the type editor.
+  Enabling topics makes history visible first. Turning topics back off
+  before saving restores the draft choice. The locked switch explains
+  the link or the minimum group size. The demo links group 3 to channel 4.
+  The group profile opens the member list directly (`group_roster.go`),
+  even for accounts that cannot manage the group. The directory uses
+  the same search and paginated list, with the account first and no
+  administrative actions. A hidden roster can still show the account
+  and its own tag. Demo groups 7 and 10 show the non-admin view.
+  The participant menu opens the member tag editor (`group_tag.go`)
+  in either kind of group. Its message preview uses the sender colour
+  and a badge. Removing the tag clears the field until Save. The write
+  checks membership and rights again, leaving the current list in place.
+  Run `cmd/render-all -only group-manage` for these views.
+- **Deleting others' messages in a supergroup** (`history_moderate.go`): for an
+  admin who may delete everyone's messages or ban, the `modal` that deletes
+  messages (`history_delete.go`) also offers to report the senders, delete all
+  their messages or reactions, and ban or restrict them, as Telegram Desktop's
+  `CreateModerateMessagesBox`. `model.MessageModerator` tells what to offer:
+  nothing when a message is the account's own, the group's or its channel's.
+  With several senders each `moderationOption` opens a list to pick from.
+  "Partially restrict" opens the `permissionSwitches` that the group's editors
+  have too. A single sender's show what they may do now, and of several nobody's
+  own restrictions are lifted. The steps go in order (report, restrict, delete,
+  then the rest), and a retry after a failure goes on from the one that failed.
+  Enter deletes only while nothing else is chosen. `expander` is the button with
+  an arrow to what it opens. `cmd/render-all -only moderate` renders it.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for
-  actions. The blocked list, channel participants and join requests use it.
+  actions. The blocked list, admin list and join requests use it.
+  Channel subscribers and both group member lists use `memberRow`
+  (`member_row.go`). One surface spans the row including the action,
+  which takes its own clicks. Activity comes from cached presence and
+  follows the online visibility setting. The tag is right-aligned, in a
+  green pill for admins and owners. When the name needs the first line
+  the tag moves beside the status, which can elide to make room.
 - **A chat's info** (`shared.go`, `profile_cover.go`,
   `collectible_username.go`): a `modal` whose first page scrolls under its
   header, which shows the name only once the cover's has gone under it.
@@ -1458,6 +1564,15 @@ settings with it off are read with the three off
   The row's menu marks all its chats read and ungroups it. Folders and the
   search list the chats as they are. `COMMUNITY_PNG` saves the page, and
   the lists beside it, as one chat and apart.
+- **Community management** uses the chat management stack in
+  `community_manage.go` and `community_settings.go`. Channel and supergroup
+  owners can pick a joined community or create one together with the first
+  chat. The visibility choice belongs to the link and cannot be edited.
+  From the community page, members can suggest a chat they own or create
+  a group or channel first. The settings page uses community rights for
+  name, photo, approval policy, requests, administrators and bans.
+  `model.CommunityManager` distinguishes a pending request from an accepted
+  link. `COMMUNITY_MANAGE_PNG_DIR` saves the creation and settings screens.
 - **Message sent** (`history_send.go`): a message the composer sent, when it
   shows at the end of a history that is at its end, flies up from the
   composer to its place while it fades in (300 ms). The history over it goes up
@@ -1502,6 +1617,24 @@ settings with it off are read with the three off
   does not empty and fill as a query is typed or cleared.
 - **Frozen account** (`frozen.go`): one view shared by a bar over the chat
   list, a bar in place of the composer and a `modal`.
+- **Group appearance** (`channel_look.go`, `channel_wallpaper.go`):
+  supergroup owners and admins with Change Info share the channel editor's
+  profile controls. The group level links to boosts. Profile colors use
+  Telegram's group thresholds. Only broadcasts have a name and reply preview.
+  Wallpaper and emoji pack changes save separately and leave any pending
+  profile changes in place. The emoji editor accepts `addemoji` links and
+  calls `channels.setEmojiStickers`. Members can use the shared pack in the
+  emoji panel of the chat and its topics without adding it to their account.
+  `TestRenderGroupLook` writes to `GROUP_MANAGE_PNG_DIR`.
+- **Group stickers** (`group_stickers.go`, `composer_group_stickers.go`): a
+  supergroup with `channelFull.can_set_stickers` offers a pack in management
+  and a shortcut in the sticker panel. The editor accepts a short name,
+  an addstickers link or an installed pack, falling back to trending packs
+  when none are installed. Its preview cannot send or change personal packs.
+  Save changes the group via `channels.setStickers`. Clearing the selection
+  uses `inputStickerSetEmpty`. The chat and its topics share the pack without
+  adding it to the account catalogue. `TestRenderGroupStickers` writes to
+  `GROUP_MANAGE_PNG_DIR`.
 - **Sticker set** (`sticker_set.go`): a `modal` with an animated media grid and
   add/remove action, shared by sticker and custom emoji packs. The header's
   more menu exports the original documents as a ZIP archive. A click sends the
@@ -1982,6 +2115,25 @@ the original time and repeat period. Render these states with
 `queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
 
+## Welcome messages
+
+The management row for groups and channels needs `AdminWelcome` or ownership.
+It hands the preview read to `welcomeView`, an `overlayView` with the same chat page,
+bubbles, selection, file dialog and composer as a conversation. Back returns to
+the dialog or forum. The field has separate in-memory drafts per peer.
+`welcomeHistory` exposes the picker and a sender for templates only. Never pass
+an ordinary chat sender, cloud draft store or outbox to this composer.
+
+The list comes from `ephemeral.getWelcomeMessages`. Its rows preview what a new
+member will see, from the chat itself, without dates or delivery state.
+Use `WelcomeID` for edits and deletions. The negative row keys only order the
+preview. The limit comes from `ephemeral_welcome_messages_max` (default 5), and
+at the limit editing still works. Welcome and scheduled messages use
+`orderedHistory` to keep surviving rows in place while deleted ones dissolve
+or fade. The last bubbles finish leaving before the empty state appears.
+`TestRenderWelcome` writes to `GROUP_MANAGE_PNG_DIR`, and `TestRenderWelcomeLeaves`
+writes the animation frames to `EFFECTS_PNG_DIR`.
+
 ## Copying and pasting formatted text
 
 Text copied from a message (`copySelection`, Copy Text) or from the message field
@@ -2121,6 +2273,15 @@ restricted. Files are checked in the selected upload mode (music remains music
 in document mode); errors appear in the file dialog's toast. `Store.Send` checks
 again before uploading anything. The channel bar has a local notification
 placeholder and opens the linked discussion without joining it.
+
+Slow mode (`composer_slow.go`) keeps the draft editable. The send slot
+shows a countdown without sparks. Hover, click or Enter explains the wait.
+Edits and scheduled delivery remain available. The group and its topics
+share the deadline, adjusted for Telegram's clock. A pending message shows a clock without
+numbers until Telegram acknowledges delivery. Only then does the countdown
+start. Admins and members exempted by boosts
+do not wait. Render with `COMPOSER_VIEW=slow`, `slow-hover`, `slow-enter`,
+`slow-long`, `slow-pending` or `slow-empty`.
 
 Render variants: `COMPOSER_VIEW=channel-readonly`, `restricted-text`, and
 `restricted-media`, with `COMPOSER_PNG`; included in `cmd/render-all`.

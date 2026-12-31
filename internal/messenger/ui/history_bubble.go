@@ -75,9 +75,9 @@ func joinable(a, b model.Message, saved bool) bool {
 	if saved && (a.ForwardFromID != b.ForwardFromID || a.ForwardName != b.ForwardName) {
 		return false
 	}
-	return a.Kind != model.MessageService && b.Kind != model.MessageService &&
+	return a.Key.ChatID == b.Key.ChatID && a.Kind != model.MessageService && b.Kind != model.MessageService &&
 		a.Outgoing == b.Outgoing && a.SenderID == b.SenderID && a.SenderName == b.SenderName &&
-		sameDay(a.Date, b.Date) && b.Date.Sub(a.Date) < joinGap
+		(a.WelcomeID != 0 && b.WelcomeID != 0 || sameDay(a.Date, b.Date) && b.Date.Sub(a.Date) < joinGap)
 }
 
 // messageJoins tells for each message of msgs, in order, how it joins its
@@ -209,7 +209,11 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		p.showJournal(id)
 	}
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
-		p.jumpPending = m.ReplyToMessageID
+		if m.MigratedID == 0 {
+			p.jumpPending = m.ReplyToMessageID
+		} else if id := previousRow(m.ReplyToMessageID); p.messageIndex(id) >= 0 {
+			p.jumpPending = id
+		}
 		p.invalidate()
 	}
 	if story := m.ReplyToStory; story != nil && m.ReplyToMessageID == 0 && r.reply.Clicked(gtx) && p.openStoryOf != nil {
@@ -255,6 +259,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				datePlaced := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						if p.templates != nil {
+							return servicePlate(gtx, l.T("welcome.notice"), nil)
+						}
 						return datePill(gtx, messageDay(l, m, m.Date.Local().Format("02.01.2006"), gtx.Now))
 					})
 				})
@@ -784,7 +791,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			last = i
 		}
 	}
-	if last >= 0 && parts[last].edge && !m.Streaming {
+	if last >= 0 && parts[last].edge && !m.Streaming && m.WelcomeID == 0 {
 		macro := op.Record(gtx.Ops)
 		size := p.mediaFooter(cgtx, r, l).Size
 		r.time = timePlate{call: macro.Stop(), size: size}
@@ -849,7 +856,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		base = max(base, footer.Size.X)
 	}
 	right, bottom, onText := r.lastLine()
-	onText = onText && r.textLast
+	onText = onText && r.textLast && m.WelcomeID == 0
 	if onText {
 		if end := right + gtx.Dp(footerGap) + footer.Size.X; end <= most {
 			base = max(base, end)
@@ -916,6 +923,9 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			c.parts = append(c.parts, p.partProfile(r, part, laid[i].size, most))
 		}
 	}
+	if m.WelcomeID != 0 {
+		return layout.Dimensions{Size: image.Pt(width, y)}
+	}
 	if onMedia {
 		// The media end the bubble, mediaInset from its bottom as from its
 		// sides, the time on them.
@@ -972,8 +982,8 @@ func (p *chatPage) mediaFooter(gtx layout.Context, r *messageRow, l localization
 // reads from the row, as bubbleContent does.
 func (p *chatPage) bubbleFooter(gtx layout.Context, r *messageRow, l localization.Catalog) layout.Dimensions {
 	msg := &r.shown
-	if msg.Playlist {
-		// A song of a profile's playlist was sent at no time.
+	if msg.Playlist || msg.WelcomeID != 0 {
+		// Neither a profile song nor a welcome preview has a delivery time.
 		return layout.Dimensions{}
 	}
 	if msg.Streaming {
@@ -1047,6 +1057,18 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 // footerText is the line of a message's time: who signed it, whether it
 // was edited or deleted, with the look's marks, and the time.
 func footerText(gtx layout.Context, m model.Message, l localization.Catalog) string {
+	if e := m.Ephemeral; e != nil {
+		label := l.T("ephemeral.you")
+		if e.Anchored {
+			label = l.T("ephemeral.updated")
+		} else if m.Outgoing {
+			label = l.T("ephemeral.private")
+			if e.Receiver != "" {
+				label = l.Format("ephemeral.to", map[string]string{"user": e.Receiver})
+			}
+		}
+		return label + " · " + m.Date.Local().Format(timeFormat(gtx))
+	}
 	if m.LocalStatus != "" {
 		return m.LocalStatus + " · " + m.Date.Local().Format(timeFormat(gtx))
 	}
@@ -1772,8 +1794,16 @@ func (p *chatPage) referenced(chat int64, id model.MessageID) (m model.Message, 
 		// Laid out off screen: nothing is looked up on Telegram for it.
 		return p.measuredReference(id)
 	}
+	if chat == p.previous.chat && chat != 0 {
+		if m, ok := p.messageByID(previousRow(id)); ok && m.Key.ChatID == chat {
+			return originalGroupMessage(m), model.LookupFound, true
+		}
+	}
 	if m, ok := p.messageByID(id); ok && m.Key.ChatID == chat {
 		return m, model.LookupFound, true
+	}
+	if id < 0 {
+		return model.Message{}, model.LookupGone, true
 	}
 	if s, ok := p.source.(model.MessageLookup); ok && chat != 0 {
 		m, state = s.LookupMessage(chat, id)

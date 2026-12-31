@@ -210,7 +210,7 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	// Its back button is taken by layoutPage.
 	t := a.thread
 	h := a.comments
-	h.topic = t.topic
+	h.topic, h.topicForum = t.topic, t.from
 	h.newsDiscussion = t.news
 	hide := t.news || t.fromNews
 	if h.hideDiscussionRoot != hide {

@@ -1987,6 +1987,7 @@ func (p *settingsPage) layoutAccountAvatar(gtx layout.Context, account model.Acc
 
 // settingsItem is a row of the main settings page that opens a section.
 type settingsItem struct {
+	wrapTitle bool
 	// alignValue places a short value on the right when both labels fit.
 	alignValue bool
 	surface
@@ -2031,7 +2032,11 @@ func (it *settingsItem) layoutWith(gtx layout.Context, leading layout.Widget, le
 	it.name = title
 	return it.layoutWidgets(gtx, leading, leadingPx, func(gtx layout.Context) layout.Dimensions {
 		return withBadges(gtx, nil, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, title, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 1)
+			lines := 1
+			if it.wrapTitle {
+				lines = 2
+			}
+			return label(gtx, title, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, lines)
 		}, it.badge)
 	}, subtitle)
 }

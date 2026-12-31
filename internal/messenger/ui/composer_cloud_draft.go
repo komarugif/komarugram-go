@@ -65,6 +65,9 @@ func (c *messageComposer) keepDraft(chat int64) {
 	if before := d.inlineBefore; before != nil {
 		text, entities, reply = before.text, before.entities, before.reply
 	}
+	if c.privateText(chat, text, reply) {
+		return
+	}
 	if strings.TrimSpace(text) != "" || reply != nil {
 		draft = &model.Draft{Text: text, Entities: slices.Clone(entities)}
 		if reply != nil {
@@ -79,6 +82,23 @@ func (c *messageComposer) keepDraft(chat int64) {
 			d.cloud = kept.Date
 		}
 	}
+}
+
+// Preserve text typed since the last cloud draft. A supergroup's own
+// draft always wins, and a reply to the old history cannot follow it.
+func (c *messageComposer) moveGroupDraft(from int64, to model.Chat) {
+	d := c.drafts[from]
+	if d == nil || d.sending || d.editing != nil || c.drafts[to.ID] != nil || to.Draft != nil && (d.cloud.IsZero() || !to.Draft.Date.Equal(d.cloud)) {
+		return
+	}
+	text, entities := d.editor.Text(), d.entities
+	if before := d.inlineBefore; before != nil {
+		text, entities = before.text, before.entities
+	}
+	next := c.draft(to.ID)
+	fillField(&next.editor, text)
+	next.text, next.entities, next.cloud = text, slices.Clone(entities), d.cloud
+	c.dropDraft(from)
 }
 
 // dropDraft empties chat's field, whose chat is gone: what was begun in it is

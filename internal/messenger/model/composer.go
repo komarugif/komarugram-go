@@ -76,6 +76,8 @@ type PickerRequest struct {
 	ChatID                  int64
 }
 type OutgoingMessage struct {
+	// Never deliver an explicitly private command as a public message.
+	Private  bool        `json:"-"`
 	WebPage  *WebPreview `json:",omitempty"`
 	Schedule Schedule    `json:",omitzero"`
 	Silent   bool        `json:",omitempty"`

@@ -354,6 +354,7 @@ func TestGiftTaker(t *testing.T) {
 		t.Errorf("sent to a channel that takes none: %v", err)
 	}
 	g.channel.StargiftsAvailable = true
+	s.bumpManagement(channel) // As its updateChannel does.
 	offer, err := s.GiftOffer(context.Background(), channel)
 	if err != nil || !offer.Taker.Offered || !offer.Taker.Channel {
 		t.Fatalf("a channel that takes gifts: %+v, %v", offer.Taker, err)

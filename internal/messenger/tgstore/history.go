@@ -33,6 +33,7 @@ import (
 )
 
 type peerRecord struct {
+	Migrated   bool `json:",omitempty"`
 	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
 	ID, Hash   int64
 	Kind       string
@@ -68,7 +69,9 @@ type peerRecord struct {
 	// link.
 	Community int64 `json:",omitempty"`
 	// Collapsed: a community shown as one chat.
-	Collapsed bool `json:",omitempty"`
+	Collapsed         bool                 `json:",omitempty"`
+	OwnedBot          bool                 `json:"-"`
+	CommunityDefaults *tg.ChatBannedRights `json:",omitempty"`
 }
 
 // key is the chat id of the peer p records.
@@ -84,6 +87,20 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	PaidMessagesAvailable bool                   `json:",omitempty"`
+	CanSetStickers        bool                   `json:",omitempty"`
+	EmojiSet              *model.GroupStickerSet `json:",omitempty"`
+	Stickers              *model.GroupStickerSet `json:",omitempty"`
+
+	SlowModeSeconds                       int               `json:",omitempty"`
+	SlowModeUntil                         int64             `json:",omitempty"`
+	GroupDefaultsUntil                    int               `json:",omitempty"`
+	GroupDefaults                         model.Restriction `json:",omitempty"`
+	TagBlocked                            bool              `json:",omitempty"`
+	InviteBlocked                         bool              `json:",omitempty"`
+	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
+	HasGeo, ForumTabs, ForumSidebar       bool              `json:",omitempty"`
+	HiddenHistory, CanSetUsername         bool              `json:",omitempty"`
 	Management                            model.AdminRights `json:",omitempty"`
 	CanViewStats                          bool              `json:",omitempty"`
 	StatsDC                               int               `json:",omitempty"`
@@ -145,8 +162,10 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
-	manageView map[int64]bool
+	ephemeral  ephemeralState
+	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
+	welcomeRev map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).
@@ -392,6 +411,10 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	if _, e = cache.Get(ctx, localInboxKey, &localInbox); e != nil {
 		return e
 	}
+	var migrations map[int64]groupMigration
+	if _, e = cache.Get(ctx, "group-migrations", &migrations); e != nil {
+		return e
+	}
 	var entries map[int64]keptEntry
 	if _, e = cache.Get(ctx, "dialog-entries", &entries); e != nil {
 		return e
@@ -416,6 +439,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	s.mu.Lock()
 	if s.chats == nil {
 		s.localInbox.flags = localInbox
+		s.migrations = migrations
 		s.chats, s.entries = chats, readEntries(entries)
 		s.dialogsComplete.Store(complete)
 	}
@@ -436,6 +460,10 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	if t := c.ephemeral.timer; t != nil {
+		t.Stop()
+	}
+	c.ephemeral = ephemeralState{}
 	if s.mediaTimers.stop != nil {
 		close(s.mediaTimers.stop)
 	}
@@ -482,7 +510,8 @@ func (s *Store) Cache() *historycache.Cache {
 }
 func (s *Store) Attach(client *telegram.Client) {
 	s.mu.Lock()
-	s.dc = client.Config().ThisDC
+	cfg := client.Config()
+	s.dc, s.megagroupMax = cfg.ThisDC, cfg.MegagroupSizeMax
 	s.me.DC = s.dc
 	self := s.me.ID
 	s.mu.Unlock()
@@ -646,14 +675,20 @@ func (s *Store) historyError(chat int64, e error) {
 func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 	c := s.history
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	var moves []groupMove
+	defer func() {
+		c.mu.Unlock()
+		for _, move := range moves {
+			s.moveGroup(move)
+		}
+	}()
 	for _, u := range users {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
 			// Set once it is whole: what it is halfway is not what it was.
 			p, ok := c.peers[key]
 			if !u.Min || !ok {
-				p = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				p = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}, OwnedBot: p.OwnedBot}
 			} else {
 				p.Name = personName(u)
 				if name := userUsername(u); name != "" {
@@ -694,10 +729,18 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 	for _, ch := range chats {
 		switch ch := ch.(type) {
 		case *tg.Chat:
-			c.setPeer(peerID(&tg.PeerChat{ChatID: ch.ID}), peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: groupRights(ch), Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}})
+			id := peerID(&tg.PeerChat{ChatID: ch.ID})
+			if to, ok := ch.MigratedTo.(*tg.InputChannel); ok && to.ChannelID != 0 {
+				moves = append(moves, groupMove{id, to.ChannelID, to.AccessHash, ch.Title})
+			}
+			rights := groupRights(ch)
+			if c.peers[id].Migrated {
+				rights.Left, rights.Muted, rights.ChangeInfo = true, true, false
+			}
+			c.setPeer(id, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: rights, Migrated: c.peers[id].Migrated, Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}})
 		case *tg.ChatForbidden:
 			key := peerID(&tg.PeerChat{ChatID: ch.ID})
-			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Metadata: c.peers[key].Metadata})
+			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Migrated: c.peers[key].Migrated, Metadata: c.peers[key].Metadata})
 		case *tg.ChannelForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
@@ -707,7 +750,17 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			if old := p; !ch.Min || !ok {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
 				p.Rights.Unrestricted, p.Rights.BoostsToLift = old.Rights.Unrestricted, old.Rights.BoostsToLift
+				if ch.SlowmodeEnabled {
+					p.Rights.SlowModeSeconds, p.Rights.SlowModeUntil = old.Rights.SlowModeSeconds, old.Rights.SlowModeUntil
+				}
 				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
+				p.Rights.HiddenHistory, p.Rights.CanSetUsername = old.Rights.HiddenHistory, old.Rights.CanSetUsername
+				if ch.Megagroup && !ch.Left {
+					p.Rights.Stickers = old.Rights.Stickers
+					p.Rights.EmojiSet = old.Rights.EmojiSet
+					p.Rights.CanSetStickers = old.Rights.CanSetStickers && p.Rights.Admin
+					p.Rights.PaidMessagesAvailable = old.Rights.PaidMessagesAvailable
+				}
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}
@@ -729,10 +782,19 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				}
 			}
 			if ch.Min && p.Rights.Known {
+				p.Rights.Forum, p.Rights.ForumTabs, p.Rights.ForumSidebar = ch.Forum, ch.ForumTabs, ch.ForumSidebar
+				p.Rights.HasGeo = ch.HasGeo
 				p.Rights.Default = bannedKinds(ch.DefaultBannedRights)
+				if _, ok := ch.GetDefaultBannedRights(); ok {
+					p.Rights.setChangeInfo(ch.DefaultBannedRights.ChangeInfo)
+					if p.Rights.Megagroup {
+						p.Rights.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
+						p.Rights.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
+					}
+				}
 				p.Rights.JoinToSend = ch.JoinToSend
 				p.Rights.JoinRequest = ch.JoinRequest
-				p.Rights.Gigagroup = ch.Gigagroup
+				p.Rights.Gigagroup = p.Rights.Gigagroup || ch.Gigagroup
 				p.Rights.HasDiscussion = ch.HasLink
 				if !ch.HasLink {
 					p.Rights.DiscussionID = 0
@@ -750,7 +812,13 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				c.setPeer(key, old)
 				continue
 			}
-			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Muted: true}, Collapsed: ch.CollapsedInDialogs})
+			_, admin := ch.GetAdminRights()
+			c.setPeer(key, peerRecord{
+				ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo),
+				CommunityDefaults: &ch.DefaultBannedRights, Collapsed: ch.CollapsedInDialogs,
+				Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Admin: ch.Creator || admin,
+					ChangeInfo: ch.Creator || ch.AdminRights.ChangeInfo, Management: adminRights(ch.AdminRights), Muted: true},
+			})
 		case *tg.CommunityForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Rights: peerRights{Muted: true}})
@@ -771,6 +839,11 @@ func (s *Store) OpenChat(chat int64) {
 	c.histories[chat] = &model.History{LoadingOlder: true, HasOlder: true}
 	epoch := c.epochs[chat]
 	reveal, revealing := c.reveals[chat]
+	// The supergroup joins the end of the basic group, regardless of
+	// where the latter was left before the conversion.
+	if !revealing && c.peers[chat].Migrated {
+		revealing = true
+	}
 	delete(c.reveals, chat)
 	connected := c.api != nil
 	c.mu.Unlock()
@@ -1322,6 +1395,10 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 			s.finishPageAt(epoch, chat, dir, cached, true, nil, start)
 		} else if left := s.keptOfGone(ctx, epoch, chat, dir, e); len(left) > 0 {
 			s.finishPageAt(epoch, chat, dir, left, false, nil, start)
+		} else if peer.Migrated && tgerr.Is(e, goneChat...) {
+			// The account joined the supergroup after the upgrade: the
+			// basic group is not its, and nothing precedes the supergroup.
+			s.finishPageAt(epoch, chat, dir, nil, false, nil)
 		} else {
 			s.finishPageAt(epoch, chat, dir, nil, false, e)
 		}
@@ -1342,6 +1419,11 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		trace.note("messages.getHistory offset=%d add=%d limit=%d: %d messages (%T) span %d..%d end=%t ok=%t", req.OffsetID, req.AddOffset, req.Limit, len(ids), result, low, high, end, spanned)
 	}
 	s.rememberPeers(modified.GetUsers(), modified.GetChats())
+	for _, raw := range modified.GetMessages() {
+		if service, ok := raw.(*tg.MessageService); ok {
+			s.rememberMigration(service)
+		}
+	}
 	c.mu.Lock()
 	c.notePts(chat, pagePts(result))
 	c.mu.Unlock()
@@ -1793,6 +1875,11 @@ func (s *Store) finishPageAt(epoch uint64, chat int64, dir int, msgs []model.Mes
 				// whatever the page says.
 				first := c.firsts[chat]
 				h.HasOlder = more && (first == 0 || len(h.Messages) == 0 || first != int(h.Messages[0].Key.MessageID))
+				// With no cached message there is no cursor for another
+				// offline page. The preceding group may still have one.
+				if h.Offline && len(h.Messages) == 0 {
+					h.HasOlder = false
+				}
 			}
 			if dir >= 0 && len(h.Messages) > 0 {
 				last := int(h.Messages[len(h.Messages)-1].Key.MessageID)
@@ -2075,6 +2162,16 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateBotCommands:
+			s.updateCommands(u)
+		case *tg.UpdateNewEphemeralMessage:
+			s.applyEphemeral(u.Message, false)
+		case *tg.UpdateEditEphemeralMessage:
+			s.applyEphemeral(u.Message, true)
+		case *tg.UpdateDeleteEphemeralMessages:
+			s.removeEphemeral(peerID(u.Peer), u.IDs)
+			// The deletion update has no flag distinguishing templates.
+			s.invalidateWelcome(peerID(u.Peer))
 		case *tg.UpdateEncryption:
 			// A provisioned account routes these to the inbox instead.
 			s.Secrets.Observe(u.Chat, s.Me().ID)
@@ -2095,36 +2192,60 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
-			s.history.mu.Lock()
-			if s.history.manageRev == nil {
-				s.history.manageRev = map[int64]uint64{}
+			s.bumpManagement(id)
+			if s.managePeer(id).Kind == "community" {
+				s.communities.mu.Lock()
+				_, open := s.communities.read[id]
+				s.communities.mu.Unlock()
+				if open {
+					s.refreshCommunity(id)
+				}
+				continue
 			}
-			s.history.manageRev[id]++
-			s.history.mu.Unlock()
 			// The channel changed, and the profile kept of it is
 			// outdated: its links among what may have, which the
 			// offline answer would tell wrong.
 			if cache := s.historyCache(); cache != nil {
 				_ = cache.DeleteKey(ctx, profileKey(id))
 			}
-			go func() {
-				defer crash.Recover("send permissions", nil)
-				_ = s.RefreshSendPermissions(s.history.ctx, id)
-			}()
+			s.refreshShown(id)
+		case *tg.UpdateChatParticipantAdd:
+			s.membersChanged(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantDelete:
+			s.membersChanged(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantRank:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipantAdmin:
+			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+		case *tg.UpdateChatParticipants:
+			if u.Participants != nil {
+				s.membersChanged(peerID(&tg.PeerChat{ChatID: u.Participants.GetChatID()}))
+			}
 		case *tg.UpdateChat:
 			id := peerID(&tg.PeerChat{ChatID: u.ChatID})
-			go func() {
-				defer crash.Recover("send permissions", nil)
-				_ = s.RefreshSendPermissions(s.history.ctx, id)
-			}()
+			s.bumpManagement(id)
+			s.refreshShown(id)
 		case *tg.UpdateChatDefaultBannedRights:
 			c := s.history
 			c.mu.Lock()
 			id := peerID(u.Peer)
 			p := c.peers[id]
+			if p.Kind == "community" {
+				p.CommunityDefaults = &u.DefaultBannedRights
+				c.setPeer(id, p)
+				c.mu.Unlock()
+				s.changed()
+				continue
+			}
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
+			p.Rights.setChangeInfo(u.DefaultBannedRights.ChangeInfo)
+			if p.Rights.Megagroup || p.Kind == "chat" {
+				p.Rights.GroupDefaults = groupRestrictions(u.DefaultBannedRights).Flags
+				p.Rights.GroupDefaultsUntil = u.DefaultBannedRights.UntilDate
+			}
 			c.setPeer(id, p)
 			c.mu.Unlock()
+			s.bumpManagement(id)
 		case *tg.UpdateNotifySettings:
 			if p, ok := u.Peer.(*tg.NotifyPeer); ok {
 				s.setMuted(peerID(p.Peer), u.NotifySettings)
@@ -2295,8 +2416,23 @@ func albumUpdates(raw []tg.MessageClass, all []tg.UpdateClass, at int) ([]tg.Mes
 	return raw, at
 }
 
+func (s *Store) rememberMigration(service *tg.MessageService) {
+	switch action := service.Action.(type) {
+	case *tg.MessageActionChatMigrateTo:
+		if p, ok := service.PeerID.(*tg.PeerChat); ok && action.ChannelID != 0 {
+			id := peerID(p)
+			s.moveGroup(groupMove{id, action.ChannelID, 0, s.managePeer(id).Name})
+		}
+	case *tg.MessageActionChannelMigrateFrom:
+		if p, ok := service.PeerID.(*tg.PeerChannel); ok && action.ChatID != 0 {
+			s.moveGroup(groupMove{peerID(&tg.PeerChat{ChatID: action.ChatID}), p.ChannelID, 0, action.Title})
+		}
+	}
+}
+
 func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool) error {
 	if service, ok := raw[0].(*tg.MessageService); ok {
+		s.rememberMigration(service)
 		switch service.Action.(type) {
 		case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
 			s.invalidateChatTheme(peerID(service.PeerID))
@@ -2382,6 +2518,10 @@ func (c *conversation) mergeHistoryUpdates(ms []model.Message, merged []messageM
 
 // mergeHistoryUpdate applies a message to its chat and threads under c.mu.
 func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
+	// An edit to the underlying message supersedes its private version.
+	if len(c.ephemeral.byChat[m.Key.ChatID]) != 0 {
+		c.dropEphemeral(m.Key.ChatID, func(e *ephemeralEntry) bool { return e.anchor != 0 && e.anchor == int(m.Key.MessageID) })
+	}
 	previousTop := c.top[m.Key.ChatID]
 	isNew := int(m.Key.MessageID) > previousTop
 	c.top[m.Key.ChatID] = max(c.top[m.Key.ChatID], int(m.Key.MessageID))
@@ -2411,6 +2551,9 @@ func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
 		}
 		historylog.Printf("update chat=%d message=%d edit=%t added=%t newest=%t; %s", m.Key.ChatID, m.Key.MessageID, found, added, newest, historyState(h))
 	}
+	if isNew && m.Outgoing && !m.Sending && !m.Date.IsZero() {
+		c.slowModeSent(m.Key.ChatID, m.Date.Unix())
+	}
 	c.mergeThreads(m, isNew)
 	return messageMerge{first: previousTop == 0 && isNew, peer: c.peers[m.Key.ChatID], isNew: isNew, refreshTopics: c.noteTopic(m, isNew)}
 }
@@ -2422,6 +2565,9 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 	p := merged.peer
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, old := s.migrations[m.Key.ChatID]; old {
+		return model.Chat{}
+	}
 	chats := append([]model.Chat(nil), s.chats...)
 	found := false
 	for i := range chats {

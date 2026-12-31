@@ -13,8 +13,8 @@ var demoPinned = []model.MessageID{35, 140, 240, 330}
 func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The chat of a directory has its files alone.
-	if s.pinnedHidden[chat] || chat == DemoDirChat {
+	// The directory and the newly converted group have no sample history.
+	if s.pinnedHidden[chat] || chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
 		return nil
 	}
 	return demoPinned

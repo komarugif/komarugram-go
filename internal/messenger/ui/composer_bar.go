@@ -127,6 +127,7 @@ const (
 	farStop
 	farRecord
 	farWrite
+	farSlow
 )
 
 // farSlotOf is what the bar's far slot has for the draft d of chat.
@@ -144,7 +145,9 @@ func (c *messageComposer) farSlotOf(p *chatPage, chat int64, d *messageDraft) fa
 		// While a bot streams a draft the account may stop, Stop takes the
 		// place of Send, as in Telegram Desktop.
 		return farStop
-	case c.canRecord(d) || !c.permissions(chat).Any(model.SendVoice|model.SendRoundVideo) && !d.sending && d.pending == nil && d.editor.Text() == "":
+	case c.slow.active && c.chat == chat && strings.TrimSpace(d.editor.Text()) == "" && d.pending == nil:
+		return farSlow
+	case c.canRecord(d) || p.templates == nil && !c.permissions(chat).Any(model.SendVoice|model.SendRoundVideo) && !d.sending && d.pending == nil && d.editor.Text() == "":
 		// With nothing written, the microphone takes the far right, as in
 		// Telegram Desktop, and the emoji button moves left of it.
 		return farRecord

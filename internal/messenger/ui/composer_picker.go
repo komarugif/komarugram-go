@@ -141,15 +141,23 @@ func (c *messageComposer) pickerRows(width, cell int, l localization.Catalog) []
 			recent = model.WithoutPaid(recent)
 		}
 		add(l.T("composer.recent"), c.drawn.filter(recent), 0, 0)
-		if c.emojiSectionsShown() {
-			sections := c.drawn.staticSections()
-			for i, category := range emojiCategories {
-				add(l.T(category.title), sections[i], i+1, 0)
-			}
+	}
+	group := c.showGroupPack()
+	if group && (c.selectedPack == 0 || c.selectedPack == groupStickerTab) {
+		rows = append(rows, pickerRow{title: c.groupPack.title(l), pack: groupStickerTab})
+		addItems(c.groupPack.items, nil, 0, groupStickerTab)
+	}
+	if c.selectedPack == 0 && c.emojiSectionsShown() {
+		sections := c.drawn.staticSections()
+		for i, category := range emojiCategories {
+			add(l.T(category.title), sections[i], i+1, 0)
 		}
 	}
 	for i := range c.page.Packs {
 		pack := &c.page.Packs[i]
+		if group && pack.ID == c.groupPack.set.Ref.ID {
+			continue
+		}
 		if c.selectedPack == 0 || c.selectedPack == pack.ID {
 			if model.IsSecretDialog(c.chat) && pack.Ref.Type != "" && c.tab == model.PickerStickers {
 				rows = append(rows, pickerRow{title: pack.Title, featured: pack, pack: pack.ID})
@@ -165,6 +173,9 @@ func (c *messageComposer) pickerRows(width, cell int, l localization.Catalog) []
 		}
 		for i := range c.page.Featured {
 			pack := &c.page.Featured[i]
+			if group && pack.ID == c.groupPack.set.Ref.ID {
+				continue
+			}
 			if c.selectedPack != 0 && c.selectedPack != pack.ID {
 				continue
 			}
@@ -359,6 +370,9 @@ func (c *messageComposer) chooseWith(gtx layout.Context, tab model.PickerTab, it
 			// The keyboard of the screen would cover the picker.
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		}
+	} else if choice.when.IsZero() && c.slow.block() {
+		gtx.Execute(op.InvalidateCmd{})
+		return false
 	} else if choice.when.At.IsZero() && c.queue == nil && c.asksConfirmation(tab) {
 		// Choosing an explicit date already requires confirmation in the calendar.
 		c.sendConfirm.ask(tab, item, choice)
@@ -438,6 +452,7 @@ func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalo
 	}
 	// Emoji the theme's fonts do not draw are left out.
 	c.drawn.use(wdk.GetMaterialTheme(gtx))
+	c.syncGroupPack(p)
 	rows := c.pickerRows(max(0, body.Dx()), cell, l)
 	if c.emojiSectionsShown() && c.drawn.asking() {
 		gtx.Execute(op.InvalidateCmd{})
@@ -508,6 +523,9 @@ func (c *messageComposer) pickerRow(gtx layout.Context, n int, rows []pickerRow,
 	}
 	row := rows[n]
 	if len(row.items) == 0 {
+		if row.pack == groupStickerTab {
+			return c.groupPack.header(gtx, c, p, l)
+		}
 		if row.featured != nil {
 			pack := row.featured
 			click := c.packClicks[pack.ID]
@@ -639,6 +657,10 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 			title string
 		}
 		entries := []entry{{title: l.T("composer.recent")}}
+		group := c.showGroupPack()
+		if group {
+			entries = append(entries, entry{id: groupStickerTab, title: c.groupPack.title(l)})
+		}
 		if c.emojiSectionsShown() {
 			for i := range emojiCategories {
 				entries = append(entries, entry{section: i + 1, title: l.T(emojiCategories[i].title)})
@@ -646,6 +668,9 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 		}
 		for i := range c.page.Packs {
 			pack := &c.page.Packs[i]
+			if group && pack.ID == c.groupPack.set.Ref.ID {
+				continue
+			}
 			e := entry{id: pack.ID, title: pack.Title}
 			if len(pack.Items) > 0 {
 				e.item = pack.Items[0]
@@ -654,6 +679,9 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 		}
 		for i := range c.page.Featured {
 			pack := &c.page.Featured[i]
+			if group && pack.ID == c.groupPack.set.Ref.ID {
+				continue
+			}
 			e := entry{id: pack.ID, featured: pack, title: pack.Title}
 			if len(pack.Items) > 0 {
 				e.item = pack.Items[0]
@@ -722,6 +750,14 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 						return emojiCategories[e.section-1].icon(gtx, style.content)
 					})
 				}
+				if e.id == groupStickerTab {
+					return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						if p.avatar != nil && !p.thread {
+							return p.avatar(gtx, c.chat, model.KindGroup, p.title, 28)
+						}
+						return iconKindGroup(gtx, style.content)
+					})
+				}
 				if n == 0 {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return label(gtx, "◷", token.TypestyleHeadlineSmall, style.content, 1)
@@ -756,6 +792,9 @@ func (c *messageComposer) pickerShows(id string) bool {
 			}
 		}
 		return false
+	}
+	if shows(c.groupPack.items) {
+		return true
 	}
 	for _, pack := range c.page.Packs {
 		if shows(pack.Items) {

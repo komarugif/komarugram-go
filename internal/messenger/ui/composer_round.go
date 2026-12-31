@@ -185,7 +185,7 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 	for c.micClick.Clicked(gtx) {
 		clicked = true
 	}
-	allowed := c.canRecord(c.draft(c.chat))
+	allowed := !c.slow.active && c.canRecord(c.draft(c.chat))
 	if !allowed || b.phase == recordHolding && b.holdVideo != c.videoMode() {
 		b.cancelHold()
 	}
@@ -357,7 +357,7 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 			return
 		}
 		s.ready = &done.result
-		if !c.recording.waiting && (!done.result.Full || b.phase == recordFinalizing) {
+		if !c.slow.active && !c.recording.waiting && (!done.result.Full || b.phase == recordFinalizing) {
 			c.sendRound(gtx, s, delivery{})
 			return
 		}
@@ -425,7 +425,7 @@ func (p *chatPage) layoutComposer(gtx layout.Context, chat int64, l localization
 	draw := func() {
 		c.Layout(gtx, chat, l, p, animate, backdrop)
 		c.layoutRecordOverlay(gtx, p, l, top)
-		b.tips.layout(gtx)
+		c.slow.hint(gtx, c.top, &b.tips)
 		// Video controls are replayed above the chat and its dialogs.
 		if r := c.recording; r != nil && r.menu != nil {
 			r.menu.layout(gtx, p.menuBackdrop(), image.Pt(gtx.Constraints.Max.X-gtx.Dp(16), c.top-gtx.Dp(4)), l)

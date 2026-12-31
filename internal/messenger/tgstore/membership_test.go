@@ -390,7 +390,7 @@ func TestFullPeerRefreshUpdatesMembershipMetadata(t *testing.T) {
 		t.Fatalf("full peer changes not reflected: %+v", got)
 	}
 	full.SetParticipantsCount(0)
-	if err := s.RefreshSendPermissions(context.Background(), id); err != nil {
+	if err := s.refreshPermissions(context.Background(), id, true); err != nil {
 		t.Fatal(err)
 	}
 	if s.Chats()[0].Members != 0 {

@@ -107,6 +107,13 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 		return page, nil
 	}
 	if r.Tab == model.PickerEmoji {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.packAdded(demoEmojiPack) {
+			page.Packs = []model.PickerPack{demoEmoji()}
+		} else if r.Query == "" && r.ChatID == DemoForum {
+			page.Featured = []model.PickerPack{demoEmoji()}
+		}
 		return page, nil
 	}
 	packs := s.packs()
@@ -137,6 +144,14 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	}
 	if err := out.Validate(); err != nil {
 		return err
+	}
+	if chat == DemoEphemeral && (out.ReplyTo < 0 || demoPrivateCommand(chat, out.Text)) {
+		return s.sendPrivate(out)
+	}
+	if chat == DemoGigaMember {
+		if err := s.SendPermissions(chat).Check(model.SendText); err != nil {
+			return err
+		}
 	}
 	s.History(chat)
 	if !out.Schedule.IsZero() {
