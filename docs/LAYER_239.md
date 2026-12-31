@@ -75,7 +75,8 @@ The chat, floating player and viewer use the same outline. The four
 profiles are circle, heart, rounded hexagon and squircle. A change can
 be instant or follow the spring used by Telegram Desktop. A new transition
 starts from the visible mix, including after a seek. The progress line
-and its drag handle follow that mix. In the web build the canvas clips
+and its drag handle follow that mix. The outline is 36 quadratic curves,
+whose points are mixed as the shapes are. In the web build the canvas clips
 the opening over the browser's video element. An external player receives
 the original file without the Telegram mask.
 

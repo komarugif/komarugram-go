@@ -186,19 +186,20 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		s.opened = false
 		p.travelRound(gtx, &s.source, m, im, d, s.outline, p.viewerBounds, animate)
 	}
-	p.roundFrame(gtx, size, s.outline, im, hole, false, s, l)
-	s.source.track(gtx, p.tileViewer, size)
-	if state.active && !state.loading {
-		// The part seen, clockwise from the top, as Telegram Desktop's,
-		// with a knob where it is while the ring is dragged.
-		line := float32(gtx.Dp(4))
-		inset := float32(gtx.Dp(6))
-		roundProgress(gtx, s.outline, d, inset, line, progress)
-		if s.seeking {
-			c := s.outline.point(s.center, s.radius, inset+line/2, progress).Round()
-			knob := gtx.Dp(16)
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: c.Sub(image.Pt(knob/2, knob/2)), Max: c.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
+	// The part seen, clockwise from the top, as Telegram Desktop's, with a
+	// knob where it is while the ring is dragged.
+	line, inset := float32(gtx.Dp(4)), float32(gtx.Dp(6))
+	played := state.active && !state.loading
+	p.roundFrame(gtx, size, s.outline, im, hole, false, func() {
+		if played {
+			roundProgress(gtx, s.outline, d, inset, line, progress)
 		}
+	}, s, l)
+	s.source.track(gtx, p.tileViewer, size)
+	if played && s.seeking {
+		c := s.outline.point(s.center, s.radius, inset+line/2, progress).Round()
+		knob := gtx.Dp(16)
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: c.Sub(image.Pt(knob/2, knob/2)), Max: c.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
 	}
 	if !state.playing {
 		// Play, or a ring while the file downloads and opens.
@@ -273,7 +274,8 @@ const roundPad unit.Dp = 8
 
 // roundFrame draws the circle of a video message: im, and over it hole, where
 // the page plays it; above is set for the player that floats over the history.
-func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, outline roundOutline, im image.Image, hole pagevideo.Hole, above bool, tag event.Tag, l localization.Catalog) {
+// over draws on the picture, cut to the same outline.
+func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, outline roundOutline, im image.Image, hole pagevideo.Hole, above bool, over func(), tag event.Tag, l localization.Catalog) {
 	defer outline.mask(gtx.Ops, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	semantic.Button.Add(gtx.Ops)
 	semantic.LabelOp(l.T("preview.round")).Add(gtx.Ops)
@@ -289,17 +291,17 @@ func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, outline roun
 		}
 		hole.Draw(gtx, size, style)
 	}
+	over()
 	event.Op(gtx.Ops, tag)
 	pointer.CursorPointer.Add(gtx.Ops)
 }
 
+// roundProgress draws the part played along the outline. It goes inside the
+// outline's own mask (roundFrame): a stroke is many short pieces, whose errors
+// would show around the video message as streaks (roundOutline.path).
 func roundProgress(gtx layout.Context, outline roundOutline, d int, inset, line, progress float32) {
 	ink := color.NRGBA{R: 255, G: 255, B: 255, A: 184}
 	if progress <= 0 {
-		return
-	}
-	if outline == (roundOutline{}) {
-		arc(gtx, d, inset, line, -math.Pi/2, float64(progress)*2*math.Pi, ink)
 		return
 	}
 	path := outline.path(gtx.Ops, image.Rect(0, 0, d, d), inset+line/2, progress)

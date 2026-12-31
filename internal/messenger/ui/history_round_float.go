@@ -119,8 +119,9 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 	}
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: rect.Size()}.Push(gtx.Ops).Pop()
-		p.roundFrame(gtx, rect.Size(), outline, im, hole, true, f, l)
-		roundProgress(gtx, outline, d, float32(gtx.Dp(3)), float32(gtx.Dp(3)), state.progress)
+		p.roundFrame(gtx, rect.Size(), outline, im, hole, true, func() {
+			roundProgress(gtx, outline, d, float32(gtx.Dp(3)), float32(gtx.Dp(3)), state.progress)
+		}, f, l)
 		if f.dragging {
 			pointer.CursorGrabbing.Add(gtx.Ops)
 		}

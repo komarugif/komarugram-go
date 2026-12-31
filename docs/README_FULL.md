@@ -963,6 +963,15 @@ bug, a failed test or a wrong first guess at least once.
 - *Minimum constraints travel down.* `layout.W`/`E` keep `Min.Y`; a vertical
   `Flex` inside then stretches to it and puts its children at the top. Zero
   `gtx.Constraints.Min` before content that should take its own size.
+- *Cut a shape with curves, never with a polygon.* For each piece of a path
+  Gio adds or takes away all that is under it, down to the path's bottom,
+  and every piece leaves a small error. The outline of a shaped video
+  message was 360 short lines: many of them share a column of pixels at the
+  steep sides, and faint vertical streaks showed below the shape, on real
+  GPUs too, and the frame took longer. `roundOutline.path` is 36 `QuadTo`,
+  as clean as `clip.Ellipse`. A `clip.Stroke` is made of many pieces as
+  well: draw it inside the shape's own clip. To see such streaks, raise the
+  contrast of a dark render eight times.
 - *A Baseline-aligned `Flex` scatters its children under a tall `Min.Y`.*
   The balance of the wallet card vanished from the profile's card view while
   the Money section showed it fine. `layoutWalletBalance` is a horizontal

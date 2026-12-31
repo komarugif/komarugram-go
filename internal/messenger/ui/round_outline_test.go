@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -43,6 +44,34 @@ func TestRoundShapeTiming(t *testing.T) {
 	}
 	if got := outlineAt(m, time.Second, 90000); got[model.RoundSquircle] < .9 {
 		t.Fatalf("ignored the video clock: %v", got)
+	}
+}
+
+// The curves an outline is drawn with stay on the shape hit testing knows,
+// in the middle of a transition too, and a part of it ends where the knob is.
+func TestRoundOutlineCurves(t *testing.T) {
+	const half = 240
+	for _, w := range []roundOutline{{}, {1}, {0, 1}, {0, 0, 1}, {0, 0, 0, 1}, {0, .4, .6}, {.3, 0, 0, .7}} {
+		weights := w.weights(half)
+		at := func(points func(shape int) f32.Point) (p f32.Point) {
+			for shape, weight := range weights {
+				p = p.Add(points(shape).Mul(weight))
+			}
+			return p
+		}
+		table := roundTable()
+		from := at(func(shape int) f32.Point { return table[roundCurves-1][shape].to })
+		for i, c := range table {
+			ctrl, to := at(func(shape int) f32.Point { return c[shape].ctrl }), at(func(shape int) f32.Point { return c[shape].to })
+			for part := range 8 {
+				turn := (float32(i) + float32(part+1)/8) / roundCurves
+				_, end := cutCurve(from, ctrl, to, float64(turn)*2*math.Pi)
+				if want := w.point(f32.Point{}, half, 0, turn); math.Hypot(float64(end.X-want.X), float64(end.Y-want.Y)) > .25 {
+					t.Fatalf("%v at %.3f of the turn: %v, want %v", w, turn, end, want)
+				}
+			}
+			from = to
+		}
 	}
 }
 
