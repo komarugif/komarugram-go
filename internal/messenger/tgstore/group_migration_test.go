@@ -12,6 +12,7 @@ import (
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/messenger/model"
 )
@@ -267,5 +268,34 @@ func TestGroupMigrationHistory(t *testing.T) {
 				t.Fatal("did not return to migration", h.Err)
 			}
 		})
+	}
+}
+
+// Only the members of a supergroup have a history before it, and those who
+// joined after the upgrade are refused it.
+func TestGroupMigrationOutsider(t *testing.T) {
+	ch := &tg.Channel{ID: 44, AccessHash: 77, Title: "Workshop", Megagroup: true, Left: true}
+	a, b := basicChat(33), superChat(44)
+	s, _ := managedStore(t, ch, func(_ context.Context, in bin.Encoder, _ bin.Decoder) error {
+		return tgerr.New(400, "CHAT_ID_INVALID")
+	})
+	s.chats = []model.Chat{{ID: a, Kind: model.KindGroup, Title: "Workshop", Muted: true, Draft: &model.Draft{Text: "unsent"}}, {ID: 5, Kind: model.KindUser}}
+	old := &tg.Chat{ID: 33, Title: "Workshop", Deactivated: true}
+	old.SetMigratedTo(&tg.InputChannel{ChannelID: 44, AccessHash: 77})
+	s.rememberPeers(nil, []tg.ChatClass{old, ch})
+	if ids := chatIDs(s.Chats()); !slices.Equal(ids, []int64{5}) || s.MigratedGroup(a) != b {
+		t.Fatal("a supergroup that was left is in the list", ids)
+	}
+	if from := s.MigratedFrom(b); from != 0 {
+		t.Fatal("an outsider is offered the old history", from)
+	}
+	ch.Left = false
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	if from := s.MigratedFrom(b); from != a {
+		t.Fatal("a member lost the old history", from)
+	}
+	s.OpenChat(a)
+	if h := waitThread(t, s, a, func(h model.History) bool { return !h.LoadingOlder }); h.Err != nil || h.HasOlder || h.HasNewer || len(h.Messages) != 0 {
+		t.Fatal("a refused old history blocks the supergroup's", h.Err, h.HasOlder, h.HasNewer)
 	}
 }

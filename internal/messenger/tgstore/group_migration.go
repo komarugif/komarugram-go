@@ -25,8 +25,12 @@ type groupMove struct {
 	title               string
 }
 
-// MigratedFrom returns the basic group whose history precedes id's.
+// MigratedFrom returns the basic group whose history precedes id's, for a
+// member of id alone: Telegram gives nobody else the basic group's history.
 func (s *Store) MigratedFrom(id int64) int64 {
+	if s.managePeer(id).Rights.Left {
+		return 0
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for from, move := range s.migrations {
@@ -73,6 +77,8 @@ func (s *Store) moveGroup(move groupMove) {
 		next.Hash = move.hash
 	}
 	c.setPeer(to, next)
+	// A peer without rights is one just learned of; a forbidden one is muted.
+	outside := next.Rights.Left || !next.Rights.Known && next.Rights.Muted
 	c.mu.Unlock()
 
 	s.mu.Lock()
@@ -89,18 +95,21 @@ func (s *Store) moveGroup(move groupMove) {
 		rows := slices.Clone(s.chats)
 		previous := rows[i]
 		j := slices.IndexFunc(rows, func(c model.Chat) bool { return c.ID == to })
-		if j < 0 {
+		// A supergroup the account left has no place in the list.
+		if j < 0 && !outside {
 			j = i
 			rows[j] = next.withMetadata(model.Chat{ID: to, Archived: previous.Archived, Pinned: previous.Pinned, PinRank: previous.PinRank, LastTime: previous.LastTime})
 		}
-		if previous.Muted && !rows[j].Muted {
-			rows[j].Muted, m.Muted = true, true
-		}
-		if d := previous.Draft; d != nil && strings.TrimSpace(d.Text) != "" && rows[j].Draft == nil {
-			copy := *d
-			copy.ReplyTo = 0
-			rows[j].Draft = &copy
-			m.Draft = &copy
+		if j >= 0 {
+			if previous.Muted && !rows[j].Muted {
+				rows[j].Muted, m.Muted = true, true
+			}
+			if d := previous.Draft; d != nil && strings.TrimSpace(d.Text) != "" && rows[j].Draft == nil {
+				copy := *d
+				copy.ReplyTo = 0
+				rows[j].Draft = &copy
+				m.Draft = &copy
+			}
 		}
 		if j != i {
 			rows = slices.Delete(rows, i, i+1)

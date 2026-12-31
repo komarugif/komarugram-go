@@ -36,6 +36,7 @@ var reads = map[string]bool{
 // day's free searches.
 var changes = map[string]bool{
 	"messages.getBotCallbackAnswer": true,
+	"ephemeral.getCallbackAnswer":   true,
 	"messages.getInlineBotResults":  true,
 	"payments.getPaymentForm":       true,
 	"channels.searchPosts":          true,

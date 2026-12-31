@@ -688,7 +688,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			// Set once it is whole: what it is halfway is not what it was.
 			p, ok := c.peers[key]
 			if !u.Min || !ok {
-				p = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				p = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}, OwnedBot: p.OwnedBot}
 			} else {
 				p.Name = personName(u)
 				if name := userUsername(u); name != "" {
@@ -1395,6 +1395,10 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 			s.finishPageAt(epoch, chat, dir, cached, true, nil, start)
 		} else if left := s.keptOfGone(ctx, epoch, chat, dir, e); len(left) > 0 {
 			s.finishPageAt(epoch, chat, dir, left, false, nil, start)
+		} else if peer.Migrated && tgerr.Is(e, goneChat...) {
+			// The account joined the supergroup after the upgrade: the
+			// basic group is not its, and nothing precedes the supergroup.
+			s.finishPageAt(epoch, chat, dir, nil, false, nil)
 		} else {
 			s.finishPageAt(epoch, chat, dir, nil, false, e)
 		}
@@ -2209,16 +2213,16 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
 			}()
 		case *tg.UpdateChatParticipantAdd:
-			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+			s.membersChanged(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantDelete:
-			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
+			s.membersChanged(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantRank:
 			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipantAdmin:
 			s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.ChatID}))
 		case *tg.UpdateChatParticipants:
 			if u.Participants != nil {
-				s.bumpManagement(peerID(&tg.PeerChat{ChatID: u.Participants.GetChatID()}))
+				s.membersChanged(peerID(&tg.PeerChat{ChatID: u.Participants.GetChatID()}))
 			}
 		case *tg.UpdateChat:
 			id := peerID(&tg.PeerChat{ChatID: u.ChatID})

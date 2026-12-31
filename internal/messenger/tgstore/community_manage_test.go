@@ -197,3 +197,36 @@ func TestCommunityModeration(t *testing.T) {
 		t.Fatal("rights revoked", err)
 	}
 }
+
+// An update that brings the bot anew does not make it someone else's.
+func TestCommunityOwnedBot(t *testing.T) {
+	s := testStore(t)
+	d := &tg.Community{ID: 42, Title: "Club", Photo: &tg.ChatPhotoEmpty{}}
+	d.SetAccessHash(55)
+	s.rememberPeers(nil, []tg.ChatClass{d})
+	id := peerID(&tg.PeerChannel{ChannelID: 42})
+	bot := &tg.User{ID: 7, Bot: true, FirstName: "Helper", AccessHash: 70}
+	var linked bool
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		switch r := in.(type) {
+		case *tg.ChannelsGetAdminedPublicChannelsRequest:
+			return &tg.MessagesChats{}, nil
+		case *tg.BotsGetAdminedBotsRequest:
+			return &tg.UserClassVector{Elems: []tg.UserClass{bot}}, nil
+		case *tg.CommunitiesTogglePeerLinkRequest:
+			linked = r.Peer.(*tg.InputPeerUser).UserID == 7
+			return &tg.BoolTrue{}, nil
+		case *tg.ChannelsGetFullChannelRequest:
+			return &tg.MessagesChatFull{FullChat: &tg.CommunityFull{ID: 42, ChatPhoto: &tg.PhotoEmpty{}}}, nil
+		}
+		return nil, fmt.Errorf("unexpected %T", in)
+	})
+	list, err := s.CommunityCandidates(t.Context(), id)
+	if err != nil || len(list) != 1 || list[0].ID != 7 {
+		t.Fatal(list, err)
+	}
+	s.rememberPeers([]tg.UserClass{bot}, nil)
+	if _, err := s.LinkCommunity(t.Context(), id, 7, false); err != nil || !linked {
+		t.Fatal(err, linked)
+	}
+}

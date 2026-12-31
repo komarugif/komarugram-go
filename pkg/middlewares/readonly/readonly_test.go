@@ -35,7 +35,7 @@ func TestNothingIsChanged(t *testing.T) {
 		&tg.MessagesReadHistoryRequest{}, &tg.ChannelsReadHistoryRequest{}, &tg.AccountUpdateStatusRequest{},
 		&tg.MessagesSendMessageRequest{}, &tg.MessagesDeleteMessagesRequest{}, &tg.MessagesSaveDraftRequest{},
 		&tg.AuthLogOutRequest{}, &tg.PaymentsSendStarsFormRequest{}, &tg.PaymentsGetPaymentFormRequest{},
-		&tg.MessagesGetBotCallbackAnswerRequest{}, &tg.ChannelsSearchPostsRequest{}, &tg.UploadSaveFilePartRequest{},
+		&tg.MessagesGetBotCallbackAnswerRequest{}, &tg.EphemeralGetCallbackAnswerRequest{}, &tg.ChannelsSearchPostsRequest{}, &tg.UploadSaveFilePartRequest{},
 		&tg.InvokeWithTakeoutRequest{}, &tg.MessagesReceivedQueueRequest{MaxQts: 42},
 	} {
 		if err := invoke.Invoke(context.Background(), in, nil); !errors.Is(err, Err) {

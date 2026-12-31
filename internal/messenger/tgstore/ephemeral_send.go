@@ -10,6 +10,7 @@ import (
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
 )
@@ -41,6 +42,26 @@ func (s *Store) rememberCommands(chat int64, bots []tg.BotInfo) {
 		c.ephemeral.commands = make(map[int64][]privateCommand)
 	}
 	c.ephemeral.commands[chat] = list
+}
+
+// membersChanged follows a change of a basic group's members. A bot that
+// joined brings commands the list kept does not have: until it is read
+// again, which of the commands are private is not known.
+func (s *Store) membersChanged(chat int64) {
+	s.bumpManagement(chat)
+	c := s.history
+	c.mu.Lock()
+	_, known := c.ephemeral.commands[chat]
+	delete(c.ephemeral.commands, chat)
+	ctx := c.ctx
+	c.mu.Unlock()
+	if !known {
+		return // Read when the chat is opened.
+	}
+	go func() {
+		defer crash.Recover("bot commands", nil)
+		_ = s.RefreshSendPermissions(ctx, chat)
+	}()
 }
 
 func (s *Store) updateCommands(u *tg.UpdateBotCommands) {
@@ -78,7 +99,10 @@ func (s *Store) updateCommands(u *tg.UpdateBotCommands) {
 // A command with unknown visibility must never fall back to a public send.
 func (c *conversation) commandBot(chat int64, command, name string) (int64, bool) {
 	p := c.peers[chat]
-	if command == "" || !(p.Rights.Bot || p.Kind == "chat" || p.Rights.Megagroup) {
+	// A record kept by an older build does not tell a supergroup by
+	// Megagroup: any channel but a broadcast may have bots with commands.
+	group := p.Kind == "chat" || p.Kind == "channel" && !p.Rights.Broadcast && !p.Rights.Monoforum
+	if command == "" || !p.Rights.Bot && !group {
 		return 0, true
 	}
 	list, known := c.ephemeral.commands[chat]
@@ -200,7 +224,7 @@ func (s *Store) sendEphemeral(ctx context.Context, shown int64, msg model.Outgoi
 	if err := s.checkSend(shown, msg); err != nil {
 		return true, err
 	}
-	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
+	ctx, api, p, _, done, err := s.peerWork(ctx, chat)
 	if err != nil {
 		return true, err
 	}
@@ -209,6 +233,8 @@ func (s *Store) sendEphemeral(ctx context.Context, shown int64, msg model.Outgoi
 	if err != nil {
 		return true, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	updates, err := api.EphemeralSendMessage(ctx, &tg.EphemeralSendMessageRequest{
 		Peer: p.input(), ReceiverID: receiver.inputUser(), ReplyTo: reply, RandomID: msg.RandomID,
 		Message: msg.Text, Entities: inputEntities(msg.Entities), Media: media,

@@ -5,6 +5,9 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -299,5 +302,92 @@ func TestEphemeralRPC(t *testing.T) {
 	h := s.History(id)
 	if len(s.outbox.entries) != 0 || len(h.Messages) != 2 || !h.Messages[0].Outgoing || h.Messages[0].Ephemeral.Receiver != "Helper" || sends != 2 || callbacks != 1 || deletes != 1 || forwards != 1 {
 		t.Fatal("delivery", len(h.Messages), sends, callbacks, deletes, forwards)
+	}
+}
+
+// Which commands are private is unknown again once a bot may have joined, or
+// when an older build kept the supergroup: neither may send one publicly.
+func TestEphemeralCommandUnknown(t *testing.T) {
+	for _, kind := range []string{"basic", "kept"} {
+		t.Run(kind, func(t *testing.T) {
+			var reads atomic.Int32
+			s, id := managedStore(t, &tg.Channel{ID: 33, Megagroup: true}, func(_ context.Context, in bin.Encoder, _ bin.Decoder) error {
+				switch in.(type) {
+				case *tg.ChannelsGetFullChannelRequest, *tg.MessagesGetFullChatRequest:
+					reads.Add(1)
+				default:
+					t.Errorf("public request %T", in)
+				}
+				return errors.New("offline")
+			})
+			if kind == "kept" {
+				s.history.mu.Lock()
+				p := s.history.peers[id]
+				p.Rights.Megagroup = false
+				s.history.setPeer(id, p)
+				s.history.mu.Unlock()
+			} else {
+				id = basicChat(34)
+				s.rememberPeers(nil, []tg.ChatClass{&tg.Chat{ID: 34, Title: "Club"}})
+				s.rememberCommands(id, nil)
+				if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateChatParticipantAdd{ChatID: 34, UserID: 5}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if private, known := s.PrivateCommand(id, "/ticket"); private || known {
+				t.Fatal("visibility taken as known", private, known)
+			}
+			if err := s.QueueMessage(t.Context(), id, model.OutgoingMessage{RandomID: 1, Text: "/ticket 17"}); !errors.Is(err, model.ErrEphemeralUnknown) {
+				t.Fatal(err)
+			}
+			if len(s.outbox.entries) != 0 || reads.Load() == 0 {
+				t.Fatal("queued for everyone", reads.Load())
+			}
+		})
+	}
+}
+
+// An upload takes the time it takes: only the request after it is timed.
+func TestEphemeralUploadHasNoRequestDeadline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(path, []byte("notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var uploads, sends int
+	ch := &tg.Channel{ID: 33, Megagroup: true, Creator: true, AccessHash: 77}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		_, timed := ctx.Deadline()
+		switch in.(type) {
+		case *tg.UploadSaveFilePartRequest:
+			uploads++
+			if timed {
+				t.Error("the upload has a deadline")
+			}
+			out.(*tg.BoolBox).Bool = &tg.BoolTrue{}
+		case *tg.EphemeralSendMessageRequest:
+			sends++
+			if !timed {
+				t.Error("the request has no deadline")
+			}
+			out.(*tg.UpdatesBox).Updates = &tg.Updates{}
+		default:
+			t.Errorf("unexpected %T", in)
+		}
+		return nil
+	})
+	s.me.ID = 9
+	s.rememberPeers([]tg.UserClass{&tg.User{ID: 5, Bot: true, Username: "testbot", AccessHash: 55}}, nil)
+	s.history.histories[id] = &model.History{}
+	s.applyEphemeral(privateUpdate(7, "hello"), false)
+	msg := model.OutgoingMessage{RandomID: 1, Files: &model.OutgoingFiles{Paths: []string{path}, Documents: true}}
+	if err := s.SendWelcome(context.Background(), id, msg); err != nil {
+		t.Fatal(err)
+	}
+	msg.RandomID, msg.ReplyTo = 2, s.History(id).Messages[0].Key.MessageID
+	if err := s.QueueMessage(context.Background(), id, msg); err != nil {
+		t.Fatal(err)
+	}
+	if uploads != 2 || sends != 2 {
+		t.Fatal(uploads, sends)
 	}
 }

@@ -111,7 +111,7 @@ func (s *Store) SendWelcome(ctx context.Context, chat int64, msg model.OutgoingM
 		msg.Files != nil && (len(msg.Files.Paths) != 1 || msg.Files.TTL(0) != 0) {
 		return model.ErrEphemeralUnsupported
 	}
-	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
+	ctx, api, p, _, done, err := s.peerWork(ctx, chat)
 	if err != nil {
 		return err
 	}
@@ -123,6 +123,8 @@ func (s *Store) SendWelcome(ctx context.Context, chat int64, msg model.OutgoingM
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	updates, err := api.EphemeralSendMessage(ctx, &tg.EphemeralSendMessageRequest{
 		Welcome: true, Peer: p.input(), ReceiverID: &tg.InputUserEmpty{}, RandomID: msg.RandomID,
 		Message: msg.Text, Entities: inputEntities(msg.Entities), Media: media,

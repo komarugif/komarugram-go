@@ -43,8 +43,22 @@ func sharedFilter(kind model.SharedKind) (tg.MessagesFilterClass, error) {
 	return nil, errors.New("unknown shared media section")
 }
 
+// requestTimeout is how long a request of the UI waits for Telegram.
+const requestTimeout = 30 * time.Second
+
 // peerOperation protects the cache from Close while an independent UI request runs.
 func (s *Store) peerOperation(ctx context.Context, chat int64) (context.Context, *tg.Client, peerRecord, uint64, func(), error) {
+	ctx, api, peer, generation, done, err := s.peerWork(ctx, chat)
+	if err != nil {
+		return nil, nil, peer, 0, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	return ctx, api, peer, generation, func() { cancel(); done() }, nil
+}
+
+// peerWork is peerOperation with the caller's deadline alone, for what may
+// take longer than a request, as an upload does.
+func (s *Store) peerWork(ctx context.Context, chat int64) (context.Context, *tg.Client, peerRecord, uint64, func(), error) {
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -53,7 +67,7 @@ func (s *Store) peerOperation(ctx context.Context, chat int64) (context.Context,
 		return nil, nil, peer, 0, nil, errors.New("Telegram is offline or the chat is unavailable")
 	}
 	c.wg.Add(1)
-	child, cancel := context.WithTimeout(ctx, 30*time.Second)
+	child, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(c.ctx, cancel)
 	return child, c.api, peer, c.generation, func() { stop(); cancel(); c.wg.Done() }, nil
 }
