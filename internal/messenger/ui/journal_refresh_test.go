@@ -213,17 +213,25 @@ func TestJournalAccountReplacesQuietly(t *testing.T) {
 	same := func() bool { return len(j.events) == n && len(j.rows) > len(j.shown) }
 
 	// The event in view stays there as a newer one comes over it.
-	j.list.Position.First, j.list.Position.Offset = 2, 5
+	// A date separator can precede the second event around midnight.
+	row := slices.Index(j.rows, 1)
+	if row < 0 {
+		t.Fatal("missing second event", j.rows)
+	}
+	j.list.Position.First, j.list.Position.Offset = row, 5
 	h.frame()
 	pos := j.list.Position
-	seen := j.shown[j.rows[pos.First]].ID
+	if pos.First != row {
+		t.Fatal("could not scroll to the second event", pos, row)
+	}
+	seen := j.shown[1].ID
 	slow.extra.Store(true)
 	slow.revision.Add(1)
 	h.asked(slow, 1)
 	h.steady("refresh", true, same)
 	slow.answer <- struct{}{}
 	waitFor(t, "the new event", h.frame, func() bool { return len(j.events) == n+1 })
-	if now := j.list.Position; now.Offset != pos.Offset || j.shown[j.rows[now.First]].ID != seen {
+	if now := j.list.Position; now.Offset != pos.Offset || now.First >= len(j.rows) || j.rows[now.First] < 0 || j.shown[j.rows[now.First]].ID != seen {
 		t.Fatal("the list moved", pos, now)
 	}
 	slow.extra.Store(false)
