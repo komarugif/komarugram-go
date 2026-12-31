@@ -423,6 +423,10 @@ func (c *messageComposer) sendFilesWith(l localization.Catalog, choice delivery)
 	if !b.ready() || b.modal.closing || b.timer != nil {
 		return
 	}
+	if b.edit == nil && choice.when.IsZero() && c.slow.active {
+		b.modal.Toast(c.slow.text)
+		return
+	}
 	caption := strings.TrimSpace(b.caption.Text())
 	if over := captionLength(caption) - c.captionLimit(); over > 0 {
 		b.modal.Toast(l.Count("files.caption_limit", over, nil))
@@ -452,6 +456,10 @@ func (c *messageComposer) submitFiles(l localization.Catalog, choice delivery) {
 	b := &c.files
 	if b.edit != nil {
 		c.startEditFiles(l)
+		return
+	}
+	if choice.when.IsZero() && c.slow.active {
+		b.modal.Toast(c.slow.text)
 		return
 	}
 	b.syncCaption()

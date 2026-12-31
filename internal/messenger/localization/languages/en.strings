@@ -2530,6 +2530,8 @@
 "secret_chat.too_large" = "A file in a secret chat can be up to 2000 MB.";
 "composer.contact" = "Contact";
 "composer.place" = "Location";
+"composer.slowmode" = "Slow mode is active.\nYou can send your next message in {left}.";
+"composer.slowmode_pending" = "Slow mode is active. The countdown will start when the message is delivered.";
 "secret_chat.contact_name" = "Name";
 "secret_chat.phone" = "Phone number with country code";
 "secret_chat.latitude" = "Latitude (−90 to 90)";

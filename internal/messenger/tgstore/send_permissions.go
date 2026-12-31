@@ -64,8 +64,22 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	chat = s.realChat(chat)
 	s.history.mu.Lock()
 	peer, known := s.history.peers[chat]
-	s.history.mu.Unlock()
 	r := peer.Rights
+	// Queueing a message blocks another immediate send, but its local
+	// timestamp cannot tell us when Telegram will accept it.
+	pending := false
+	if r.slowModeApplies() && r.SlowModeSeconds > 0 {
+		for _, message := range s.history.pending.list {
+			if message.scheduled || message.msg.SendError != "" {
+				continue
+			}
+			if group, _ := s.history.threadChat(message.chat); group == chat {
+				pending = true
+				break
+			}
+		}
+	}
+	s.history.mu.Unlock()
 	p := model.SendPermissions{Unavailable: !known || !r.Known && peer.Kind != "user", Broadcast: r.Broadcast, Default: r.Default, Personal: r.Personal, Until: r.Until, DiscussionID: r.DiscussionID, DirectMessagesID: r.DirectMessagesID}
 	if r.HasDiscussion && p.DiscussionID == 0 {
 		p.DiscussionID = -1
@@ -75,6 +89,13 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	}
 	if r.Admin {
 		p.Default, p.Personal = 0, 0
+	}
+	if r.slowModeApplies() && r.SlowModeSeconds > 0 {
+		p.SlowModeSeconds = r.SlowModeSeconds
+		p.SlowModePending = pending
+		if !pending && r.SlowModeUntil > 0 {
+			p.SlowModeUntil = time.Unix(r.SlowModeUntil, 0).Add(-s.serverOffset())
+		}
 	}
 	if r.Unrestricted {
 		p.Default = 0
@@ -183,6 +204,10 @@ func (r *peerRights) setDiscussion(linked int64) {
 
 func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 	r.setDiscussion(f.LinkedChatID)
+	if f.SlowmodeNextSendDate > 0 || r.SlowModeSeconds != f.SlowmodeSeconds || f.SlowmodeSeconds == 0 {
+		r.SlowModeUntil = int64(f.SlowmodeNextSendDate)
+	}
+	r.SlowModeSeconds = f.SlowmodeSeconds
 	r.Unrestricted = f.BoostsUnrestrict > 0 && f.BoostsApplied >= f.BoostsUnrestrict
 	r.BoostsToLift = max(0, f.BoostsUnrestrict-f.BoostsApplied)
 	r.HiddenHistory, r.CanSetUsername = f.HiddenPrehistory, f.CanSetUsername

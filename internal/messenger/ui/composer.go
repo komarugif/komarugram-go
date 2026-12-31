@@ -81,6 +81,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	slow     slowModeButton
 	consent  previewConsent
 	sendMenu sendMenu
 	// fileEdits are the changes of messages' files on their way, and
@@ -454,6 +455,10 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 // submitWith sends msg to chat. takesField tells that its text began as the
 // message field's, though msg is not one of the field: sent, it empties it.
 func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, takesField bool) {
+	if chat == c.chat && msg.Schedule.IsZero() && c.slow.block() {
+		c.invalidate()
+		return
+	}
 	d := c.draft(chat)
 	if err := c.checkMessage(chat, msg); err != nil {
 		d.err = err
@@ -542,6 +547,9 @@ func (c *messageComposer) submitText() {
 // sendText sends what the field holds. What was refused for its date asks
 // for another: the same one would be refused again.
 func (c *messageComposer) sendText(gtx layout.Context, p *chatPage, d *messageDraft, l localization.Catalog) {
+	if d.editing == nil && (d.pending == nil || d.pending.Schedule.IsZero()) && c.slow.block() {
+		return
+	}
 	if d.pending == nil || !errors.Is(d.err, model.ErrScheduleTooSoon) || !c.canScheduleText(p, d) {
 		c.submitText()
 		return
@@ -701,6 +709,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		c.files.close()
 		c.wallet.close()
 	}
+	c.slow.update(gtx, chat, c.permissions(chat), c.queue != nil, l)
 	if c.wallet.Shown() {
 		if key := c.wallet.update(gtx, c.walletSender(chat) != nil); key != "" {
 			p.toast.Show(l.T(key))
@@ -780,7 +789,12 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			} else if r.path != "" {
 				note := r.note
 				c.recorded[r.path] = true
-				c.submit(r.chat, model.OutgoingMessage{Path: r.path, Voice: &note})
+				if r.chat == chat && c.slow.active && c.recording == nil {
+					c.recording = &voiceRecording{chat: chat, ready: &r}
+					c.control.phase = recordReview
+				} else {
+					c.submit(r.chat, model.OutgoingMessage{Path: r.path, Voice: &note})
+				}
 			}
 		case p := <-c.voicePicks:
 			c.choosing = false
@@ -1401,6 +1415,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		}
 		event.Op(gtx.Ops, c)
 		scheduleText := c.canScheduleText(p, d)
+		far := c.farSlotOf(p, chat, d)
 		// Square slots put the icons' circles at the centers of the
 		// capsule's rounded ends, as far from its edges across as along.
 		iconWidth := barSlot(gtx, s)
@@ -1410,6 +1425,12 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				rights := c.permissions(chat)
 				disabled := click == &c.attach && (d.editing == nil && len(c.attachmentOrder()) == 0 || d.editing != nil && c.editingFile(d) == nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
+				if click == &c.send && c.slow.active && (c.recording != nil || far == farWrite || far == farSlow) {
+					if scheduleText && !d.sending {
+						defer c.sendMenu.target(gtx, size)
+					}
+					return c.slow.layout(gtx, &c.control.tips)
+				}
 				if disabled {
 					gtx = gtx.Disabled()
 				}
@@ -1464,7 +1485,6 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		if !c.textOnly() {
 			button(0, &c.attach, iconAttach, l.T("composer.attach"))
 		}
-		far := c.farSlotOf(p, chat, d)
 		fieldLeft, fieldRight := c.fieldSides(gtx, p, chat, d, s.X, iconWidth)
 		// A bot's menu button, which opens its Mini App, is beside the
 		// clip.
@@ -1484,6 +1504,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		case farStop:
 			c.forgetFar()
 			button(s.X-iconWidth, &c.stopDraft, iconStop, l.T("rich.stop_draft"))
+		case farSlow:
+			c.forgetFar()
+			button(s.X-iconWidth, &c.send, iconSend, l.T("composer.send"))
 		case farRecord:
 			name := "record.voice"
 			if c.videoMode() {

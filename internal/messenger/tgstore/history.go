@@ -85,6 +85,8 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	SlowModeSeconds                       int               `json:",omitempty"`
+	SlowModeUntil                         int64             `json:",omitempty"`
 	GroupDefaultsUntil                    int               `json:",omitempty"`
 	GroupDefaults                         model.Restriction `json:",omitempty"`
 	TagBlocked                            bool              `json:",omitempty"`
@@ -734,6 +736,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			if old := p; !ch.Min || !ok {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
 				p.Rights.Unrestricted, p.Rights.BoostsToLift = old.Rights.Unrestricted, old.Rights.BoostsToLift
+				if ch.SlowmodeEnabled {
+					p.Rights.SlowModeSeconds, p.Rights.SlowModeUntil = old.Rights.SlowModeSeconds, old.Rights.SlowModeUntil
+				}
 				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
 				p.Rights.HiddenHistory, p.Rights.CanSetUsername = old.Rights.HiddenHistory, old.Rights.CanSetUsername
 				if ch.HasLink {
@@ -2470,6 +2475,9 @@ func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
 			sort.Slice(h.Messages, func(i, j int) bool { return h.Messages[i].Key.MessageID < h.Messages[j].Key.MessageID })
 		}
 		historylog.Printf("update chat=%d message=%d edit=%t added=%t newest=%t; %s", m.Key.ChatID, m.Key.MessageID, found, added, newest, historyState(h))
+	}
+	if isNew && m.Outgoing && !m.Sending && !m.Date.IsZero() {
+		c.slowModeSent(m.Key.ChatID, m.Date.Unix())
 	}
 	c.mergeThreads(m, isNew)
 	return messageMerge{first: previousTop == 0 && isNew, peer: c.peers[m.Key.ChatID], isNew: isNew, refreshTopics: c.noteTopic(m, isNew)}

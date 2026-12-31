@@ -2674,6 +2674,8 @@
 "secret_chat.too_large" = "В секретном чате можно отправить файл до 2000 МБ.";
 "composer.contact" = "Контакт";
 "composer.place" = "Геопозиция";
+"composer.slowmode" = "Включён медленный режим.\nСледующее сообщение можно отправить через {left}.";
+"composer.slowmode_pending" = "Включён медленный режим. Новый отсчёт начнётся после доставки сообщения.";
 "secret_chat.contact_name" = "Имя";
 "secret_chat.phone" = "Номер телефона с кодом страны";
 "secret_chat.latitude" = "Широта (от −90 до 90)";

@@ -275,6 +275,7 @@
 "composer.reply_to" = "lng_preview_reply_to";
 "composer.save" = "lng_settings_save";
 "composer.save_gif" = "lng_context_save_gif";
+"composer.slowmode" = "lng_slowmode_enabled";
 
 "date.calendar" = "lng_context_add_to_calendar";
 "date.copied" = "lng_date_copied";

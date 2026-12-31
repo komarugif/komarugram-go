@@ -395,6 +395,24 @@ func composerRender(t *testing.T) {
 				m.dialog.repeats.click.Click()
 			}
 		}
+	case "slow", "slow-hover", "slow-enter", "slow-long", "slow-empty", "slow-pending":
+		view := os.Getenv("COMPOSER_VIEW")
+		h.light = view == "slow-enter" || view == "slow-empty"
+		h.chat, h.kind, h.chatTitle = 3, model.KindGroup, "Команда разработки"
+		h.p.composer.pickerOpen = false
+		interval, left := 30, 18
+		if view == "slow-long" {
+			interval, left = 3600, 3599
+		}
+		rights := model.SendPermissions{SlowModeSeconds: interval, SlowModePending: view == "slow-pending"}
+		if !rights.SlowModePending {
+			rights.SlowModeUntil = h.now.Add(time.Duration(left) * time.Second)
+		}
+		restrictComposer(h, rights)
+		h.frame()
+		if view != "slow-empty" {
+			h.p.composer.draft(h.chat).editor.SetText("Проверю сборку и напишу сюда")
+		}
 	case "text", "text-classic":
 		// A message written: Send has the microphone's place.
 		h.p.composer.pickerOpen = false
@@ -691,6 +709,15 @@ func composerRender(t *testing.T) {
 		h.now = h.now.Add(35 * time.Millisecond)
 	}
 	switch os.Getenv("COMPOSER_VIEW") {
+	case "slow-hover", "slow-long", "slow-pending":
+		hoverLabel(t, &h.router, h.p.composer.slow.text)
+		h.frame()
+		h.now = h.now.Add(600 * time.Millisecond)
+		h.frame()
+	case "slow-enter":
+		h.click(110, float32(h.size.Y-40))
+		h.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
+		h.frame()
 	case "round-send":
 		renderRoundSend(t, h)
 	case "round-press":

@@ -39,6 +39,10 @@ type SendPermissions struct {
 	// BoostsToLift is how many boosts more would lift Default, 0 when none
 	// would.
 	BoostsToLift int
+	// Slow mode limits immediate delivery, not writing, editing or scheduling.
+	SlowModePending bool
+	SlowModeSeconds int
+	SlowModeUntil   time.Time
 }
 
 // LiftedByBoosts tells whether boosts would let the account send k.

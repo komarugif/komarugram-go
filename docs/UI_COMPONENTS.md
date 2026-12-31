@@ -2185,6 +2185,15 @@ in document mode); errors appear in the file dialog's toast. `Store.Send` checks
 again before uploading anything. The channel bar has a local notification
 placeholder and opens the linked discussion without joining it.
 
+Slow mode (`composer_slow.go`) keeps the draft editable. The send slot
+shows a countdown without sparks. Hover, click or Enter explains the wait.
+Edits and scheduled delivery remain available. The group and its topics
+share the deadline, adjusted for Telegram's clock. A pending message shows a clock without
+numbers until Telegram acknowledges delivery. Only then does the countdown
+start. Admins and members exempted by boosts
+do not wait. Render with `COMPOSER_VIEW=slow`, `slow-hover`, `slow-enter`,
+`slow-long`, `slow-pending` or `slow-empty`.
+
 Render variants: `COMPOSER_VIEW=channel-readonly`, `restricted-text`, and
 `restricted-media`, with `COMPOSER_PNG`; included in `cmd/render-all`.
 

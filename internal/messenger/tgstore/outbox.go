@@ -652,6 +652,9 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 		s.changed()
 		return
 	}
+	if e.Peer.Rights.Megagroup && !e.LocalSticker && e.Request.Schedule.IsZero() && !e.waits() {
+		s.slowModeResult(e.Peer.key(), err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err == nil {

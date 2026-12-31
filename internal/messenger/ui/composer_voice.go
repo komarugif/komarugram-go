@@ -303,7 +303,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			return
 		}
 	}
-	send := c.send.Clicked(gtx)
+	send := c.send.Clicked(gtx) && !c.slow.active
 	var level float32
 	if r.round != nil {
 		c.updateRound(gtx, l, send)
@@ -329,7 +329,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			return
 		}
 		if send || r.rec.Full() {
-			r.waiting = c.queue != nil
+			r.waiting = c.queue != nil || c.slow.active
 			c.finishRecording()
 			return
 		}
@@ -454,6 +454,9 @@ func (c *messageComposer) takeVoiceReview(res voiceResult) {
 }
 
 func (c *messageComposer) sendRecording(gtx layout.Context, choice delivery) {
+	if choice.when.IsZero() && c.slow.block() {
+		return
+	}
 	r := c.recording
 	if r.round != nil {
 		c.sendRound(gtx, r.round, choice)
