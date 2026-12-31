@@ -57,6 +57,11 @@ func (s *Store) MessageRights(chat int64, msgs []model.Message) model.MessageRig
 	if len(msgs) == 0 {
 		return model.MessageRights{}
 	}
+	if len(msgs) == 1 && msgs[0].Ephemeral != nil {
+		m := msgs[0]
+		copyable := !peer.Rights.NoForwards && !m.NoForwards && !m.Ephemeral.Anchored
+		return model.MessageRights{Delete: known, Forward: copyable, Save: copyable}
+	}
 	r := model.MessageRights{Forward: !peer.Rights.NoForwards, Save: !peer.Rights.NoForwards, Delete: known, Revoke: known}
 	channel := peer.Kind == "channel"
 	r.Everyone = channel

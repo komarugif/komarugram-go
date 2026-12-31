@@ -470,6 +470,10 @@ func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, take
 	if d.reply != nil && msg.ReplyTo == 0 {
 		msg.ReplyTo = d.reply.Key.MessageID
 	}
+	if source, ok := c.source.(model.PrivateCommands); ok {
+		private, _ := source.PrivateCommand(chat, msg.Text)
+		msg.Private = private || msg.Private
+	}
 	if msg.Path != "" || msg.Files != nil {
 		msg.FFmpeg = c.ffmpegPath()
 	}
@@ -580,6 +584,18 @@ func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
 	c.submit(c.chat, msg)
 }
 
+func (c *messageComposer) privateText(chat int64, text string, reply *model.Message) bool {
+	if reply != nil && reply.Ephemeral != nil {
+		return true
+	}
+	source, ok := c.source.(model.PrivateCommands)
+	if !ok {
+		return false
+	}
+	private, known := source.PrivateCommand(chat, text)
+	return private || !known
+}
+
 func (c *messageComposer) textChanged(d *messageDraft) {
 	next := d.editor.Text()
 	if next == d.text {
@@ -603,7 +619,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 			store.SendSecretTyping(c.chat)
 		}
 	}
-	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" {
+	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" && !c.privateText(c.chat, next, d.reply) {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
 }
@@ -613,6 +629,9 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 // picker; typing is told as the text changes. The store tells it again
 // only every few seconds, and only as far as Ghost Mode allows.
 func (c *messageComposer) tellAction(chat int64) {
+	if d := c.drafts[chat]; d != nil && c.privateText(chat, d.text, d.reply) {
+		return
+	}
 	g, ok := c.source.(model.GhostStore)
 	switch {
 	case !ok || c.queue != nil:
@@ -1521,7 +1540,16 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			if d.err != nil && d.pending != nil {
 				label = l.T("composer.retry")
 			}
-			button(s.X-iconWidth, &c.send, c.farIcon(gtx, chat, true), label)
+			icon := c.farIcon(gtx, chat, true)
+			if source, ok := c.source.(model.PrivateCommands); ok {
+				if private, _ := source.PrivateCommand(chat, d.text); private || d.reply != nil && d.reply.Ephemeral != nil {
+					icon = iconPrivacy
+					if !d.sending && d.err == nil {
+						label = l.T("ephemeral.send")
+					}
+				}
+			}
+			button(s.X-iconWidth, &c.send, icon, label)
 		default:
 			c.forgetFar()
 			smileAt = s.X - iconWidth

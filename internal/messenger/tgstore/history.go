@@ -155,6 +155,7 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	ephemeral  ephemeralState
 	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
@@ -451,6 +452,10 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	if t := c.ephemeral.timer; t != nil {
+		t.Stop()
+	}
+	c.ephemeral = ephemeralState{}
 	if s.mediaTimers.stop != nil {
 		close(s.mediaTimers.stop)
 	}
@@ -2133,6 +2138,14 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateBotCommands:
+			s.updateCommands(u)
+		case *tg.UpdateNewEphemeralMessage:
+			s.applyEphemeral(u.Message, false)
+		case *tg.UpdateEditEphemeralMessage:
+			s.applyEphemeral(u.Message, true)
+		case *tg.UpdateDeleteEphemeralMessages:
+			s.removeEphemeral(peerID(u.Peer), u.IDs)
 		case *tg.UpdateEncryption:
 			// A provisioned account routes these to the inbox instead.
 			s.Secrets.Observe(u.Chat, s.Me().ID)
@@ -2469,6 +2482,10 @@ func (c *conversation) mergeHistoryUpdates(ms []model.Message, merged []messageM
 
 // mergeHistoryUpdate applies a message to its chat and threads under c.mu.
 func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
+	// An edit to the underlying message supersedes its private version.
+	if len(c.ephemeral.byChat[m.Key.ChatID]) != 0 {
+		c.dropEphemeral(m.Key.ChatID, func(e *ephemeralEntry) bool { return e.anchor != 0 && e.anchor == int(m.Key.MessageID) })
+	}
 	previousTop := c.top[m.Key.ChatID]
 	isNew := int(m.Key.MessageID) > previousTop
 	c.top[m.Key.ChatID] = max(c.top[m.Key.ChatID], int(m.Key.MessageID))

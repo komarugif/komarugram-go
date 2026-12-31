@@ -1012,6 +1012,14 @@ settings with it off are read with the three off
   `bot-keyboard-hidden` render both.
   An empty chat with a bot draws `layoutStart` in the bar's place. Typing
   `/` lists commands over the composer (`layoutCommands`).
+- **Ephemeral messages**. The store merges session-only rows into the
+  displayed window by time and thread. The local row id stays stable
+  across edits and differs from Telegram's id even for anchored content.
+  The original remains in history. Read receipts, cloud drafts, the
+  outbox, search and saved layouts exclude private rows. The composer
+  uses a lock for a private command or a private reply. The message menu
+  uses the server's report options and allows reverting an updated
+  version. `EPHEMERAL_PNG_DIR` renders the demo group.
 - **Overlays and blur** (`overlay.go`): the floating composer, the context menus
   (including the composer picker) and the toasts may blur what is behind them
   and let it show through

@@ -65,6 +65,9 @@ func (c *messageComposer) keepDraft(chat int64) {
 	if before := d.inlineBefore; before != nil {
 		text, entities, reply = before.text, before.entities, before.reply
 	}
+	if c.privateText(chat, text, reply) {
+		return
+	}
 	if strings.TrimSpace(text) != "" || reply != nil {
 		draft = &model.Draft{Text: text, Entities: slices.Clone(entities)}
 		if reply != nil {

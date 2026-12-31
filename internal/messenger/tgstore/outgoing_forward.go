@@ -50,6 +50,15 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	c := s.history
 	c.mu.Lock()
 	source, knownSource := c.peers[from]
+	var ephemeralID int
+	if len(ids) == 1 && ids[0] < 0 {
+		e := c.ephemeralRow(from, ids[0])
+		if e == nil || e.anchor != 0 || e.message.NoForwards || source.Rights.NoForwards {
+			c.mu.Unlock()
+			return model.ErrEphemeralGone
+		}
+		ephemeralID = e.id
+	}
 	real, top := c.threadChat(to)
 	target, knownTarget := c.peers[real]
 	if c.isTopic(to) && top == model.GeneralTopic {
@@ -68,6 +77,25 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	}
 	cache := c.cache
 	c.mu.Unlock()
+	if ephemeralID != 0 {
+		if !options.Schedule.IsZero() {
+			return model.ErrEphemeralUnsupported
+		}
+		ctx, api, p, _, done, err := s.peerOperation(ctx, real)
+		if err != nil {
+			return err
+		}
+		defer done()
+		author, caption := options.Drops(ids[0])
+		updates, err := api.MessagesForwardMessages(ctx, &tg.MessagesForwardMessagesRequest{
+			FromPeer: source.input(), ToPeer: p.input(), FromEphemeral: true, ID: []int{ephemeralID}, RandomID: []int64{id},
+			Silent: options.Silent, DropAuthor: author, DropMediaCaptions: caption, TopMsgID: top,
+		})
+		if err != nil {
+			return err
+		}
+		return s.Handle(ctx, updates)
+	}
 	if !knownSource || !knownTarget || cache == nil {
 		return errors.New("unknown forwarding peer")
 	}

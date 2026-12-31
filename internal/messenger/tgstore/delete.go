@@ -16,6 +16,9 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 		return errUnknownPeer
 	}
 	chat = s.realChat(chat)
+	if len(ids) == 1 && ids[0] < 0 {
+		return s.deleteEphemeral(ctx, chat, ids[0])
+	}
 	c := s.history
 	c.mu.Lock()
 	api := c.api

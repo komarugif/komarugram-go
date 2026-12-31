@@ -233,6 +233,12 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		return err
 	}
 	s.rememberPeers(full.Users, full.Chats)
+	switch f := full.FullChat.(type) {
+	case *tg.ChatFull:
+		s.rememberCommands(chat, f.BotInfo)
+	case *tg.ChannelFull:
+		s.rememberCommands(chat, f.BotInfo)
+	}
 	if c, ok := full.FullChat.(*tg.ChannelFull); ok {
 		s.rememberPredecessor(peer, c)
 		s.rememberGiftChannel(chat, c)

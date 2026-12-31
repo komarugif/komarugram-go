@@ -180,6 +180,7 @@ func screens() []render {
 		render{"player", "TestRenderPlayerChoice", []string{"PLAYER_PNG={out}/player.png"}},
 		render{"comments", "TestRenderCommentsHead", []string{"COMMENTS_PNG={out}/comments.png"}},
 		render{"channel-manage", "TestRenderChannelManage", []string{"CHANNEL_MANAGE_PNG_DIR={out}"}},
+		render{"ephemeral", "TestRenderEphemeral", []string{"EPHEMERAL_PNG_DIR={out}"}},
 		render{"group-manage", "TestRenderGroupManage", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
 		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},

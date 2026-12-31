@@ -14,7 +14,7 @@ func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The directory and the newly converted group have no sample history.
-	if s.pinnedHidden[chat] || chat == DemoDirChat || chat == DemoUpgradedGroup {
+	if s.pinnedHidden[chat] || chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
 		return nil
 	}
 	return demoPinned

@@ -171,6 +171,9 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 }
 
 func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	_, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err == nil {
 		s.startOutgoing()
@@ -181,6 +184,9 @@ func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.Outgoing
 // Send waits for delivery; the composer uses QueueMessage so that the next
 // message can be written as soon as this one has been saved locally.
 func (s *Store) Send(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	e, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err != nil {
 		return err

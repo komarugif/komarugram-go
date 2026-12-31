@@ -42,6 +42,14 @@ func restrictionText(p model.SendPermissions, k model.SendKind, l localization.C
 	return l.T(key)
 }
 func composerErrorText(err error, l localization.Catalog) string {
+	switch {
+	case errors.Is(err, model.ErrEphemeralGone):
+		return l.T("ephemeral.gone")
+	case errors.Is(err, model.ErrEphemeralUnsupported):
+		return l.T("ephemeral.unsupported")
+	case errors.Is(err, model.ErrEphemeralUnknown):
+		return l.T("ephemeral.unknown")
+	}
 	if errors.Is(err, model.ErrTimerScheduled) {
 		return l.T("files.timer_scheduled")
 	}

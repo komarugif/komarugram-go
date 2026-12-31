@@ -110,6 +110,12 @@ func (p *chatPage) rightsForChat(chat int64, parts []model.Message) model.Messag
 		}
 	}
 	for _, m := range parts {
+		if m.Ephemeral != nil {
+			r.Revoke, r.Everyone = false, false
+			if m.Ephemeral.Anchored {
+				r.Forward, r.Save = false, false
+			}
+		}
 		// Telegram deleted it: only this computer has it.
 		if m.Deleted {
 			r.Forward = false

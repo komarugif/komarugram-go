@@ -56,6 +56,9 @@ func (c *messageComposer) delivers() bool {
 }
 
 func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
+	if c.privateText(c.chat, d.editor.Text(), d.reply) {
+		return false
+	}
 	if !c.delivers() || c.form != 0 || c.recording != nil || d.sending || c.farSlotOf(p, c.chat, d) != farWrite {
 		return false
 	}

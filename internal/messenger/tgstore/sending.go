@@ -202,6 +202,7 @@ func (c *conversation) shownMessages(chat int64, h *model.History) []model.Messa
 	loaded := func(m model.Message) bool {
 		return len(h.Messages) == 0 || !(h.HasOlder && m.Date.Before(h.Messages[0].Date) || h.HasNewer && m.Date.After(h.Messages[len(h.Messages)-1].Date))
 	}
+	out = c.showEphemeral(chat, out, loaded)
 	for _, m := range c.localStickers {
 		if m.Key.ChatID != chat || !c.showLocalStickers {
 			continue

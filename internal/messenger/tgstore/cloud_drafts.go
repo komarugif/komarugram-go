@@ -95,6 +95,11 @@ func (s *Store) SaveDraft(chat int64, d *model.Draft) {
 	if isThread(chat) {
 		return
 	}
+	if d != nil {
+		if private, known := s.PrivateCommand(chat, d.Text); d.ReplyTo < 0 || private || !known {
+			return
+		}
+	}
 	if d != nil && strings.TrimSpace(d.Text) == "" && d.ReplyTo == 0 {
 		d = nil
 	}

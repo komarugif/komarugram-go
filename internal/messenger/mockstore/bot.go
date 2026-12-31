@@ -41,6 +41,9 @@ func (s *Store) PressButton(ctx context.Context, key model.MessageKey, data []by
 		return model.BotAnswer{}, ctx.Err()
 	case <-time.After(400 * time.Millisecond): // As long as a round trip.
 	}
+	if key.ChatID == DemoEphemeral && key.MessageID < 0 {
+		return s.refreshPrivate(key)
+	}
 	switch string(data) {
 	case "refresh":
 		return model.BotAnswer{Text: "Обновлено: сейчас +18°, без осадков"}, nil

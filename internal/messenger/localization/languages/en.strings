@@ -1035,6 +1035,22 @@
 "emojipacks.use" = "Use";
 "emojipacks.used" = "In Use";
 
+"ephemeral.about" = "Other members cannot see this message. It disappears when you restart the app.";
+"ephemeral.comment" = "Comment";
+"ephemeral.gone" = "This message is no longer available.";
+"ephemeral.private" = "Private message";
+"ephemeral.report" = "Report";
+"ephemeral.reportHint" = "If you report this message, Telegram will receive it for review.";
+"ephemeral.reportTitle" = "Report message";
+"ephemeral.reported" = "Report submitted";
+"ephemeral.revert" = "Revert to original";
+"ephemeral.send" = "Send only to the bot";
+"ephemeral.to" = "Only visible to {user}";
+"ephemeral.unknown" = "Could not check who can see this command. Please try again.";
+"ephemeral.unsupported" = "Send one message at a time without scheduling.";
+"ephemeral.updated" = "Your version";
+"ephemeral.you" = "Only visible to you";
+
 "fatal.crashed" = "The application ended with an error last time. The report is saved:";
 "fatal.start" = "The application did not start:";
 

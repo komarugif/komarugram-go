@@ -330,6 +330,12 @@ func (s *Store) dropHistory(chat int64, upTo int) {
 		c.cleared = map[int64]clearedHistory{}
 	}
 	c.cleared[chat] = clearedHistory{upTo: upTo, at: c.generation}
+	delete(c.ephemeral.byChat, chat)
+	for origin := range c.ephemeral.callbackTopic {
+		if origin.chat == chat {
+			delete(c.ephemeral.callbackTopic, origin)
+		}
+	}
 	c.epochs[chat]++
 	delete(c.live, chat)
 	delete(c.firsts, chat)

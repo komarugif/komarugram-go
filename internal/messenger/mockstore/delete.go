@@ -9,6 +9,9 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if chat == DemoEphemeral && len(ids) == 1 && ids[0] < 0 {
+		return s.deletePrivate(ids[0])
+	}
 	s.History(chat)
 	s.mu.Lock()
 	defer s.mu.Unlock()

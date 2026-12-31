@@ -14,6 +14,10 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- `-demo -demo-open ephemeral` opens a cycling group with two public
+  messages and a private bot exchange. Send `/ticket`, press the button
+  below the answer, then try Reply and Delete. The chat list should keep
+  the public preview. The demo accepts text replies and simulates reports.
 - `-demo -demo-open gigagroup` opens a supergroup with 199,500 members
   as its owner. In Manage Group → Permissions, choose Broadcast group
   to try the conversion. Two more chats in the list show the result as

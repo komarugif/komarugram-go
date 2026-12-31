@@ -274,10 +274,11 @@ type chatPage struct {
 	me           func() model.Profile
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
-	sendGift func()
-	stats    *channelStats
-	boosts   *boostDialogs
-	pollStop pollStop
+	sendGift      func()
+	stats         *channelStats
+	boosts        *boostDialogs
+	pollStop      pollStop
+	privateReport ephemeralReportDialog
 	// translation shows a message translated.
 	translation translateDialog
 	// chatTr is the chat's translation as a whole (chat_translate.go);
@@ -1001,6 +1002,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.pollVotes.stop()
 			p.gift = nil
 			p.pollStop.modal.Hide()
+			p.privateReport.modal.Hide()
 			p.closeEdits()
 			p.shot.stop()
 			p.stickerVideo.close()
@@ -1560,6 +1562,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.gift = nil
 	}
 	p.pollStop.layout(gtx, p, l)
+	p.privateReport.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)
 	p.stickerVideo.layout(gtx, p, l)
 	p.albumSave.layout(gtx, p, l)

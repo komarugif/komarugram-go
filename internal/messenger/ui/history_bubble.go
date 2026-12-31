@@ -1051,6 +1051,18 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 // footerText is the line of a message's time: who signed it, whether it
 // was edited or deleted, with the look's marks, and the time.
 func footerText(gtx layout.Context, m model.Message, l localization.Catalog) string {
+	if e := m.Ephemeral; e != nil {
+		label := l.T("ephemeral.you")
+		if e.Anchored {
+			label = l.T("ephemeral.updated")
+		} else if m.Outgoing {
+			label = l.T("ephemeral.private")
+			if e.Receiver != "" {
+				label = l.Format("ephemeral.to", map[string]string{"user": e.Receiver})
+			}
+		}
+		return label + " · " + m.Date.Local().Format(timeFormat(gtx))
+	}
 	if m.LocalStatus != "" {
 		return m.LocalStatus + " · " + m.Date.Local().Format(timeFormat(gtx))
 	}
@@ -1783,6 +1795,9 @@ func (p *chatPage) referenced(chat int64, id model.MessageID) (m model.Message, 
 	}
 	if m, ok := p.messageByID(id); ok && m.Key.ChatID == chat {
 		return m, model.LookupFound, true
+	}
+	if id < 0 {
+		return model.Message{}, model.LookupGone, true
 	}
 	if s, ok := p.source.(model.MessageLookup); ok && chat != 0 {
 		m, state = s.LookupMessage(chat, id)

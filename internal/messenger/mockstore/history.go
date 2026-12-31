@@ -435,6 +435,10 @@ func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) 
 	}
 	s.mu.Lock()
 	h.Messages = append(slices.Clone(h.Messages), s.streamedDrafts(chat)...)
+	if chat == DemoEphemeral {
+		h.Messages = append(h.Messages, s.privateRows...)
+		slices.SortStableFunc(h.Messages, func(a, b model.Message) int { return a.Date.Compare(b.Date) })
+	}
 	s.mu.Unlock()
 	return h, true
 }

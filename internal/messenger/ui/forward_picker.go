@@ -458,7 +458,7 @@ func (f *forwardPicker) heading(l localization.Catalog) string {
 func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Catalog, avatar avatarLayout) bool {
 	top := gtx
 	if m := f.sendMenu; m != nil && !f.busy && !f.modal.closing {
-		target := sendTarget{source: f.source, allowed: len(f.chosen) > 0, repeat: len(f.ids)+len(f.songs) == 1, undated: slices.ContainsFunc(f.chosen, isSecret)}
+		target := sendTarget{source: f.source, allowed: len(f.chosen) > 0, repeat: len(f.ids)+len(f.songs) == 1, undated: slices.ContainsFunc(f.chosen, isSecret) || len(f.parts) > 0 && f.parts[0].Ephemeral != nil}
 		if len(f.chosen) == 1 {
 			target.kind, target.chat = f.chosen[0].Kind, f.chosen[0].ID
 		}

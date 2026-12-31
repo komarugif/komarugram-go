@@ -138,6 +138,9 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	if err := out.Validate(); err != nil {
 		return err
 	}
+	if chat == DemoEphemeral && (out.ReplyTo < 0 || demoPrivateCommand(chat, out.Text)) {
+		return s.sendPrivate(out)
+	}
 	if chat == DemoGigaMember {
 		if err := s.SendPermissions(chat).Check(model.SendText); err != nil {
 			return err

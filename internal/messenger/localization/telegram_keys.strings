@@ -390,6 +390,13 @@
 "field.cut" = "lng_mac_menu_cut";
 "field.paste" = "lng_mac_menu_paste";
 "field.select_all" = "lng_mac_menu_select_all";
+"ephemeral.about" = "lng_ephemeral_about";
+"ephemeral.report" = "lng_context_report_msg";
+"ephemeral.revert" = "lng_ephemeral_revert";
+"ephemeral.to" = "lng_ephemeral_visible_to";
+"ephemeral.updated" = "lng_ephemeral_updated";
+"ephemeral.you" = "lng_ephemeral_visible_you";
+
 "file.open" = "lng_markdown_preview_open_file";
 
 "files.caption" = "lng_photo_caption";

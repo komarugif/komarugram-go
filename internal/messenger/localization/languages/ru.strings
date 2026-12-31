@@ -1110,6 +1110,22 @@
 "emojipacks.use" = "Выбрать";
 "emojipacks.used" = "Выбран";
 
+"ephemeral.about" = "Остальные участники не видят это сообщение. Оно исчезнет после перезапуска приложения.";
+"ephemeral.comment" = "Комментарий";
+"ephemeral.gone" = "Это сообщение уже недоступно.";
+"ephemeral.private" = "Личное сообщение";
+"ephemeral.report" = "Пожаловаться";
+"ephemeral.reportHint" = "Telegram получит сообщение для проверки, если вы отправите жалобу.";
+"ephemeral.reportTitle" = "Жалоба на сообщение";
+"ephemeral.reported" = "Жалоба отправлена";
+"ephemeral.revert" = "Вернуть исходное сообщение";
+"ephemeral.send" = "Отправить только боту";
+"ephemeral.to" = "Лично для «{user}»";
+"ephemeral.unknown" = "Не удалось проверить видимость команды. Попробуйте ещё раз.";
+"ephemeral.unsupported" = "Боту можно отправить одно сообщение без отложенной отправки.";
+"ephemeral.updated" = "Ваша версия";
+"ephemeral.you" = "Видно только вам";
+
 "fatal.crashed" = "В прошлый раз приложение завершилось из-за ошибки. Отчёт сохранён:";
 "fatal.start" = "Приложение не запустилось:";
 
