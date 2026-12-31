@@ -488,10 +488,36 @@
 "chat_row.pin_limit" = "Закрепить можно не больше {limit} чатов.";
 "chat_row.pin_limit_pro" = "Закрепить можно не больше {limit} чатов. С Telegram Premium — до {premium}.";
 "chat_row.read" = "Прочитано";
+"chat_row.select" = "Выбрать чаты";
 "chat_row.ungroup" = "Разгруппировать";
 "chat_row.unarchive" = "Вернуть из архива";
 "chat_row.unarchived" = "Чат возвращён из архива";
 "chat_row.unpin" = "Открепить";
+"chat_row.unread" = "Отметить как непрочитанное";
+
+"chat_selection.all" = "Удалить у обоих в личных чатах, где это возможно";
+"chat_selection.block" = "Заблокировать выбранных";
+"chat_selection.block_sure#few" = "Заблокировать {count} выбранных пользователей? Они больше не смогут писать вам и добавлять вас в группы.";
+"chat_selection.block_sure#one" = "Заблокировать {count} выбранного пользователя? Они больше не смогут писать вам и добавлять вас в группы.";
+"chat_selection.block_sure#other" = "Заблокировать {count} выбранных пользователей? Они больше не смогут писать вам и добавлять вас в группы.";
+"chat_selection.bots" = "Остановить и заблокировать выбранных ботов";
+"chat_selection.clear_sure#few" = "Очистить историю в {count} выбранных чатах? Это действие нельзя отменить.";
+"chat_selection.clear_sure#one" = "Очистить историю в {count} выбранном чате? Это действие нельзя отменить.";
+"chat_selection.clear_sure#other" = "Очистить историю в {count} выбранных чатах? Это действие нельзя отменить.";
+"chat_selection.delete_sure#few" = "Удалить {count} выбранных чата? Это действие нельзя отменить.";
+"chat_selection.delete_sure#one" = "Удалить {count} выбранный чат? Это действие нельзя отменить.";
+"chat_selection.delete_sure#other" = "Удалить {count} выбранных чатов? Это действие нельзя отменить.";
+"chat_selection.done#few" = "Обновлено {count} чата";
+"chat_selection.done#one" = "Обновлён {count} чат";
+"chat_selection.done#other" = "Обновлено {count} чатов";
+"chat_selection.failed" = "Не удалось выполнить действие для всех чатов. {error}";
+"chat_selection.leave_sure#few" = "Удалить {count} выбранных чата и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
+"chat_selection.leave_sure#one" = "Удалить {count} выбранный чат и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
+"chat_selection.leave_sure#other" = "Удалить {count} выбранных чатов и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
+"chat_selection.selected#few" = "Выбрано {count} чата";
+"chat_selection.selected#one" = "Выбран {count} чат";
+"chat_selection.selected#other" = "Выбрано {count} чатов";
+"chat_selection.separate" = "Чаты, которыми вы владеете, и историю, которую можно удалить только для всех, нужно обрабатывать по отдельности.";
 
 "chat_search.close" = "Закрыть поиск";
 "chat_search.hint" = "Поиск сообщений";

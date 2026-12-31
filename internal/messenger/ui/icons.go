@@ -77,6 +77,7 @@ var (
 	iconEmojiSymbols  = wdk.RequireIconWidget(icons.ContentFlag)
 	iconRefresh       = wdk.RequireIconWidget(icons.NavigationRefresh)
 	iconRead          = wdk.RequireIconWidget(icons.ActionDoneAll)
+	iconMarkUnread    = wdk.RequireIconWidget(icons.ContentMarkUnread)
 	iconJournal       = wdk.RequireIconWidget(icons.NotificationEventNote)
 	iconHistory       = wdk.RequireIconWidget(icons.ActionHistory)
 	iconFilter        = wdk.RequireIconWidget(icons.ContentFilterList)

@@ -445,10 +445,25 @@
 "chat_row.pin_limit" = "You can pin no more than {limit} chats.";
 "chat_row.pin_limit_pro" = "You can pin no more than {limit} chats. With Telegram Premium, up to {premium}.";
 "chat_row.read" = "Mark as read";
+"chat_row.select" = "Select chats";
 "chat_row.ungroup" = "Ungroup";
 "chat_row.unarchive" = "Unarchive";
 "chat_row.unarchived" = "Chat restored from the archive";
 "chat_row.unpin" = "Unpin from top";
+"chat_row.unread" = "Mark as unread";
+
+"chat_selection.all" = "Delete for both sides in eligible private chats";
+"chat_selection.block" = "Block selected users";
+"chat_selection.block_sure#other" = "Block {count} selected users? They will no longer be able to message you or add you to groups.";
+"chat_selection.bots" = "Stop and block selected bots";
+"chat_selection.clear_sure#other" = "Clear the history of {count} selected chats? This cannot be undone.";
+"chat_selection.delete_sure#other" = "Delete {count} selected chats? This cannot be undone.";
+"chat_selection.done#other" = "Updated {count} chats";
+"chat_selection.failed" = "Could not complete the action for all chats. {error}";
+"chat_selection.leave_sure#other" = "Delete {count} selected chats and leave the selected groups and channels? This cannot be undone.";
+"chat_selection.selected#one" = "{count} chat selected";
+"chat_selection.selected#other" = "{count} chats selected";
+"chat_selection.separate" = "Manage chats you own and histories that must be cleared for everyone individually.";
 
 "chat_search.close" = "Close search";
 "chat_search.hint" = "Search for messages";

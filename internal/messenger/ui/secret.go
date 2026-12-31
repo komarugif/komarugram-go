@@ -378,6 +378,9 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 	if p.screen == "" || p.inChat() {
 		for _, d := range p.dialogs {
 			if d.row.click.Clicked(gtx) {
+				if a.chats != nil && a.chats.selection.active() {
+					break
+				}
 				if p.chat.ID != d.ID || p.screen == "" {
 					p.open(d.Chat, d.state, "chat")
 				}

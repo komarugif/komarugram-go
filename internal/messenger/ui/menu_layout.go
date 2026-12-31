@@ -80,6 +80,8 @@ func (p *chatPage) messageActionID(a menuAction) string {
 }
 func chatRowActionID(a chatRowAction) string {
 	switch a {
+	case chatRowSelect:
+		return "select"
 	case chatRowAddFolder:
 		return "folder_add"
 	case chatRowRemoveFolder:
@@ -147,7 +149,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 		message.items = append(message.items, menuChoice{id, title, menuIcon(a)})
 	}
 	out = append(out, message)
-	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"read_mentions", l.T("marks.read_mentions"), iconMention}, {"read_reactions", l.T("marks.read_reactions"), iconHeart}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}, {"block", l.T("block.user"), iconBlock}, {"clear", l.T("removal.clear"), iconClearHistory}, {"delete", l.T("removal.delete"), iconDelete}, {"leave", l.T("menus.leave"), iconLogOut}}})
+	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"read_mentions", l.T("marks.read_mentions"), iconMention}, {"read_reactions", l.T("marks.read_reactions"), iconHeart}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}, {"select", l.T("chat_row.select"), iconSelect}, {"block", l.T("block.user"), iconBlock}, {"clear", l.T("removal.clear"), iconClearHistory}, {"delete", l.T("removal.delete"), iconDelete}, {"leave", l.T("menus.leave"), iconLogOut}}})
 	header := menuCatalog{menuChatHeader, l.T("menus.chat_header"), nil}
 	for a := chatMenuAction(0); a < chatMenuActions; a++ {
 		title := p.chatMenuLabel(a, l)

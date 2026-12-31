@@ -66,6 +66,7 @@ type Store struct {
 	// changed them; nil until it does (channelUsernames).
 	usernames            map[int64][]model.Username
 	collectibleBackdrops map[string]*model.CollectibleBackdrop
+	unreadMarks          map[int64]bool
 	// archived are the messages the demo's saving of a chat brought.
 	archived map[int64]int
 	// downloads are the files downloaded in the demo.
@@ -353,8 +354,8 @@ func (s *Store) unreadInFolder(id int64, archive bool) []model.FolderReadChat {
 	}
 	var chats []model.FolderReadChat
 	for _, c := range s.chats {
-		if c.Kind != model.KindCommunity && (c.Unread > 0 || c.UnreadMentions > 0) && matches(c) {
-			chats = append(chats, model.FolderReadChat{ID: c.ID, Top: c.Last.ID, Unread: c.Unread, Mentions: c.UnreadMentions, Forum: c.Forum})
+		if c.Kind != model.KindCommunity && (c.Unread > 0 || c.UnreadMentions > 0 || s.unreadMarks[c.ID]) && matches(c) {
+			chats = append(chats, model.FolderReadChat{ID: c.ID, Top: c.Last.ID, Unread: c.Unread, Mentions: c.UnreadMentions, Forum: c.Forum, Marked: s.unreadMarks[c.ID]})
 		}
 	}
 	return chats
@@ -376,6 +377,7 @@ func (s *Store) ReadFolderChats(ctx context.Context, targets []model.FolderReadC
 				s.forumRead = true
 			}
 			chats[i].Unread, chats[i].UnreadMentions = 0, 0
+			delete(s.unreadMarks, c.ID)
 			chats[i].ReadInbox = max(c.ReadInbox, top)
 		}
 	}
@@ -461,9 +463,33 @@ func (s *Store) ReorderPinned(ctx context.Context, order []int64) error {
 }
 
 // MarkChatRead implements model.ChatListActions.
+func (s *Store) MarkedUnread(chat int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unreadMarks[chat]
+}
+
+func (s *Store) SetMarkedUnread(ctx context.Context, chat int64, unread bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.unreadMarks == nil {
+		s.unreadMarks = make(map[int64]bool)
+	}
+	s.unreadMarks[chat] = unread
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
+}
+
 func (s *Store) MarkChatRead(chat int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.unreadMarks, chat)
 	chats := append([]model.Chat(nil), s.chats...)
 	for i := range chats {
 		if chats[i].ID == chat {

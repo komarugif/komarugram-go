@@ -219,6 +219,7 @@ func screens() []render {
 		render{"chat-folder-dialog", "TestChatFolderDialogWithoutRoom", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-archive", "TestChatArchive", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-removal", "TestChatRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-selection", "TestRenderChatSelection", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-switch", "TestGhostSwitch", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-icon", "TestRenderGhostIcon", []string{"GHOST_ICON_PNG={out}/ghost-icon.png"}},

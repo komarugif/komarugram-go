@@ -23,6 +23,12 @@ type ChatListActions interface {
 	MarkChatRead(chat int64)
 }
 
+// DialogUnreadMarks are manual reminders, independent of the read position.
+type DialogUnreadMarks interface {
+	MarkedUnread(chat int64) bool
+	SetMarkedUnread(ctx context.Context, chat int64, unread bool) error
+}
+
 // ErrPinnedChanged is what a new order of the pinned chats comes to when the
 // chats it orders are no longer the pinned ones: one was pinned or unpinned
 // meanwhile.

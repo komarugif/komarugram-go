@@ -425,6 +425,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.menu.secrets, a.chats.menu.secret = &a.secrets, &a.secretRemoval
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
+	a.chats.menu.selection = &a.chats.selection
+	a.chats.selection.removed = a.chatRemoved
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
 	if a.chats.menu.folderStore != nil {
 		// The menu is updated as the list is laid out: the editor opens
@@ -1418,6 +1420,9 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.chats != nil {
+		a.chats.selection.reset()
+	}
 	a.secrets.clear()
 	a.closeJournal()
 	for i := range a.mediaLeases {
@@ -2064,6 +2069,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if a.chats != nil {
 		a.chats.menu.close()
+		if a.section != sec {
+			a.chats.selection.reset()
+		}
 	}
 	if a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsFolders && a.settings.folders != nil && a.settings.folders.draft {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
@@ -2497,6 +2505,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// Drain the completed operation even when the right pane is now empty.
 	a.history.updateMembership(a.selected, a.catalog())
 	a.updateChatDialogs(gtx)
+	a.chats.selection.drain(&a.chats.toast, a.catalog())
 	a.history.filter = a.messageFilter()
 	if a.comments != nil {
 		a.comments.filter = a.history.filter
@@ -2615,6 +2624,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	hasList := a.section.showsChats() || newsIndex
 	// In one column the list and the chat take turns.
 	listShown := hasList && !(a.oneColumn && a.chatOpen())
+	if !listShown || newsIndex {
+		a.chats.selection.reset()
+	}
 	pageShown := !(a.oneColumn && hasList && listShown)
 	diskTold := false
 	if hasList && !listShown && a.chats.menu.open {
@@ -2814,6 +2826,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.removal.layout(overlayGtx, a.catalog())
+	a.chats.selection.layoutConfirm(overlayGtx, &a.chats.menu, a.catalog())
 	a.secretRemoval.layout(overlayGtx, a.catalog())
 	if a.blocking != nil {
 		a.blocking.layout(overlayGtx, a.catalog())

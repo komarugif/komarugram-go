@@ -1344,6 +1344,21 @@ settings with it off are read with the three off
   list's `toast` without asking the store, and a store's failure comes back to
   the toast on the next frame. A pinned chat with nothing unread draws
   `drawPin` where its counter would be.
+- **Selecting chats** (`chatlist_selection.go`, `chatlist_batch.go`,
+  `chatlist_confirm.go`): choose Select chats from a row's menu or click
+  with Ctrl (Command on macOS) or Shift. While selecting, a click toggles
+  a chat, Shift extends the selection in list order and Ctrl+A selects
+  the current list. Escape or the cross clears the selection. Changing
+  folders ends selection. Secret chats and collapsed community rows have
+  their own actions and are excluded.
+  The avatar shrinks into the same ring and check as in a recipient picker
+  (`selectableAvatar`). The action bar floats at the foot of the list.
+  The last chat scrolls clear of it. Actions that do not fit move into
+  More. A batch uses a snapshot of the selected chats. Folder edits use
+  one draft, archive moves one folder request and reads the folder read
+  path. A batch removal asks once, after checking the individual plans.
+  `FOLDER_MENU_PNG_DIR` with `TestRenderChatSelection` saves both themes,
+  phone and avatar layouts, hover states and a sheet of the animation.
 - **Channel management** (`channel_manage.go`, `channel_save.go` and the
   other `channel_*.go` pages) lives in the chat info dialog. A pencil and
   the chat menu open the same `managePage` for channel and group

@@ -214,27 +214,37 @@ func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights 
 // pickerAvatar leaves room for an outline around a selected photo, with the
 // check on its lower right. Existing members use the theme's neutral colors.
 func pickerAvatar(gtx layout.Context, c model.Chat, title string, draw avatarLayout, progress float32, locked bool) layout.Dimensions {
+	id, kind := recipientAvatar(c)
+	return selectableAvatar(gtx, id, kind, title, draw, 40, progress, locked, dialogSurface(gtx))
+}
+
+func avatarSelection(gtx layout.Context, selection *wdk.FloatTween, checked bool) float32 {
+	selection.Duration = token.DurationShort3
+	return selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+}
+
+// selectableAvatar shares the shrinking photo, ring and growing check
+// between recipient pickers and the larger avatars of the chat list.
+func selectableAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, draw avatarLayout, size unit.Dp, progress float32, locked bool, background token.MatColor) layout.Dimensions {
 	if draw == nil {
 		draw = avatar
 	}
-	id, kind := recipientAvatar(c)
 	if progress == 0 {
-		return draw(gtx, id, kind, title, 40)
+		return draw(gtx, id, kind, title, size)
 	}
 	sc := scheme(gtx)
 	tone, on := sc.Primary.Color, sc.Primary.OnColor
 	if locked {
 		tone, on = sc.SurfaceVariant.OnColor, sc.Surface.Color
 	}
-	d := gtx.Dp(40)
-	background := dialogSurface(gtx)
+	d := gtx.Dp(size)
 	paint.FillShape(gtx.Ops, tone.AsNRGBA(), avatarShape(gtx, image.Pt(d, d)).Op(gtx.Ops))
 	gap := gtx.Dp(1.5)
 	ring := op.Offset(image.Pt(gap, gap)).Push(gtx.Ops)
 	inner := d - 2*gap
 	paint.FillShape(gtx.Ops, background.AsNRGBA(), avatarShape(gtx, image.Pt(inner, inner)).Op(gtx.Ops))
 	ring.Pop()
-	side := unit.Dp(40 - 6*progress)
+	side := size - unit.Dp(6*progress)
 	inset := (d - gtx.Dp(side)) / 2
 	photo := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
 	draw(gtx, id, kind, title, side)
@@ -281,8 +291,7 @@ func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail s
 		avatarPx := gtx.Dp(40)
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
 		offset(gtx, avatarAt, func(gtx layout.Context) layout.Dimensions {
-			r.selection.Duration = token.DurationShort3
-			progress := r.selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+			progress := avatarSelection(gtx, &r.selection, checked)
 			r.shown = progress
 			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})

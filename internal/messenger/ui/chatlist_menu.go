@@ -59,6 +59,13 @@ const (
 	chatRowClear
 	chatRowDelete
 	chatRowLeave
+	chatRowSelect
+	chatRowUnread
+	chatRowMute
+	chatRowUnmute
+	chatRowSelectAll
+	chatRowDeselect
+	chatRowMore
 	chatRowActions
 )
 
@@ -70,7 +77,8 @@ var iconPinChat wdk.IconWidget = func(gtx layout.Context, color token.MatColor) 
 // chatRowMenu is the menu of a chat of the list, and what it asks of the
 // store.
 type chatRowMenu struct {
-	menus menuPreferences
+	menus     menuPreferences
+	selection *chatSelection
 	// store does what the menu offers; nil leaves the menu off.
 	store        model.ChatListActions
 	folderStore  model.FolderManager
@@ -238,6 +246,9 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if c.Community != 0 && c.Kind != model.KindCommunity && m.openCommunity != nil {
 		out = append(out, chatRowCommunity)
 	}
+	if m.selection != nil && sec.kind != sectionSearch && selectableChat(c) {
+		out = append(out, chatRowSelect)
+	}
 	return arrangeMenu(m.menus, menuChatRow, append(out, m.removals(c)...), chatRowActionID)
 }
 
@@ -291,6 +302,24 @@ func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
 
 func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 	switch a {
+	case chatRowSelect:
+		return l.T("chat_row.select")
+	case chatRowUnread:
+		return l.T("chat_row.unread")
+	case chatRowMute:
+		return l.T("composer.mute")
+	case chatRowUnmute:
+		return l.T("composer.unmute")
+	case chatRowSelectAll:
+		return l.T("field.select_all")
+	case chatRowDeselect:
+		return l.T("menu.clear_selection")
+	case chatRowMore:
+		return l.T("chat_menu.more")
+	case chatRowDelete:
+		return l.T("menu.delete_selected")
+	case chatRowBlock:
+		return l.T("chat_selection.block")
 	case chatRowFolderPin:
 		return l.T("chat_row.folder_pin")
 	case chatRowFolderUnpin:
@@ -323,6 +352,18 @@ func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 
 func chatRowIcon(a chatRowAction) wdk.IconWidget {
 	switch a {
+	case chatRowSelect, chatRowSelectAll:
+		return iconSelect
+	case chatRowDeselect:
+		return iconClear
+	case chatRowMore:
+		return iconMore
+	case chatRowMute:
+		return iconNotificationsOff
+	case chatRowUnmute:
+		return iconNotificationsOn
+	case chatRowUnread:
+		return iconMarkUnread
 	case chatRowAddFolder, chatRowRemoveFolder:
 		return iconFolder
 	case chatRowArchive:
@@ -396,6 +437,12 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			if _, ok := menuHold(&m.holds, id).Update(gtx, m.row(id)); !ok {
 				break
 			}
+			if s := m.selection; s != nil && s.active() {
+				s.showMenu(m, l, true)
+				s.menu.at = m.origin.Add(m.press.Round())
+				gtx.Execute(op.InvalidateCmd{})
+				continue
+			}
 			m.show(gtx, sec, chats, id)
 		}
 	}
@@ -454,6 +501,9 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			continue
 		}
 		switch a {
+		case chatRowSelect:
+			m.selection.toggle(c.ID, false)
+			gtx.Execute(op.InvalidateCmd{})
 		case chatRowFolderPin, chatRowFolderUnpin:
 			for _, f := range m.folderStore.Folders() {
 				if f.ID == sec.folder {
