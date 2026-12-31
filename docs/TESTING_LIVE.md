@@ -14,6 +14,9 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- Shaped video messages, which Telegram's servers keep off for now:
+  `-demo -demo-quiet -demo-open round-shapes` shows a heart, a hexagon, a
+  squircle and one that changes its shape every four seconds as it plays.
 - To test group message prices in `-demo -demo-quiet`, open Manage Group →
   Permissions. «Команда разработки» starts free. «Клуб Go: обсуждения»
   starts at 25 Stars. Set a price between slider stops, cancel or save,
