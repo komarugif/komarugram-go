@@ -172,7 +172,7 @@ func (m *managePage) errorText(err error, l localization.Catalog) string {
 			key = "tooManyChats"
 		case tgerr.Is(err, "USER_KICKED", "USER_BANNED_IN_CHANNEL"):
 			key = "blockedInvite"
-		case tgerr.Is(err, "PARTICIPANTS_TOO_FEW", "CHAT_TOO_SMALL"):
+		case errors.Is(err, model.ErrGroupTooSmall), tgerr.Is(err, "PARTICIPANTS_TOO_FEW", "CHAT_TOO_SMALL"):
 			key = "tooSmall"
 		case tgerr.Is(err, "CHAT_DISCUSSION_UNALLOWED"):
 			key = "forumLinked"

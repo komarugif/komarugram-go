@@ -52,6 +52,7 @@ type ChannelManage struct {
 	Admin, ChangeInfo, Forum, Gigagroup, JoinToSend, Linked                 bool
 	HiddenHistory, HasGeo, CanSetUsername, ForumTabs, ForumSidebar          bool
 	Restrictions                                                            GroupRestrictions
+	SuggestGigagroup                                                        bool
 	Restricted                                                              int
 	SlowMode, BoostsToLift                                                  int
 	Style                                                                   ChannelStyle
@@ -161,6 +162,22 @@ type GroupMigration interface {
 	MigrateGroup(context.Context, int64) (int64, error)
 }
 
+// CanConvertToGigagroup follows the owner-only offer in Telegram Desktop
+// and Android. The server may also send the offer with the full channel.
+func (c ChannelManage) CanConvertToGigagroup() bool {
+	const margin = 1000
+	return c.Kind == Supergroup && c.Creator && !c.Gigagroup &&
+		(c.SuggestGigagroup || c.Limits.MegagroupMax > margin && c.Members >= c.Limits.MegagroupMax-margin)
+}
+
+var ErrGroupTooSmall = errors.New("too few participants for a broadcast group")
+
+// GigagroupConverter changes the existing supergroup in place. It is
+// deliberately separate from SaveChannel and its retryable edit steps.
+type GigagroupConverter interface {
+	ConvertToGigagroup(context.Context, int64) error
+}
+
 type ChannelManager interface {
 	ManageKind(int64) (ChatKind, bool)
 	ChannelManage(context.Context, int64) (ChannelManage, error)
@@ -169,7 +186,7 @@ type ChannelManager interface {
 }
 
 type ChannelLimits struct {
-	HideMembersMin, AntiSpamMin, ForumMin                               int
+	HideMembersMin, AntiSpamMin, ForumMin, MegagroupMax                 int
 	ReactionMax                                                         int
 	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
@@ -177,7 +194,7 @@ type ChannelLimits struct {
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{MegagroupMax: 200000, HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int

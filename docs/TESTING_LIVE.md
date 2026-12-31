@@ -14,6 +14,10 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- `-demo -demo-open gigagroup` opens a supergroup with 199,500 members
+  as its owner. In Manage Group → Permissions, choose Broadcast group
+  to try the conversion. Two more chats in the list show the result as
+  an admin and as a member. Restart the demo to undo the conversion.
 - **Files of your own in the demo:** `-demo-dir DIR` (or
   `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
   read where they are, nothing built in. They are the messages of a chat named

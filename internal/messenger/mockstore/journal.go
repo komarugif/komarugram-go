@@ -17,7 +17,7 @@ func (s *Store) JournalRevision(int64) uint64 { return 1 }
 func (s *Store) AdminRevision(int64) uint64 { return 1 }
 
 func (s *Store) AdminLogAvailable(chat int64) bool {
-	return chat == 3 || chat == 8 || chat == DemoForum || chat == DemoUpgradedGroup
+	return chat == 3 || chat == 8 || chat == DemoForum || chat == DemoUpgradedGroup || chat == DemoLargeGroup || chat == DemoGigaAdmin
 }
 
 func (s *Store) journalMessage(chat int64, id model.MessageID, text string, ago time.Duration) *model.Message {

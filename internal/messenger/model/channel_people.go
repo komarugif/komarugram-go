@@ -100,6 +100,9 @@ func (c *ChannelManage) SetGroupOption(k GroupOption, on bool) {
 // CanAddMembers includes direct invitations allowed to ordinary members.
 // Managing invite links still requires the separate administrator right.
 func (c ChannelManage) CanAddMembers() bool {
+	if c.Gigagroup {
+		return false
+	}
 	return c.Can(AdminAdd) || c.Group() && !c.InviteBlocked &&
 		(c.Unrestricted || c.Restrictions.Flags&RestrictInvite == 0)
 }

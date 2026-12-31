@@ -80,7 +80,7 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 		}
 	}
 	s.history.mu.Unlock()
-	p := model.SendPermissions{Unavailable: !known || !r.Known && peer.Kind != "user", Broadcast: r.Broadcast, Default: r.Default, Personal: r.Personal, Until: r.Until, DiscussionID: r.DiscussionID, DirectMessagesID: r.DirectMessagesID}
+	p := model.SendPermissions{Unavailable: !known || !r.Known && peer.Kind != "user", Broadcast: r.Broadcast, Gigagroup: r.Gigagroup, Default: r.Default, Personal: r.Personal, Until: r.Until, DiscussionID: r.DiscussionID, DirectMessagesID: r.DirectMessagesID}
 	if r.HasDiscussion && p.DiscussionID == 0 {
 		p.DiscussionID = -1
 	}
@@ -100,7 +100,7 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	if r.Unrestricted {
 		p.Default = 0
 	}
-	if p.Default != 0 {
+	if p.Default != 0 && !r.Gigagroup {
 		p.BoostsToLift = r.BoostsToLift
 	}
 	if r.Broadcast {

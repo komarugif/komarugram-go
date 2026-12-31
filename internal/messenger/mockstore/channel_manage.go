@@ -29,6 +29,11 @@ func (s *Store) ManageKind(id int64) (model.ChatKind, bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return model.KindGroup, (s.managed[DemoUpgradedGroup] != nil) == (id == DemoUpgradedGroup)
+	case DemoLargeGroup, DemoGigaAdmin, DemoGigaMember:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		state := s.managed[id]
+		return model.KindGroup, state != nil && state.Admin
 	case 3, DemoForum:
 		return model.KindGroup, true
 	}
@@ -103,7 +108,17 @@ func (s *Store) MigrateGroup(ctx context.Context, id int64) (int64, error) {
 	return 0, model.ErrChatInaccessible
 }
 
-func (s *Store) ManageRevision(id int64) uint64 { return uint64(s.MigratedGroup(id)) }
+func (s *Store) ManageRevision(id int64) uint64 {
+	if id == DemoLargeGroup {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if state := s.managed[id]; state != nil && state.Gigagroup {
+			return 1
+		}
+		return 0
+	}
+	return uint64(s.MigratedGroup(id))
+}
 
 func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManage, error) {
 	if !s.CanManage(id) {

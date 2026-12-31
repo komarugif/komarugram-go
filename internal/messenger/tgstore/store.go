@@ -124,6 +124,7 @@ type Store struct {
 	// again: see Middleware.
 	freezeChecked time.Time
 	premium       model.Premium
+	megagroupMax  int // server config, guarded by mu
 	channelLimits *model.ChannelLimits
 	boosts        *boostConfig
 	newsAccess    string

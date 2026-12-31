@@ -3941,6 +3941,14 @@
 "manage_group.forumMin#other" = "Topics require at least {count} members.";
 "manage_group.forumSwitch" = "Topics";
 "manage_group.full" = "This group has reached its member limit.";
+"manage_group.gigaAbout" = "Remove the member limit. Only admins will be able to send messages.";
+"manage_group.gigaAdmins" = "Only admins can send messages.";
+"manage_group.gigaDone" = "Converted to a broadcast group.";
+"manage_group.gigaHistory" = "Chat history and current members will stay. New members can join by link. You will no longer be able to add people directly.";
+"manage_group.gigaPermanent" = "You cannot switch back to a regular group.";
+"manage_group.gigaUnlimited" = "There is no limit on the number of members.";
+"manage_group.gigaWarning" = "Convert to a broadcast group? Only admins will be able to send messages. This cannot be undone.";
+"manage_group.gigagroup" = "Broadcast group";
 "manage_group.hideMembers" = "Hide Members";
 "manage_group.hideMembersHint" = "Only admins will see the member list. Admins will remain visible to everyone.";
 "manage_group.historyBasicHint" = "New members can see up to 100 previous messages.";

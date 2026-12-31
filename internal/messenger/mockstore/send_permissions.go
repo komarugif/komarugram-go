@@ -10,6 +10,13 @@ import (
 // SendPermissions gives the demo representative channel and group states.
 func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	switch chat {
+	case DemoLargeGroup, DemoGigaAdmin, DemoGigaMember:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if state := s.managed[chat]; state != nil {
+			return model.SendPermissions{Gigagroup: state.Gigagroup, Unavailable: state.Gigagroup && !state.Admin}
+		}
+		return model.SendPermissions{}
 	case 4:
 		s.mu.Lock()
 		defer s.mu.Unlock()

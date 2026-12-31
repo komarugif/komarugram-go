@@ -139,7 +139,7 @@ func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l loca
 	if lifted && c.boost.Clicked(gtx) {
 		p.boosts.lift(p.chatShown(), rights.BoostsToLift)
 	}
-	if !rights.Broadcast {
+	if !rights.Broadcast && (!rights.Gigagroup || joinable) {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if joinable {
 				// A supergroup the account is not in is joined, or applied
@@ -299,7 +299,7 @@ drained:
 			}
 			return c.mute.Layout(gtx, icon, l.T(key), col)
 		})
-		if rights.DiscussionID != 0 {
+		if rights.Broadcast && rights.DiscussionID != 0 {
 			action(func(gtx layout.Context) layout.Dimensions {
 				if c.discussionLoading {
 					gtx = gtx.Disabled()

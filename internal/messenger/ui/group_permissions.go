@@ -248,5 +248,11 @@ func (e *permissionEditor) layout(gtx layout.Context, l localization.Catalog) la
 		lists = e.card(4, e.row("exceptions", iconEdit, m.text(l, "exceptions"), groupDigits(b.Restricted), func() { m.people(model.Exceptions) }),
 			e.row("blacklist", iconBlock, m.text(l, "blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
 	}
-	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts, lists)
+	var offer layout.Widget
+	if converter, ok := m.store.(model.GigagroupConverter); ok && m.original.CanConvertToGigagroup() {
+		offer = e.card(5, e.row("gigagroup", iconNews, m.text(l, "gigagroup"), "", func() {
+			m.gigagroup(converter)
+		}), manageHint(m.text(l, "gigaAbout")))
+	}
+	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts, offer, lists)
 }

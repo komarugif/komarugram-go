@@ -1336,6 +1336,13 @@
 "manage_group.forumLinked" = "lng_forum_topics_no_discussion";
 "manage_group.forumMin" = "lng_forum_topics_not_enough";
 "manage_group.forumSwitch" = "lng_forum_topics_switch";
+"manage_group.gigaAbout" = "lng_rights_gigagroup_about";
+"manage_group.gigaAdmins" = "lng_gigagroup_convert_feature2";
+"manage_group.gigaDone" = "lng_gigagroup_done";
+"manage_group.gigaPermanent" = "lng_gigagroup_convert_feature3";
+"manage_group.gigaUnlimited" = "lng_gigagroup_convert_feature1";
+"manage_group.gigaWarning" = "lng_gigagroup_warning";
+"manage_group.gigagroup" = "lng_rights_gigagroup_title";
 "manage_group.hideMembers" = "lng_profile_hide_participants";
 "manage_group.hideMembersHint" = "lng_profile_hide_participants_about";
 "manage_group.historyBasicHint" = "lng_manage_history_visibility_hidden_legacy";

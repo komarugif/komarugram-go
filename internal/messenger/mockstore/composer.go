@@ -138,6 +138,11 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	if err := out.Validate(); err != nil {
 		return err
 	}
+	if chat == DemoGigaMember {
+		if err := s.SendPermissions(chat).Check(model.SendText); err != nil {
+			return err
+		}
+	}
 	s.History(chat)
 	if !out.Schedule.IsZero() {
 		defer s.tellChanged()

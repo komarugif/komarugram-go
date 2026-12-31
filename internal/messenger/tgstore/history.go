@@ -497,7 +497,8 @@ func (s *Store) Cache() *historycache.Cache {
 }
 func (s *Store) Attach(client *telegram.Client) {
 	s.mu.Lock()
-	s.dc = client.Config().ThisDC
+	cfg := client.Config()
+	s.dc, s.megagroupMax = cfg.ThisDC, cfg.MegagroupSizeMax
 	s.me.DC = s.dc
 	self := s.me.ID
 	s.mu.Unlock()
@@ -774,7 +775,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				}
 				p.Rights.JoinToSend = ch.JoinToSend
 				p.Rights.JoinRequest = ch.JoinRequest
-				p.Rights.Gigagroup = ch.Gigagroup
+				p.Rights.Gigagroup = p.Rights.Gigagroup || ch.Gigagroup
 				p.Rights.HasDiscussion = ch.HasLink
 				if !ch.HasLink {
 					p.Rights.DiscussionID = 0

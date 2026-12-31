@@ -29,10 +29,10 @@ const SendAttachments = SendPhoto | SendVideo | SendMusic | SendFile | SendGIF
 // SendPermissions keeps default and personal bans separate, for explanations.
 // Unavailable also covers unknown peers and old caches without rights.
 type SendPermissions struct {
-	Unavailable, Broadcast bool
-	Default, Personal      SendKind
-	Until                  int64
-	DiscussionID           int64
+	Unavailable, Broadcast, Gigagroup bool
+	Default, Personal                 SendKind
+	Until                             int64
+	DiscussionID                      int64
 	// DirectMessagesID is the chat of a channel's direct messages, 0 when
 	// the channel takes none: see DirectMessagesSource.
 	DirectMessagesID int64

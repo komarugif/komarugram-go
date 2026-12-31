@@ -253,6 +253,31 @@ func TestRenderGroupManage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("gigagroup", func(t *testing.T) {
+		rendering(t, func(t *testing.T) {
+			h := newColumnHarness(t, phoneSize)
+			win, err := headless.NewWindow(phoneSize.X, phoneSize.Y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer win.Release()
+			shot := func(name, key string) {
+				t.Helper()
+				h.frames(3)
+				hoverLabel(t, &h.router, key)
+				h.frames(12)
+				saveInfoFrame(t, win, &h.ops, phoneSize, filepath.Join(dir, "group-gigagroup-"+name+".png"))
+			}
+			m := h.gigagroupOffer()
+			l := h.a.catalog()
+			shot("offer", m.text(l, "gigagroup"))
+			h.tap(m.text(l, "gigagroup"))
+			shot("details", m.text(l, "convert"))
+			h.tap(m.text(l, "convert"))
+			waitFor(t, "confirmation", h.frame, m.question.Entered)
+			shot("confirm", l.T("page.cancel"))
+		})
+	})
 	for _, mode := range []string{"light", "dark", "phone", "english"} {
 		t.Run(mode, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {

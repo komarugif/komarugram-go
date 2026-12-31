@@ -5,7 +5,7 @@ package tgstore
 import "github.com/gotd/td/tgerr"
 
 func (r peerRights) slowModeApplies() bool {
-	return r.Megagroup && !r.Creator && !r.Admin && !r.Unrestricted
+	return r.Megagroup && !r.Gigagroup && !r.Creator && !r.Admin && !r.Unrestricted
 }
 
 // slowModeSent also covers messages sent from another session. Dates are

@@ -287,6 +287,11 @@ func (s *Store) SetMemberTag(ctx context.Context, id int64, a model.ChannelPerso
 
 // The neighbours and the book club exercise membership without admin rights.
 func (s *Store) HasGroupRoster(id int64) bool {
+	if id == DemoGigaMember {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.managed[id] != nil
+	}
 	if id == 7 || id == 10 {
 		return true
 	}

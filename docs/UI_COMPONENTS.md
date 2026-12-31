@@ -1392,6 +1392,15 @@ settings with it off are read with the three off
   cannot address a message with the same id in the new chat.
   `GROUP_MANAGE_PNG_DIR` includes the basic group's home, members,
   rights, permissions, history choices and confirmation with hover.
+  It also covers the broadcast group offer, explanation and final
+  confirmation in `gigagroup.go`. The owner sees the offer in Permissions
+  within 1,000 members of the supergroup limit or on a server suggestion.
+  Conversion runs separately from Save and keeps the same chat. Members
+  get the mute button in place of the composer. Admins can post and use
+  invite links but cannot add members directly. Run
+  `go run ./cmd/messenger -demo -demo-open gigagroup -demo-quiet`
+  for a large supergroup as owner and two converted groups as admin
+  and ordinary member.
   The linked channel uses the discussion page without its group picker.
   Unlinking edits the home draft. In a linked group the type editor
   shows approval only while sending requires membership. In a private

@@ -123,6 +123,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		m.CanViewMembers = f.CanViewParticipants
 		m.Members, m.Admins, m.Kicked, m.Requests = f.ParticipantsCount, f.AdminsCount, f.KickedCount, f.RequestsPending
 		if m.Group() {
+			setGigagroupOffer(&m, ch, f)
 			m.SlowMode, m.BoostsToLift = f.SlowmodeSeconds, f.BoostsUnrestrict
 			m.MembersHidden, m.AntiSpam = f.ParticipantsHidden, f.Antispam
 			m.Restricted = f.BannedCount
@@ -260,10 +261,14 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 func (s *Store) manageLimits() model.ChannelLimits {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	l := model.DefaultChannelLimits()
 	if s.channelLimits != nil {
-		return *s.channelLimits
+		l = *s.channelLimits
 	}
-	return model.DefaultChannelLimits()
+	if s.megagroupMax > 0 {
+		l.MegagroupMax = s.megagroupMax
+	}
+	return l
 }
 
 func (s *Store) canEditChannel(id int64, right model.AdminRights) bool {
