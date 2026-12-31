@@ -63,21 +63,7 @@ func TestAttachedTranscriptRow(t *testing.T) {
 			if !strings.Contains(foundText(h.page.messages[0], localization.For("en")), "fountain") {
 				t.Fatal("missing search preview")
 			}
-			shot := func(name string) {
-				t.Helper()
-				if dir := os.Getenv("TRANSCRIPT_PNG_DIR"); dir != "" {
-					if err := os.MkdirAll(dir, 0755); err != nil {
-						t.Fatal(err)
-					}
-					size := image.Pt(h.width, 700)
-					win, err := headless.NewWindow(size.X, size.Y)
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer win.Release()
-					saveInfoFrame(t, win, h.ops, size, filepath.Join(dir, mode+"-"+name+".png"))
-				}
-			}
+			shot := func(name string) { saveTranscriptFrame(t, h, mode+"-"+name) }
 			// Exercise the actual hit targets next to the waveform and the video.
 			click := func(key string, size image.Point, frame string) {
 				t.Helper()
@@ -130,4 +116,20 @@ func TestAttachedTranscriptRow(t *testing.T) {
 			}
 		}
 	})
+}
+
+func saveTranscriptFrame(t *testing.T, h *menuHarness, name string) {
+	t.Helper()
+	if dir := os.Getenv("TRANSCRIPT_PNG_DIR"); dir != "" {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		size := image.Pt(h.width, 700)
+		win, err := headless.NewWindow(size.X, size.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer win.Release()
+		saveInfoFrame(t, win, h.ops, size, filepath.Join(dir, name+".png"))
+	}
 }

@@ -688,7 +688,9 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
   чата — остановка. Средняя кнопка на кружке открывает ленту кружков чата
   (`viewer_round_strip.go`), общую с inline-кружками.
   Запись — в разделе 4.
-  **Не сделано против tdesktop:** беззвучный автоповтор в чате, расшифровка.
+  [Расшифровка голосовых и кружков](LAYER_239.md#server-transcription)
+  доступна по кнопке рядом с записью.
+  **Не сделано против tdesktop:** беззвучный автоповтор в чате.
 - **Внешний плеер** ✅ [own]: mpv, VLC или окно браузера Mini Apps
   (`pkg/player`: MPV/VLC/Chromium-Kind, IPC вместо перезапуска аргументами);
   на Windows 7 mpv недоступен (`pkg/player/supported_windows.go`, нужен

@@ -159,9 +159,9 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		return dims
 	}
 	column := []layout.FlexChild{layout.Rigid(media)}
-	if msg.Transcript != nil && r.transcript != nil && r.transcript.expanded {
+	if r.transcript != nil && r.transcript.expanded {
 		column = append(column, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return roundTranscript(gtx, msg)
+			return p.roundTranscript(gtx, r.transcript, msg, l)
 		}))
 	}
 	if len(msg.Reactions) > 0 {

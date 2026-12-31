@@ -629,7 +629,11 @@
 "history.story" = "lng_in_dlg_story";
 "history.story_expired" = "lng_forwarded_story_expired";
 "history.story_from" = "lng_forwarded_story";
+"history.transcript_long" = "lng_audio_transcribe_long";
+"history.transcript_rate" = "lng_context_rate_transcription";
 "history.transcript_show" = "lng_audio_transcribe_show";
+"history.transcript_thanks" = "lng_toast_sent_rate_transcription";
+"history.transcript_trials" = "lng_audio_transcribe_trials_left";
 "history.video" = "lng_in_dlg_video";
 "history.voice" = "lng_in_dlg_audio";
 

@@ -233,6 +233,8 @@ func screens() []render {
 		render{"bubble-fit", "TestRenderBubbleFit", []string{"BUBBLE_FIT_PNG={out}/bubble-fit.png"}},
 		render{"media-inset", "TestRenderMediaInset", []string{"MEDIA_INSET_PNG={out}/media-inset.png"}},
 		render{"media-time", "TestRenderMediaTime", []string{"MEDIA_TIME_PNG={out}/media-time.png"}},
+		render{"transcripts-attached", "TestAttachedTranscriptRow", []string{"TRANSCRIPT_PNG_DIR={out}/transcripts"}},
+		render{"transcripts-server", "TestServerTranscriptRow", []string{"TRANSCRIPT_PNG_DIR={out}/transcripts"}},
 		render{"chat-search", "TestRenderChatSearch", []string{"CHAT_SEARCH_PNG={out}/chat-search.png"}},
 		render{"snapshot", "TestRenderSnapshotDialog", []string{"SHOT_PNG={out}/snapshot.png"}},
 		render{"profiles", "TestRenderProfiles", []string{"PROFILE_PNG_DIR={out}"}},

@@ -17,6 +17,7 @@ func channelRights(ch *tg.Channel) peerRights {
 	_, admin := ch.GetAdminRights()
 	r.Admin = ch.Creator || admin
 	r.Megagroup, r.Forum = ch.Megagroup, ch.Forum
+	r.BoostLevel = ch.Level
 	if ch.Megagroup {
 		r.HasGeo, r.ForumTabs, r.ForumSidebar = ch.HasGeo, ch.ForumTabs, ch.ForumSidebar
 		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags

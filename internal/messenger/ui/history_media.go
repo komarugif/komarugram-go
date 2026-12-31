@@ -63,7 +63,7 @@ func (p *chatPage) mediaLayout(gtx layout.Context, r *messageRow, m model.Messag
 			}
 			return p.fileLayout(gtx, r, m, l)
 		}
-		if m.Transcript != nil && r.transcript != nil && m.Media != nil {
+		if r.transcript != nil && m.Media != nil {
 			return r.transcript.withButton(gtx, round, m.Outgoing, l, recording)
 		}
 		return recording(gtx)

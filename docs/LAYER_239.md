@@ -34,15 +34,42 @@ refer to the versions used for the original research.
   duration when both fit.
   Voice previews use the microphone icon. Offline search index version 2
   indexes the transcript. Search hits open with the transcript expanded.
-  No transcription request or model download is
-  needed to display one.
+  Displaying an attached transcript needs no RPC or model download.
+
+## Server transcription
+
+For voice and video messages without attached text, clicking the arrow
+and A requests `messages.transcribeAudio`. Only the peer and message ID
+are sent. Local, secret, scheduled, deleted and timed recordings are
+excluded. Premium users and sufficiently boosted supergroups have access.
+Other requests follow Telegram's weekly trial, duration limit and cooldown.
+The client saves the balance and reset time when Telegram reports them.
+
+The store shares requests and results across windows of the same account
+and between a topic and its parent chat. Each `updateTranscribedAudio`
+replaces the partial text for the matching peer, message and transcription
+ID. Closing the text leaves the request running. After two minutes without
+an update the user can retry. There is no automatic retry.
+
+During voice playback, the current word is highlighted if the attached
+or server transcript has timestamps. Video messages ignore timestamps.
+A finished server transcript can be rated with
+`messages.rateTranscribedAudio`. The client remembers the rating only
+after Telegram accepts it. The last 256 requests and results stay in
+memory for the session, outside message history, previews and offline search.
+
+The store tests use a simulated Telegram API. To render attached and
+server transcripts, run `go run ./cmd/render-all -only '^transcripts-' DIR`.
+For a live check, use a test account with Premium or an available trial.
+Expand a recording, collapse it before completion, then reopen it and rate
+the result. A new request may consume a free transcription.
 
 ## Remaining work from the 7.6 notes
 
 | Area | Next check or change |
 | --- | --- |
 | Undo | Start with hiding pins and archiving. Preserve pin order. Defer destructive calls until timeout and cover cancellation, replacement and shutdown. |
-| Speech | Highlight timed words during playback. For server transcription, handle pending updates, trial limits and rating. On-device recognition needs a separate choice of runtime and models. |
+| Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Read bounded display metadata and the track timescale. Share the outline between history, player and viewer before tackling dual-camera layouts. |
 | News | The current path uses feed.translatePosts. Check the client paths that use messages.translateText before adding a news ref. Review non-Premium translation gates. |
 | Account | Exercise the restricted SIM state with a fake server, including reconnect and notification suppression. |

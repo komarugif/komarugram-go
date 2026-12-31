@@ -164,14 +164,20 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 			p.activeText = nil
 		}
 		var resize messageResize
+		var transcript *transcriptView
 		if r != nil && r.key == m.Key {
+			// A read mark or reaction may arrive while the user is waiting
+			// for speech recognition. Keep the row open for the same recording.
+			if r.transcript != nil && r.shown.Media != nil && m.Media != nil && r.shown.Kind == m.Kind && r.shown.Media.ID == m.Media.ID {
+				transcript = r.transcript
+			}
 			resize = r.resize
 			// A streaming draft (and the message it becomes) already grows
 			// through the typing caret's own height transition.
 			resize.changing = resize.height.initialized && !r.streaming && !m.Streaming && p.typing[m.Key.MessageID] == nil
 		}
 		r = newMessageRow(m, l, gtx.Now)
-		r.resize = resize
+		r.resize, r.transcript = resize, transcript
 		for _, row := range m.Buttons {
 			r.buttons = append(r.buttons, make([]surface, len(row)))
 		}
@@ -184,8 +190,8 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		r.revealed, r.text.reveal = p.snapshotRevealSpoilers, spoilerReveal{}
 		defer func() { r.revealed, r.text.reveal = revealed, wave }()
 	}
-	if m.Transcript != nil && m.Media != nil {
-		p.updateTranscript(gtx, r, m)
+	if m.Media != nil && (m.Transcript != nil || m.Kind == model.MessageVoice || m.Kind == model.MessageRound) {
+		p.updateTranscript(gtx, r, m, l)
 	}
 	r.refreshDates(gtx, m, l)
 	p.refreshStamps(gtx, r, m, l)
@@ -543,9 +549,9 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	} else if msg.Media != nil {
 		parts = append(parts, bubblePart{kind: partMedia, edge: edgeMedia(msg.Kind), widget: func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
 	}
-	if msg.Transcript != nil && r.transcript != nil && r.transcript.expanded {
+	if r.transcript != nil && r.transcript.expanded {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, msg.Transcript.Text, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
+			return p.transcriptBody(gtx, r.transcript, *msg, l, sc.Surface.OnColor)
 		}))
 	}
 	if msg.Poll != nil {

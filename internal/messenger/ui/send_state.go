@@ -146,9 +146,10 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // and 48, the line of a gift sent to a channel, which did not name it.
 // 49 and 50 predate attached voice and video message transcripts.
 // 51 and 52 included a collapsed text preview below the recording.
+// 53 and 54 predate server transcription controls.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 53
+		return 55
 	}
-	return 54
+	return 56
 }

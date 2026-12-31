@@ -26,10 +26,14 @@ func savedTranscript(m *tg.Message) bool {
 }
 
 func attachTranscript(m *model.Message, round bool, stamps []tg.TranscriptionTimestamp) {
-	tr := &model.Transcript{Text: m.Text}
-	m.Transcript, m.Text, m.Entities = tr, "", nil
+	m.Transcript = transcript(m.Text, round, stamps)
+	m.Text, m.Entities = "", nil
+}
+
+func transcript(text string, round bool, stamps []tg.TranscriptionTimestamp) *model.Transcript {
+	tr := &model.Transcript{Text: text}
 	if round || len(stamps) == 0 {
-		return
+		return tr
 	}
 	// Telegram counts UTF-16 code units. Both halves of a surrogate
 	// pair point at the beginning of the same UTF-8 character.
@@ -52,4 +56,5 @@ func attachTranscript(m *model.Message, round bool, stamps []tg.TranscriptionTim
 		last, ms = pos, stamp.TimeMs
 		tr.Stamps = append(tr.Stamps, model.TranscriptStamp{Offset: pos, TimeMS: ms})
 	}
+	return tr
 }

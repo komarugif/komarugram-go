@@ -16,29 +16,6 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-type transcriptView struct {
-	toggle   surface
-	expanded bool
-}
-
-// Consume a search jump once, so the user can collapse the result again.
-func (p *chatPage) updateTranscript(gtx layout.Context, r *messageRow, m model.Message) {
-	if r.transcript == nil {
-		r.transcript = &transcriptView{}
-	}
-	if p.measuring || p.snapshotting {
-		return
-	}
-	if p.tint.expandTranscript && p.tint.chat == p.chat && p.tint.id == m.Key.MessageID {
-		p.tint.expandTranscript = false
-		r.transcript.expanded = true
-	}
-	if r.transcript.toggle.Clicked(gtx) {
-		r.transcript.expanded = !r.transcript.expanded
-		gtx.Execute(op.InvalidateCmd{})
-	}
-}
-
 // Reserve the button's width before laying out the waveform or video. The
 // seek target must end before the button, even on a narrow phone.
 func (v *transcriptView) withButton(gtx layout.Context, round, outgoing bool, l localization.Catalog, media layout.Widget) layout.Dimensions {
@@ -86,14 +63,23 @@ func (v *transcriptView) button(gtx layout.Context, size image.Point, round, out
 		style.content = colors.OnColor
 		style.background = colors.Color
 	}
-	if v.expanded {
+	locked := v.locked()
+	switch {
+	case v.expanded:
 		style.button = l.T("history.transcript_hide")
+	case locked:
+		style.button = l.T("history.transcript_limit")
+	case v.state.Result == nil && !v.busy():
+		style.button = l.T("history.transcript_request")
 	}
 	return v.toggle.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		if v.expanded {
+		if v.expanded || locked {
 			side := gtx.Dp(18)
 			defer op.Offset(size.Sub(image.Pt(side, side)).Div(2)).Push(gtx.Ops).Pop()
 			gtx.Constraints = layout.Exact(image.Pt(side, side))
+			if locked {
+				return iconPrivacy(gtx, style.content)
+			}
 			return iconToTop(gtx, style.content)
 		}
 		transcriptIcon(gtx, size, style.content)
@@ -126,7 +112,7 @@ func transcriptIcon(gtx layout.Context, size image.Point, ink token.MatColor) {
 
 // A video message stays unwrapped. Give its text a legible background
 // of its own over the chat wallpaper.
-func roundTranscript(gtx layout.Context, m *model.Message) layout.Dimensions {
+func (p *chatPage) roundTranscript(gtx layout.Context, v *transcriptView, m *model.Message, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	colors := sc.Surface
 	if m.Outgoing {
@@ -135,7 +121,7 @@ func roundTranscript(gtx layout.Context, m *model.Message) layout.Dimensions {
 	gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(roundSize+2*roundPad))
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, m.Transcript.Text, token.TypestyleBodyMedium, colors.OnColor, 0)
+		return p.transcriptBody(gtx, v, *m, l, colors.OnColor)
 	})
 	call := macro.Stop()
 	fillRounded(gtx, colors.Color, dims.Size, gtx.Dp(12))

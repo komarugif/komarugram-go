@@ -87,6 +87,7 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	BoostLevel            int                    `json:",omitempty"`
 	PaidMessagesAvailable bool                   `json:",omitempty"`
 	CanSetStickers        bool                   `json:",omitempty"`
 	EmojiSet              *model.GroupStickerSet `json:",omitempty"`
@@ -318,6 +319,7 @@ func (s *Store) Configure(ctx context.Context, account, path string, p *security
 	if err := s.configureCache(ctx, account, path, p); err != nil {
 		return err
 	}
+	s.restoreTrialBalance(ctx)
 	if err := s.restoreMediaTimers(ctx); err != nil {
 		return err
 	}
@@ -770,6 +772,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				p.Color = colorOf(color)
 			} else if !ch.Min {
 				p.Color = nil
+			}
+			if level, ok := ch.GetLevel(); ok {
+				p.Rights.BoostLevel = level
 			}
 			p.rememberChannelMetadata(ch)
 			if !ch.Min && !ch.StoriesHiddenMin {
@@ -2311,6 +2316,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.adminChanged(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}))
 			ids = u.Messages
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+		case *tg.UpdateTranscribedAudio:
+			s.applyTranscription(u)
 		case *tg.UpdateMessageReactions:
 			s.applyReactions(peerID(u.Peer), u.MsgID, u.Reactions)
 			s.noteReaction(peerID(u.Peer), u.MsgID, u.Reactions)
