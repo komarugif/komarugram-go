@@ -121,12 +121,12 @@ func (m *managePage) selectDiscussion(g model.DiscussionGroup, l localization.Ca
 
 func channelPrices(maximum, current int) []int {
 	var values []int
-	for n := 0; n <= maximum; n += 1 {
-		values = append(values, n)
-		if n >= 1000 {
-			n += 99
-		} else if n >= 100 {
-			n += 9
+	// One-Star steps to 100, tens to 1,000, hundreds to 10,000.
+	// Keep the number of stops bounded even for larger server limits.
+	for n, step := int64(0), int64(1); n <= int64(maximum); n += step {
+		values = append(values, int(n))
+		if n == 100*step {
+			step *= 10
 		}
 	}
 	values = append(values, current, maximum)

@@ -97,6 +97,7 @@ func (s *Store) MigrateGroup(ctx context.Context, id int64) (int64, error) {
 		}
 		s.initRoster(state)
 		state.Kind = model.Supergroup
+		state.PaidMessagesAvailable = true
 		state.Style.Reply.Index, state.Style.Profile.Index = -1, -1
 		state.Limits.SetGroupAppearance(model.DefaultBoostLevels(true))
 		state.Rights = state.AdminMask()
@@ -160,7 +161,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 				if c.ID == id {
 					state.ChannelManage = model.ChannelManage{
 						Kind: model.Supergroup, Creator: true, Admin: true, Title: c.Title, Members: c.Members, Admins: 2, Requests: 2,
-						Forum: c.Forum, CanViewMembers: true, Limits: model.DefaultChannelLimits(),
+						PaidMessagesAvailable: id != DemoBasicGroup, Forum: c.Forum, CanViewMembers: true, Limits: model.DefaultChannelLimits(),
 						About:     "Здесь обсуждаем задачи, делимся идеями и планируем релизы.",
 						Reactions: model.AllowedReactions{All: true, Enabled: true},
 						Permanent: "https://t.me/+demoGroup" + strconv.FormatInt(id, 10),
@@ -187,6 +188,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 						}
 					}
 					if c.Forum {
+						state.StarsPerMessage = 25
 						state.ForumTabs = true
 						state.Restrictions.Flags = model.RestrictInfo | model.RestrictPin | model.RestrictInvite
 					}
@@ -238,6 +240,10 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 			return model.ErrChatInaccessible
 		}
 		b.Restrictions = r
+	case model.ChannelGroupPrice:
+		if b.StarsPerMessage < 0 || b.StarsPerMessage > state.Limits.PriceMax {
+			return model.ErrChatInaccessible
+		}
 	case model.ChannelSlowMode:
 		if !model.ValidSlowMode(b.SlowMode) {
 			return model.ErrChatInaccessible

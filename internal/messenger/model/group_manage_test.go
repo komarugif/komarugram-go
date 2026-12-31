@@ -8,12 +8,13 @@ func TestGroupManageEditRights(t *testing.T) {
 	for _, kind := range []ManagedKind{Broadcast, Supergroup} {
 		for _, role := range []ChannelManage{{Creator: true}, {ChangeInfo: true}, {Rights: AdminInfo}, {Rights: AdminAdd}, {Rights: AdminBlock}, {}} {
 			role.Kind = kind
+			role.PaidMessagesAvailable = true
 			owner, info := role.Creator, role.Creator || role.Rights&AdminInfo != 0
 			fields := info || role.Group() && role.ChangeInfo
 			permissions := role.Group() && (owner || role.Rights&AdminBlock != 0)
 			policy := map[ChannelEdit]bool{
 				ChannelHistory: permissions, ChannelForum: role.Group() && owner, ChannelJoinToSend: false,
-				ChannelPermissions: permissions, ChannelSlowMode: permissions, ChannelBoosts: permissions,
+				ChannelPermissions: permissions, ChannelSlowMode: permissions, ChannelBoosts: permissions, ChannelGroupPrice: permissions,
 				ChannelMigrate: false, ChannelClean: false, ChannelDeactivate: owner, ChannelToggleName: owner, ChannelOrder: owner, ChannelUsername: owner, ChannelJoin: owner, ChannelProtect: owner,
 				ChannelTitle: fields, ChannelAbout: fields, ChannelLink: info && !role.Group(), ChannelDirect: info && !role.Group(), ChannelSignatures: info && !role.Group(), ChannelTranslation: info && !role.Group(),
 			}

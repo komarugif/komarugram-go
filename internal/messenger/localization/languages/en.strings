@@ -4138,6 +4138,10 @@
 "manage_group.sendText" = "Send messages";
 "manage_group.sendTitle" = "Who can send messages?";
 "manage_group.settingsChanged" = "Group settings have changed. Reopen group management.";
+"manage_group.chargeStars" = "Charge Stars for messages";
+"manage_group.chargeStarsHint" = "Regular group members will have to pay Stars to send messages.";
+"manage_group.messagePrice" = "Price per message";
+"manage_group.messagePriceHint" = "Your group will receive {percent} of the selected fee ({amount}) for each incoming message.";
 "manage_group.slow" = "Slow mode";
 "manage_group.slowHint" = "Members can send one message per interval.";
 "manage_group.some" = "Some reactions";

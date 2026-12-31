@@ -19,7 +19,7 @@ import (
 )
 
 // permissionEditor is shared by the default and individual editors. Only
-// the former has slow mode, boosts and the lists of exceptions and removals.
+// the former has paid messages, slow mode, boosts and the member lists.
 type permissionEditor struct {
 	*manageSection
 	m                  *managePage
@@ -27,6 +27,7 @@ type permissionEditor struct {
 	value              model.GroupRestrictions
 	personal, expanded bool
 	expand             surface
+	price              *groupMessagePrice
 	slow               *slider.Slider
 	boost              *boostControls
 }
@@ -35,6 +36,7 @@ func (m *managePage) permissions() *permissionEditor {
 	v := m.push("permissions")
 	b := m.original
 	e := &permissionEditor{manageSection: v, m: m, rules: b, value: b.Restrictions}
+	e.price = newGroupMessagePrice(b)
 	options := model.SlowModeValues()
 	if !model.ValidSlowMode(b.SlowMode) {
 		options = append(options, b.SlowMode)
@@ -44,8 +46,12 @@ func (m *managePage) permissions() *permissionEditor {
 	e.boost = newBoostControls(min(model.MaxBoostsToLift, max(0, b.BoostsToLift)))
 	v.body = e.layout
 	v.update = e.update
-	v.apply = func() { e.save(e.draft()) }
-	v.valid = func() bool { return m.original.NextEdit(e.draft()) != model.ChannelClean }
+	v.valid = func() bool { return e.price.valid() && m.original.NextEdit(e.draft()) != model.ChannelClean }
+	v.apply = func() {
+		if v.valid() {
+			e.save(e.draft())
+		}
+	}
 	return e
 }
 
@@ -54,6 +60,9 @@ func (m *managePage) permissions() *permissionEditor {
 func (e *permissionEditor) update(gtx layout.Context, _ localization.Catalog) {
 	for _, t := range e.toggles {
 		t.Update(gtx)
+	}
+	if e.price != nil && e.price.enabled {
+		e.price.update(gtx)
 	}
 	if e.expand.Clicked(gtx) {
 		e.expanded = !e.expanded
@@ -69,6 +78,9 @@ func (e *permissionEditor) draft() model.ChannelManage {
 	b := e.m.original
 	b.Restrictions, b.SlowMode = e.value, e.slow.GetValue()
 	b.BoostsToLift = e.boost.want
+	if e.price != nil {
+		b.StarsPerMessage = e.price.value()
+	}
 	if !b.HasSendRestrictions() {
 		b.BoostsToLift = 0
 	}
@@ -85,6 +97,7 @@ func (e *permissionEditor) save(b model.ChannelManage) {
 			selected := e.value.Flags.Expanded()
 			changed := e.rules.Restrictions.Flags.Expanded() ^ selected
 			e.rules = m.original
+			e.price = newGroupMessagePrice(e.rules)
 			e.value = e.rules.Restrictions
 			if changed != 0 {
 				e.value.Flags = e.value.Flags.Expanded()&^changed | selected&changed
@@ -254,5 +267,5 @@ func (e *permissionEditor) layout(gtx layout.Context, l localization.Catalog) la
 			m.gigagroup(converter)
 		}), manageHint(m.text(l, "gigaAbout")))
 	}
-	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), slow, boosts, offer, lists)
+	return manageColumn(gtx, manageHint(m.text(l, "permissionsHint")), e.controls(l), e.priceCard(l), slow, boosts, offer, lists)
 }

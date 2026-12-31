@@ -108,7 +108,7 @@ func TestGroupPermissionLocks(t *testing.T) {
 }
 
 func TestGroupPermissionQueue(t *testing.T) {
-	a := ChannelManage{Kind: Supergroup, Creator: true, SlowMode: 47, BoostsToLift: 3}
+	a := ChannelManage{Kind: Supergroup, Creator: true, SlowMode: 47, BoostsToLift: 3, PaidMessagesAvailable: true}
 	b := a
 	b.Restrictions.Flags = RestrictVoice
 	for _, k := range []ChannelEdit{ChannelPermissions, ChannelClean} {
@@ -121,7 +121,8 @@ func TestGroupPermissionQueue(t *testing.T) {
 		t.Fatal("unknown interval lost")
 	}
 	b.SlowMode, b.BoostsToLift, b.Restrictions.Flags = 0, 0, 0
-	for _, k := range []ChannelEdit{ChannelPermissions, ChannelSlowMode, ChannelBoosts, ChannelClean} {
+	b.StarsPerMessage = 117
+	for _, k := range []ChannelEdit{ChannelPermissions, ChannelSlowMode, ChannelBoosts, ChannelGroupPrice, ChannelClean} {
 		if a.NextEdit(b) != k {
 			t.Fatal(a.NextEdit(b), k)
 		}

@@ -1383,8 +1383,14 @@ settings with it off are read with the three off
   expand button. A locked switch explains the reason when clicked.
   `model.GroupRestrictions` keeps the original flags and term separately
   from what the inherited permissions disable on screen. Save uses
-  `NextEdit` and `Accept` to commit defaults, slow mode and the boost
-  threshold in order. `boostControls` is shared with the boosts page,
+  `NextEdit` and `Accept` to commit defaults, slow mode, the boost
+  threshold and the group message price in order. Eligible supergroups
+  expose `groupMessagePrice` before slow mode. Its switch turns charging
+  on or off. The slider follows Telegram Desktop's steps and includes
+  the exact price from the numeric field. The income estimate uses the
+  configured share and withdrawal rate as in Telegram for Android.
+  `group-message-price` in `cmd/render-all` renders both switch states.
+  `boostControls` is shared with the boosts page,
   which retains its own delayed save. A member's term uses `calendar`
   and `timePicker`. `peoplePage` keeps its parent when picking a member
   for an exception, so a change returns to the list within permissions.

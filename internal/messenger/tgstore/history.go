@@ -87,9 +87,10 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
-	CanSetStickers bool                   `json:",omitempty"`
-	EmojiSet       *model.GroupStickerSet `json:",omitempty"`
-	Stickers       *model.GroupStickerSet `json:",omitempty"`
+	PaidMessagesAvailable bool                   `json:",omitempty"`
+	CanSetStickers        bool                   `json:",omitempty"`
+	EmojiSet              *model.GroupStickerSet `json:",omitempty"`
+	Stickers              *model.GroupStickerSet `json:",omitempty"`
 
 	SlowModeSeconds                       int               `json:",omitempty"`
 	SlowModeUntil                         int64             `json:",omitempty"`
@@ -758,6 +759,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 					p.Rights.Stickers = old.Rights.Stickers
 					p.Rights.EmojiSet = old.Rights.EmojiSet
 					p.Rights.CanSetStickers = old.Rights.CanSetStickers && p.Rights.Admin
+					p.Rights.PaidMessagesAvailable = old.Rights.PaidMessagesAvailable
 				}
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID

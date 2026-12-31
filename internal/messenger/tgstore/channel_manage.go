@@ -42,6 +42,7 @@ func (p peerRecord) management() (model.ChannelManage, bool) {
 		return m, r.Admin || r.Creator
 	}
 	m.Kind = model.Supergroup
+	m.PaidMessagesAvailable = r.PaidMessagesAvailable
 	m.HasGeo, m.ForumTabs, m.ForumSidebar = r.HasGeo, r.ForumTabs, r.ForumSidebar
 	m.HiddenHistory, m.CanSetUsername = r.HiddenHistory, r.CanSetUsername
 	m.Username, m.Members = p.Username, p.Metadata.Members
@@ -124,6 +125,10 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		m.Members, m.Admins, m.Kicked, m.Requests = f.ParticipantsCount, f.AdminsCount, f.KickedCount, f.RequestsPending
 		if m.Group() {
 			setGigagroupOffer(&m, ch, f)
+			// ChannelFull.SendPaidMessagesStars is the personal price and
+			// can be zero for an admin even when the group charges members.
+			m.PaidMessagesAvailable = f.PaidMessagesAvailable
+			m.StarsPerMessage = int(ch.SendPaidMessagesStars)
 			m.SlowMode, m.BoostsToLift = f.SlowmodeSeconds, f.BoostsUnrestrict
 			m.MembersHidden, m.AntiSpam = f.ParticipantsHidden, f.Antispam
 			m.Restricted = f.BannedCount
@@ -246,9 +251,15 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 		}
 	}
 	for key, dst := range map[string]*int{"stars_paid_message_amount_max": &l.PriceMax, "stars_paid_messages_channel_amount_default": &l.PriceDefault, "stars_paid_message_commission_permille": &l.Commission} {
-		if v, ok := config[key].(float64); ok && v >= 0 && v <= 1<<31-1 {
+		if v, ok := config[key].(float64); ok && v >= 0 && v <= 1<<31-1 && v == float64(int(v)) {
 			*dst = int(v)
 		}
+	}
+	if v, ok := config["stars_usd_withdraw_rate_x1000"].(float64); ok && v > 0 && v <= 1<<31-1 && v == float64(int(v)) {
+		l.WithdrawRate = int(v)
+	}
+	if l.Commission > 1000 {
+		l.Commission = model.DefaultChannelLimits().Commission
 	}
 	if l.PriceMax <= 0 {
 		l.PriceMax = 10000
@@ -371,6 +382,13 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 			return model.ErrChatInaccessible
 		}
 		updates, err = api.ChannelsToggleSlowMode(ctx, &tg.ChannelsToggleSlowModeRequest{Channel: ch, Seconds: b.SlowMode})
+	case model.ChannelGroupPrice:
+		if b.StarsPerMessage < 0 || b.StarsPerMessage > s.manageLimits().PriceMax {
+			return model.ErrChatInaccessible
+		}
+		updates, err = api.ChannelsUpdatePaidMessagesPrice(ctx, &tg.ChannelsUpdatePaidMessagesPriceRequest{
+			Channel: ch, SendPaidMessagesStars: int64(b.StarsPerMessage),
+		})
 	case model.ChannelDirect:
 		price := int64(-1)
 		if b.Direct.Enabled {

@@ -4341,6 +4341,10 @@
 "manage_group.sendText" = "Отправка сообщений";
 "manage_group.sendTitle" = "Кто может отправлять сообщения?";
 "manage_group.settingsChanged" = "Настройки группы изменились. Откройте управление заново.";
+"manage_group.chargeStars" = "Плата за сообщения";
+"manage_group.chargeStarsHint" = "Чтобы отправлять сообщения, обычным участникам группы придётся платить звёзды.";
+"manage_group.messagePrice" = "Цена за сообщение";
+"manage_group.messagePriceHint" = "За каждое сообщение группа получит {percent} от указанной цены ({amount}).";
 "manage_group.slow" = "Медленный режим";
 "manage_group.slowHint" = "За выбранный интервал каждый участник сможет отправить только одно сообщение.";
 "manage_group.some" = "Выбранные реакции";

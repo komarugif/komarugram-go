@@ -214,6 +214,7 @@ func (r *peerRights) setGroupInfo(f *tg.ChannelFull) {
 	r.setStickers(groupStickerSet(f))
 	r.setGroupEmoji(groupEmojiSet(f))
 	r.CanSetStickers = f.CanSetStickers
+	r.PaidMessagesAvailable = f.PaidMessagesAvailable
 }
 
 func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {

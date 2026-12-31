@@ -203,3 +203,74 @@ func TestGroupExceptionsRPC(t *testing.T) {
 		t.Fatal("stale rights", calls)
 	}
 }
+
+func TestGroupMessagePriceRPC(t *testing.T) {
+	ctx := t.Context()
+	ch := &tg.Channel{ID: 91, AccessHash: 55, Megagroup: true, SendPaidMessagesStars: 119}
+	ch.SetAdminRights(tg.ChatAdminRights{BanUsers: true})
+	full := &tg.ChannelFull{ID: 91, PaidMessagesAvailable: true, SendPaidMessagesStars: 0}
+	var prices []int64
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{Chats: []tg.ChatClass{ch}, FullChat: full}
+			return nil
+		case *tg.ChannelsUpdatePaidMessagesPriceRequest:
+			target := r.Channel.(*tg.InputChannel)
+			if r.BroadcastMessagesAllowed || target.ChannelID != ch.ID || target.AccessHash != 55 {
+				t.Fatal(r)
+			}
+			prices = append(prices, r.SendPaidMessagesStars)
+			ch.SendPaidMessagesStars = r.SendPaidMessagesStars
+			if ch.SendPaidMessagesStars == 0 {
+				return tgerr.New(400, "CHAT_NOT_MODIFIED")
+			}
+			out.(*tg.UpdatesBox).Updates = &tg.Updates{Chats: []tg.ChatClass{ch}}
+			return nil
+		default:
+			t.Fatalf("unexpected %T", in)
+		}
+		return nil
+	})
+	limits := channelLimits(map[string]any{"stars_paid_message_amount_max": 125.0, "stars_paid_message_commission_permille": 805.0, "stars_usd_withdraw_rate_x1000": 1600.0})
+	s.channelLimits = &limits
+	b, err := s.ChannelManage(ctx, id)
+	if err != nil || !b.CanEdit(model.ChannelGroupPrice) || b.StarsPerMessage != 119 || b.Limits.PriceMax != 125 || b.Limits.Commission != 805 || b.Limits.WithdrawRate != 1600 || len(prices) != 0 {
+		t.Fatal(b, err, prices)
+	}
+	save := func(n int) error {
+		b.StarsPerMessage = n
+		return s.SaveChannel(ctx, id, model.ChannelGroupPrice, b)
+	}
+	for _, n := range []int{125, 1, 0} {
+		if err := save(n); err != nil {
+			t.Fatal(n, err)
+		}
+		got, err := s.ChannelManage(ctx, id)
+		if err != nil || got.StarsPerMessage != n {
+			t.Fatal(got, err)
+		}
+	}
+	b.Limits.PriceMax = 500
+	for _, n := range []int{-1, 126} {
+		if err := save(n); !errors.Is(err, model.ErrChatInaccessible) {
+			t.Fatal(n, err)
+		}
+	}
+	// The caller's snapshot cannot override a newer capability or admin role.
+	full.PaidMessagesAvailable = false
+	s.history.rememberGroupInfo(id, full)
+	if err := save(1); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatal("availability revoked", err)
+	}
+	full.PaidMessagesAvailable = true
+	s.history.rememberGroupInfo(id, full)
+	ch.SetAdminRights(tg.ChatAdminRights{ChangeInfo: true})
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	if err := save(1); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatal("rights revoked", err)
+	}
+	if len(prices) != 3 || prices[0] != 125 || prices[1] != 1 || prices[2] != 0 {
+		t.Fatal(prices)
+	}
+}

@@ -47,6 +47,10 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	// StarsPerMessage is the group-wide price, independent of the current
+	// account's exemption. Zero means that regular members can write for free.
+	StarsPerMessage                                                         int
+	PaidMessagesAvailable                                                   bool
 	CanSetStickers                                                          bool
 	Stickers, EmojiSet                                                      GroupStickerSet
 	Kind                                                                    ManagedKind
@@ -101,6 +105,8 @@ func (c ChannelManage) CanEdit(k ChannelEdit) bool {
 		return c.Creator
 	case ChannelJoin:
 		return c.Creator && (!c.Group() || c.CanApprove(c.PublicName() != ""))
+	case ChannelGroupPrice:
+		return c.Kind == Supergroup && c.PaidMessagesAvailable && c.CanEditPermissions()
 	case ChannelPermissions, ChannelSlowMode, ChannelBoosts:
 		return c.CanEditPermissions()
 	case ChannelTitle, ChannelAbout:
@@ -191,12 +197,12 @@ type ChannelLimits struct {
 	HideMembersMin, AntiSpamMin, ForumMin, MegagroupMax                 int
 	ReactionMax, WelcomeMax, EmojiPack                                  int
 	SubscriptionMax                                                     int
-	PriceMax, PriceDefault, Commission                                  int
+	PriceMax, PriceDefault, Commission, WithdrawRate                    int
 	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{WelcomeMax: 5, MegagroupMax: 200000, HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{WelcomeMax: 5, MegagroupMax: 200000, HideMembersMin: 100, AntiSpamMin: 100, ForumMin: 200, ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, WithdrawRate: 1300, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int
@@ -218,6 +224,7 @@ const (
 	ChannelPermissions
 	ChannelSlowMode
 	ChannelBoosts
+	ChannelGroupPrice
 	ChannelHistory
 	ChannelForum
 	ChannelJoinToSend
@@ -260,6 +267,8 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelSlowMode
 	case a.Group() && a.BoostsToLift != b.BoostsToLift:
 		return ChannelBoosts
+	case a.Kind == Supergroup && a.StarsPerMessage != b.StarsPerMessage:
+		return ChannelGroupPrice
 	case a.NoForwards != b.NoForwards:
 		return ChannelProtect
 	case a.Kind == Supergroup && b.Linked && a.JoinToSend != b.JoinToSend:
@@ -301,6 +310,8 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.SlowMode = b.SlowMode
 	case ChannelBoosts:
 		a.BoostsToLift = b.BoostsToLift
+	case ChannelGroupPrice:
+		a.StarsPerMessage = b.StarsPerMessage
 	case ChannelProtect:
 		a.NoForwards = b.NoForwards
 	case ChannelLink:

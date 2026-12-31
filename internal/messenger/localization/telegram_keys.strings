@@ -1475,6 +1475,10 @@
 "manage_group.sendReactions" = "lng_rights_chat_send_reactions";
 "manage_group.sendText" = "lng_rights_chat_send_text";
 "manage_group.sendTitle" = "lng_manage_peer_send_title";
+"manage_group.chargeStars" = "lng_rights_charge_stars";
+"manage_group.chargeStarsHint" = "lng_rights_charge_stars_about";
+"manage_group.messagePrice" = "lng_rights_charge_price";
+"manage_group.messagePriceHint" = "lng_rights_charge_price_about";
 "manage_group.slow" = "lng_rights_slowmode_header";
 "manage_group.slowHint" = "lng_rights_slowmode_about";
 "manage_group.some" = "lng_manage_peer_reactions_some";

@@ -268,6 +268,7 @@ func (s *Store) CreateCommunityChat(ctx context.Context, id int64, group bool, t
 		if group {
 			c.Kind = model.KindGroup
 			m.Kind = model.Supergroup
+			m.PaidMessagesAvailable = true
 		}
 		if s.managed == nil {
 			s.managed = map[int64]*managedChat{}

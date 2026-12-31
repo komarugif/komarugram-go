@@ -14,6 +14,11 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- To test group message prices in `-demo -demo-quiet`, open Manage Group →
+  Permissions. «Команда разработки» starts free. «Клуб Go: обсуждения»
+  starts at 25 Stars. Set a price between slider stops, cancel or save,
+  reopen and disable the charge. Basic groups have no price switch.
+  The demo never charges Stars.
 - In `-demo -demo-quiet`, open the management page of «Команда разработки»
   or Material Design. Scroll to Add Group or Add Channel to a Community.
   Create a community, choose visibility and open it from the linked row.
