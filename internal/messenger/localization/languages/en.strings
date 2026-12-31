@@ -1581,6 +1581,8 @@
 "history.story_from" = "Story from {user}";
 "history.to_end" = "To the end of the chat";
 "history.to_top" = "To the start of the chat";
+"history.transcript_hide" = "Collapse transcript";
+"history.transcript_show" = "Show transcript";
 "history.video" = "Video";
 "history.voice" = "Voice message";
 "history.you" = "You";

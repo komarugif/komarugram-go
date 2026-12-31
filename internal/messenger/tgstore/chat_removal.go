@@ -272,10 +272,19 @@ func (s *Store) clearJournalHistory(ctx context.Context, chat int64, upTo int, o
 	}
 	s.dropHistory(chat, upTo)
 	s.marks.forget(chat)
+	s.clearDialogThrough(chat, upTo, own)
+	s.Reload(chat)
+	s.changed()
+	return ifRoom(s.persistDialogs(ctx))
+}
+
+// clearDialogThrough resets a dialog only when the deletion reaches
+// its latest message. A newer preview and its counters must survive.
+func (s *Store) clearDialogThrough(chat int64, upTo int, own bool) {
 	s.mu.Lock()
 	chats := slices.Clone(s.chats)
 	for i := range chats {
-		if ch := &chats[i]; ch.ID == chat && int(ch.Last.ID) <= upTo {
+		if ch := &chats[i]; ch.ID == chat && int(ch.Last.ID) <= upTo && (own || ch.Last.ID != 0 || ch.ReadInbox < model.MessageID(upTo)) {
 			s.journal.chat(*ch, model.JournalChatCleared, own)
 			// The time keeps the chat's place in the list.
 			ch.Last = model.Preview{}
@@ -285,9 +294,6 @@ func (s *Store) clearJournalHistory(ctx context.Context, chat int64, upTo int, o
 	}
 	s.chats = chats
 	s.mu.Unlock()
-	s.Reload(chat)
-	s.changed()
-	return ifRoom(s.persistDialogs(ctx))
 }
 
 // chatDeleted takes chat out of the list and out of what is kept.

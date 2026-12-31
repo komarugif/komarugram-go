@@ -629,6 +629,7 @@
 "history.story" = "lng_in_dlg_story";
 "history.story_expired" = "lng_forwarded_story_expired";
 "history.story_from" = "lng_forwarded_story";
+"history.transcript_show" = "lng_audio_transcribe_show";
 "history.video" = "lng_in_dlg_video";
 "history.voice" = "lng_in_dlg_audio";
 

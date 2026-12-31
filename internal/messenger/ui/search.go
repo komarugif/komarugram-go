@@ -337,7 +337,11 @@ func layoutHeading(gtx layout.Context, text string) layout.Dimensions {
 // foundText is the line under a found message's chat: its sender, what
 // media it has, and its text on one line.
 func foundText(m model.Message, l localization.Catalog) string {
-	text := strings.Join(strings.Fields(m.Text), " ")
+	text := m.Text
+	if m.Transcript != nil {
+		text = m.Transcript.Text
+	}
+	text = strings.Join(strings.Fields(text), " ")
 	switch media := mediaKindName(m, l); {
 	case media == "":
 	case text == "":

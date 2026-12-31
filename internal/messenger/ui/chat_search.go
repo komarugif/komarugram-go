@@ -279,6 +279,7 @@ func (s *chatSearch) show(p *chatPage, i int) {
 	}
 	s.current = i
 	p.jumpTo(s.results[i].Key.MessageID)
+	p.tint.expandTranscript = s.results[i].Transcript != nil
 }
 
 // counter tells which found message is shown of how many.

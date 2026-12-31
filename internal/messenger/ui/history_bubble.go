@@ -540,6 +540,18 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	} else if msg.Media != nil {
 		parts = append(parts, bubblePart{kind: partMedia, edge: edgeMedia(msg.Kind), widget: func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
 	}
+	if msg.Transcript != nil {
+		if r.transcript == nil {
+			r.transcript = &transcriptView{}
+		}
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
+			expand := !p.measuring && p.tint.expandTranscript && p.tint.chat == p.chat && p.tint.id == msg.Key.MessageID
+			if expand {
+				p.tint.expandTranscript = false
+			}
+			return r.transcript.layout(gtx, msg.Transcript.Text, l, expand)
+		}))
+	}
 	if msg.Poll != nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.pollLayout(gtx, msg, l) }))
 	}

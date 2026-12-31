@@ -176,6 +176,8 @@ func previewMini(p model.Preview) wdk.IconWidget {
 		return iconMusic
 	case p.Title == "":
 		return nil
+	case p.Media == "preview.voice":
+		return iconMic
 	case p.Media == "preview.poll":
 		return iconPollMini
 	case p.Media == "preview.todo":

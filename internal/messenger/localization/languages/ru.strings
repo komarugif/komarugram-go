@@ -1688,6 +1688,8 @@
 "history.story_from" = "История от {user}";
 "history.to_end" = "К концу чата";
 "history.to_top" = "К началу чата";
+"history.transcript_hide" = "Свернуть расшифровку";
+"history.transcript_show" = "Показать расшифровку";
 "history.video" = "Видео";
 "history.voice" = "Голосовое сообщение";
 "history.you" = "Вы";

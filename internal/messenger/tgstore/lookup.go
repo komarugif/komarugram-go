@@ -64,8 +64,8 @@ func (s *Store) lookedUp(key model.MessageKey, m model.Message, err error) {
 	c.mu.Lock()
 	l := &lookup{msg: m, state: model.LookupFound}
 	switch {
-	case errors.Is(err, errMessageGone):
-		l.state = model.LookupGone
+	case errors.Is(err, errMessageGone) || !m.Deleted && c.deletedByRange(m):
+		l.state, l.msg = model.LookupGone, model.Message{}
 	case err != nil:
 		// Shown as loading until it is tried again.
 		l.state, l.retry = model.LookupLoading, time.Now().Add(lookupRetry)

@@ -148,7 +148,10 @@ type Message struct {
 	SenderID    int64
 	Kind        MessageKind
 	Text        string
-	SenderName  string
+	// Transcript is supplied with a voice or video message. It is not
+	// part of the caption, its entities or the text offered for editing.
+	Transcript *Transcript `json:",omitempty"`
+	SenderName string
 	// SenderBoosts is how many boosts its sender gave the group.
 	SenderBoosts int `json:",omitempty"`
 	Entities     []Entity
@@ -276,6 +279,18 @@ type Message struct {
 // It is not one to reply to, select or keep the layout of.
 func (m Message) Local() bool {
 	return m.Ephemeral != nil || m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.MigratedID != 0 || m.LocalPremium && m.Key.MessageID < 0
+}
+
+// Transcript keeps the speech text separately from the message text.
+type Transcript struct {
+	Text   string
+	Stamps []TranscriptStamp `json:",omitempty"`
+}
+
+// TranscriptStamp points to a UTF-8 byte boundary in Transcript.Text.
+type TranscriptStamp struct {
+	Offset int
+	TimeMS int
 }
 
 // GeneralTopic is the id of the topic every forum has, whose messages have

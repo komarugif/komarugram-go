@@ -178,6 +178,9 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.MediaTTL = media.TTLSeconds
 			if d, ok := media.Document.(*tg.Document); ok {
 				out.Kind, out.Media, loc = documentMedia(d)
+				if savedTranscript(m) {
+					attachTranscript(&out, media.Round, m.TranscriptionTimestamps)
+				}
 				out.MediaSpoiler = media.Spoiler || media.TTLSeconds > 0
 			}
 		case *tg.MessageMediaStory:

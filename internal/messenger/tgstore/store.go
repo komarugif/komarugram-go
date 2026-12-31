@@ -830,7 +830,14 @@ func personName(u *tg.User) string {
 func preview(m tg.MessageClass) (model.Preview, time.Time) {
 	switch m := m.(type) {
 	case *tg.Message:
-		p := model.Preview{Text: strings.Join(strings.Fields(m.Message), " ")}
+		var p model.Preview
+		if savedTranscript(m) {
+			if m.Media.(*tg.MessageMediaDocument).Voice {
+				p.Title, _ = model.PreviewText(m.Message, nil)
+			}
+		} else {
+			p.Text = strings.Join(strings.Fields(m.Message), " ")
+		}
 		if rich, ok := m.GetRichMessage(); ok {
 			page := convertRich(rich)
 			p.Text = strings.Join(strings.Fields(page.Summary().Text), " ")

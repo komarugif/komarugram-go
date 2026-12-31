@@ -19,7 +19,7 @@ News-related file compared is identical to the reviewed revision, and
 KomaruGram previously used gotd `v0.166.1` (layer 233), whose generated
 registry lacks the feed methods. The `v0.168.0` registry is layer 234,
 and `v0.169.0` already exposes the core News calls and read update.
-The feed was built on `v0.177.0` (layer 236). The dependency is now
+The feed was built on `v0.177.0` (layer 236). The next upgrade was to
 `v0.180.0` (2026-12-13), the first tagged release on layer 237. Its
 generated `tg` package includes the feed methods, the tagged response
 variants, channel membership fields, `*tg.UpdateReadFeed` and layer 237's
@@ -71,9 +71,8 @@ Android revision uses (`feed.setExpandedView`, `expanded_view`,
 Android master also consumes `updateReadFeed` in its updates processor, which
 the reviewed 13.4.4 controller did not.
 
-KomaruGram depends on gotd `v0.180.0` and so speaks layer 237; the client
-builds on it without changes, as the schema's changes to the feed only add
-fields. What the layer offers is adopted in stages:
+KomaruGram now uses the [layer 239 fork](LAYER_239.md) of gotd.
+The following stages describe the earlier move to layer 237:
 
 1. **Move to the layer.** gotd `v0.180.0`; this document. Done.
 2. **Hide the channel on Not interested.** Done: once its Undo has passed,

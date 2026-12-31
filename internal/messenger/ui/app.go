@@ -2234,6 +2234,7 @@ func (a *App) open(pick chatPick) {
 	}
 	if pick.Message != 0 && a.history != nil {
 		a.history.openAt(pick.ID, pick.Message)
+		a.history.tint.expandTranscript = pick.Transcript
 	}
 }
 

@@ -41,8 +41,9 @@ import (
 
 type messageRow struct {
 	// boosts is the mark beside the sender's name of the boosts they gave.
-	boosts surface
-	news   bool
+	boosts     surface
+	transcript *transcriptView
+	news       bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message
@@ -1821,6 +1822,10 @@ func (p *chatPage) keepMeasure(msg model.Message, height int, env model.RenderEn
 	if r := p.rows[id]; r != nil && r.resize.changing {
 		// Only the settled layout belongs in the persistent cache.
 		return
+	}
+	if r := p.rows[id]; r != nil && r.transcript != nil && r.transcript.expanded {
+		// Expansion is local to this view. A reopened row starts collapsed.
+		keep = false
 	}
 	if !keep {
 		if p.unsaved == nil {

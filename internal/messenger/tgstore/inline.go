@@ -501,6 +501,10 @@ func inlineResult(account string, raw tg.BotInlineResultClass, webDC int, names 
 	}
 	if _, auto := send.(*tg.BotInlineMessageMediaAuto); auto && out.Content != nil {
 		shown.Kind, shown.Media = out.ContentKind, out.Content
+		if result, ok := raw.(*tg.BotInlineMediaResult); ok && result.Transcribed && shown.Text != "" &&
+			(shown.Kind == model.MessageVoice || shown.Kind == model.MessageRound) {
+			attachTranscript(&shown, shown.Kind == model.MessageRound, result.TranscriptionTimestamps)
+		}
 	}
 	shown.Key = model.MessageKey{}
 	out.Message = shown

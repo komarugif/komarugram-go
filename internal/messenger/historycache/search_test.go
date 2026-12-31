@@ -35,6 +35,21 @@ func equalIDs(a []model.MessageID, b ...model.MessageID) bool {
 	return true
 }
 
+func TestSearchAttachedTranscript(t *testing.T) {
+	c, err := Open(filepath.Join(t.TempDir(), "history"), "a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	msg := model.Message{Key: model.MessageKey{AccountID: "a", ChatID: 1, MessageID: 4}, Kind: model.MessageVoice, Transcript: &model.Transcript{Text: "Meet at the library"}}
+	if err := c.SaveMessages(t.Context(), []model.Message{msg}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := searchIDs(t, c, Query{Text: "library"}); !equalIDs(ids, 4) {
+		t.Fatalf("transcript matches: %v", ids)
+	}
+}
+
 func TestSearchKeepsIndexWithMessages(t *testing.T) {
 	ctx := context.Background()
 	c, err := Open(filepath.Join(t.TempDir(), "history"), "a", nil)

@@ -212,10 +212,11 @@ type conversation struct {
 	deleted        map[model.MessageKey]bool
 	generation     uint64
 	// cleared are the chats whose histories were cleared: see historyCleared.
-	cleared map[int64]clearedHistory
-	wg      sync.WaitGroup
-	saves   chan viewSave
-	closing bool
+	cleared        map[int64]clearedHistory
+	deletedThrough map[deletionScope]int
+	wg             sync.WaitGroup
+	saves          chan viewSave
+	closing        bool
 	// watch polls the channels on screen that push no updates.
 	watch channelPolls
 	// threads are the discussions of channel posts, by their chat ids, and
@@ -1857,7 +1858,7 @@ func (s *Store) finishPageAt(epoch uint64, chat int64, dir int, msgs []model.Mes
 				merged[m.Key.MessageID] = m
 			}
 			for _, m := range msgs {
-				gone := c.deleted[m.Key] || m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]
+				gone := c.deletedByRange(m) || c.deleted[m.Key] || m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]
 				// A message kept deleted stays, as its tombstone keeps
 				// Telegram's version of it out.
 				if (!gone || m.Deleted) && (len(generation) == 0 || c.touched[m.Key] <= generation[0]) {
@@ -2083,7 +2084,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		s.applyWebMShape(ctx, m.Media)
 		refs, inlines := messageRefs(r, m, ref)
 		c.mu.Lock()
-		if c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
+		if c.deletedByRange(m) || c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
 			c.mu.Unlock()
 			continue
 		}
@@ -2297,6 +2298,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.noteEdit(u.Message)
 		case *tg.UpdateDeleteMessages:
 			ids = u.Messages
+		case *tg.UpdateDeleteMessagesUpTo:
+			if err := s.deleteUpTo(ctx, peerID(u.Peer), u.TopMsgID, u.MaxID); err != nil {
+				return err
+			}
 		case *tg.UpdateChannelAvailableMessages:
 			// The account cleared a supergroup's history elsewhere.
 			if e := s.clearJournalHistory(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID, false); e != nil {

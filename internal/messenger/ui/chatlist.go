@@ -136,6 +136,8 @@ type chatPick struct {
 	Chat *model.Chat
 	// Message is the message to open the chat at, 0 for none.
 	Message model.MessageID
+	// Transcript opens a search hit with its speech text expanded.
+	Transcript bool
 	// End opens the chat at its newest message, ignoring its saved position.
 	End bool
 	// Community is set for the community ID of a chat, picked by its badge.
@@ -263,7 +265,7 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 				if typed {
 					remember(c)
 				}
-				return chatPick{ID: c.ID, Chat: &c, Message: it.found.Message.Key.MessageID}, true
+				return chatPick{ID: c.ID, Chat: &c, Message: it.found.Message.Key.MessageID, Transcript: it.found.Message.Transcript != nil}, true
 			}
 		}
 	}

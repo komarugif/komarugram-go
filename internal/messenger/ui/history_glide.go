@@ -290,6 +290,8 @@ func (p *chatPage) heightOf(gtx layout.Context, i int, l localization.Catalog) i
 type messageTint struct {
 	chat int64
 	id   model.MessageID
+	// expandTranscript is consumed once, when a search hit is drawn.
+	expandTranscript bool
 	// since is when it began: once the message is loaded, zero before.
 	since time.Time
 }
