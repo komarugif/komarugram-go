@@ -27,6 +27,10 @@ platforms' own behaviour.
   two incoming suggestions and an editable admin. «Фотоклуб» requires
   approval and leaves a proposed chat unlinked. Run `cmd/render-all`
   with `-only '^community-manage$'` for the phone screens.
+- In `-demo -demo-quiet`, open the menu of someone else's message in «Команда
+  разработки» and choose Delete for the dialog of a group's admin. Restricted
+  or banned, Анна appears in Manage Group → Permissions. The demo keeps no
+  names under reactions: deleting hers takes one of each.
 - `-demo -demo-open ephemeral` opens a cycling group with two public
   messages and a private bot exchange. Send `/ticket`, press the button
   below the answer, then try Reply and Delete. The chat list should keep

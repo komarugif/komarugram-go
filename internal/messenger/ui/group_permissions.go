@@ -18,24 +18,34 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// permissionEditor is shared by the default and individual editors. Only
-// the former has paid messages, slow mode, boosts and the member lists.
-type permissionEditor struct {
+// permissionSwitches are the switches of what the members of a group, or one
+// of them, may do. The editors and the dialog that deletes messages have them.
+type permissionSwitches struct {
 	*manageSection
-	m                  *managePage
 	rules              model.ChannelManage
 	value              model.GroupRestrictions
 	personal, expanded bool
 	expand             surface
-	price              *groupMessagePrice
-	slow               *slider.Slider
-	boost              *boostControls
+	// tell shows why a switch is locked.
+	tell func(string)
+	// changed, if set, is told of each switch the user moved.
+	changed func()
+}
+
+// permissionEditor is shared by the default and individual editors. Only
+// the former has paid messages, slow mode, boosts and the member lists.
+type permissionEditor struct {
+	permissionSwitches
+	m     *managePage
+	price *groupMessagePrice
+	slow  *slider.Slider
+	boost *boostControls
 }
 
 func (m *managePage) permissions() *permissionEditor {
 	v := m.push("permissions")
 	b := m.original
-	e := &permissionEditor{manageSection: v, m: m, rules: b, value: b.Restrictions}
+	e := &permissionEditor{m: m, permissionSwitches: permissionSwitches{manageSection: v, rules: b, value: b.Restrictions, tell: m.tell}}
 	e.price = newGroupMessagePrice(b)
 	options := model.SlowModeValues()
 	if !model.ValidSlowMode(b.SlowMode) {
@@ -57,15 +67,19 @@ func (m *managePage) permissions() *permissionEditor {
 
 // A switch can change another row above it, including the media counter.
 // Apply the input before building any of the rows for this frame.
-func (e *permissionEditor) update(gtx layout.Context, _ localization.Catalog) {
+func (e *permissionSwitches) update(gtx layout.Context) {
 	for _, t := range e.toggles {
 		t.Update(gtx)
 	}
-	if e.price != nil && e.price.enabled {
-		e.price.update(gtx)
-	}
 	if e.expand.Clicked(gtx) {
 		e.expanded = !e.expanded
+	}
+}
+
+func (e *permissionEditor) update(gtx layout.Context, _ localization.Catalog) {
+	e.permissionSwitches.update(gtx)
+	if e.price != nil && e.price.enabled {
+		e.price.update(gtx)
 	}
 	if e.boost != nil {
 		e.boost.on.Update(gtx)
@@ -132,12 +146,13 @@ var permissionKeys = map[model.Restriction]string{
 	model.RestrictRank: "ownTag", model.RestrictInfo: "right0",
 }
 
-func (e *permissionEditor) permission(l localization.Catalog, bit model.Restriction) layout.Widget {
+func (e *permissionSwitches) permission(l localization.Catalog, bit model.Restriction) layout.Widget {
 	key := permissionKeys[bit]
 	if e.personal && bit == model.RestrictRank {
 		key = "ownTagSingle"
 	}
-	title := e.m.text(l, key)
+	text := func(key string) string { return manageText(l, model.KindGroup, key) }
+	title := text(key)
 	flags := e.rules.EffectiveRestrictions(e.value, e.personal)
 	on := flags&bit == 0
 	lock := e.rules.PermissionLock(bit, e.personal)
@@ -147,23 +162,25 @@ func (e *permissionEditor) permission(l localization.Catalog, bit model.Restrict
 	if lock == model.PermissionOpen {
 		return e.toggle(key, title, on, func(value bool) {
 			e.rules.SetPermission(&e.value, bit, value, e.personal)
+			if e.changed != nil {
+				e.changed()
+			}
 		})
 	}
 	reason := map[model.PermissionLock]string{
 		model.PermissionPublic: "publicLock", model.PermissionLinked: "linkedLock",
 		model.PermissionAdmin: "cantEdit", model.PermissionEveryone: "defaultLock",
 	}[lock]
-	return e.m.lockedToggle(key, title, on, e.m.text(l, reason))
+	return e.lockedToggle(key, title, on, text(reason), e.tell)
 }
 
 // Leave the switch disabled and offer its explanation on the entire row.
-func (m *managePage) lockedToggle(key, title string, on bool, why string) layout.Widget {
-	v := m.top()
+func (v *manageSection) lockedToggle(key, title string, on bool, why string, tell func(string)) layout.Widget {
 	button := &v.item("lock-" + key).surface
 	draw := v.toggle(key, title, on, nil)
 	return func(gtx layout.Context) layout.Dimensions {
 		if button.Clicked(gtx) {
-			m.info.modal.Toast(why)
+			tell(why)
 		}
 		rec := op.Record(gtx.Ops)
 		d := draw(gtx)
@@ -176,9 +193,11 @@ func (m *managePage) lockedToggle(key, title string, on bool, why string) layout
 	}
 }
 
+func (m *managePage) tell(text string) { m.info.modal.Toast(text) }
+
 func permissionFraction(on, total int) string { return fmt.Sprintf("%d/%d", on, total) }
 
-func (e *permissionEditor) media(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (e *permissionSwitches) media(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	icon, action := iconExpandMore, "expandMedia"
 	if e.expanded {
 		icon, action = iconExpandLess, "collapseMedia"
@@ -193,7 +212,7 @@ func (e *permissionEditor) media(gtx layout.Context, l localization.Catalog) lay
 				return label(gtx, count, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return navigationButtonColor(gtx, &e.expand, icon, e.m.text(l, action), scheme(gtx).Primary.Color)
+				return navigationButtonColor(gtx, &e.expand, icon, manageText(l, model.KindGroup, action), scheme(gtx).Primary.Color)
 			}))
 	}}
 	if e.expanded {
@@ -206,7 +225,7 @@ func (e *permissionEditor) media(gtx layout.Context, l localization.Catalog) lay
 	return manageColumn(gtx, rows...)
 }
 
-func (e *permissionEditor) controls(l localization.Catalog) layout.Widget {
+func (e *permissionSwitches) controls(l localization.Catalog) layout.Widget {
 	var other []layout.Widget
 	for _, bit := range e.rules.OtherPermissionRows() {
 		other = append(other, e.permission(l, bit))

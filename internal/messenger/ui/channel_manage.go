@@ -141,8 +141,12 @@ func (p *chatInfo) openManagement() {
 	m.read()
 }
 
+func newManageSection(key string) *manageSection {
+	return &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
+}
+
 func (m *managePage) push(key string) *manageSection {
-	v := &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
+	v := newManageSection(key)
 	m.stack = append(m.stack, v)
 	m.info.invalidate()
 	return v

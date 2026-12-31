@@ -59,7 +59,7 @@ func (p *peoplePage) restrict(a model.ChannelPerson) *memberEditor {
 	m := p.m
 	v := m.push("memberPermissions")
 	e := &memberEditor{permissionEditor: permissionEditor{
-		manageSection: v, m: m, rules: m.original, value: a.Restrictions, personal: true,
+		m: m, permissionSwitches: permissionSwitches{manageSection: v, rules: m.original, value: a.Restrictions, personal: true, tell: m.tell},
 	}, page: p, person: a}
 	v.body = e.layout
 	v.update = e.update

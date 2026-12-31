@@ -48,7 +48,7 @@ func (m *managePage) forumRows(l localization.Catalog) []layout.Widget {
 		if !b.Linked {
 			why = strings.ReplaceAll(l.Count("manage_group.forumMin", b.Limits.ForumMin, nil), "**", "")
 		}
-		return []layout.Widget{m.lockedToggle("forumLocked", title, false, why), manageHint(why)}
+		return []layout.Widget{m.top().lockedToggle("forumLocked", title, false, why, m.tell), manageHint(why)}
 	}
 	row := m.top().toggle("forum", title, b.Forum, func(on bool) { b.Forum = on })
 	if b.Forum && !m.original.Forum && m.original.HiddenHistory {

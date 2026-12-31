@@ -716,6 +716,18 @@
 "miniapp.write" = "lng_bot_allow_write";
 "miniapp.write_allow" = "lng_bot_allow_write_confirm";
 "miniapp.write_title" = "lng_bot_allow_write_title";
+"moderate.all_from" = "lng_delete_all_from_user";
+"moderate.ban" = "lng_ban_specific_user";
+"moderate.ban_many" = "lng_ban_users";
+"moderate.messages" = "lng_delete_sub_messages";
+"moderate.permissions" = "lng_restrict_users_part_header";
+"moderate.permissions_one" = "lng_restrict_users_part_single_header";
+"moderate.reactions" = "lng_delete_sub_reactions";
+"moderate.report" = "lng_report_spam";
+"moderate.restrict" = "lng_restrict_user";
+"moderate.title" = "lng_delete_title_message_many";
+"moderate.title_one" = "lng_delete_title_message_one";
+
 "nav.archive" = "lng_archived_name";
 "nav.downloads" = "lng_downloads_section";
 "nav.more" = "lng_profile_action_short_more";

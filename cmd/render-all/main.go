@@ -185,6 +185,7 @@ func screens() []render {
 		render{"group-message-price", "TestRenderGroupMessagePrice", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"group-stickers", "TestRenderGroupStickers", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"group-look", "TestRenderGroupLook", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"moderate", "TestRenderModerate", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"welcome", "TestRenderWelcome", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
 		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},

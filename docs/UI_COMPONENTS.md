@@ -1436,6 +1436,19 @@ settings with it off are read with the three off
   and a badge. Removing the tag clears the field until Save. The write
   checks membership and rights again, leaving the current list in place.
   Run `cmd/render-all -only group-manage` for these views.
+- **Deleting others' messages in a supergroup** (`history_moderate.go`): for an
+  admin who may delete everyone's messages or ban, the `modal` that deletes
+  messages (`history_delete.go`) also offers to report the senders, delete all
+  their messages or reactions, and ban or restrict them, as Telegram Desktop's
+  `CreateModerateMessagesBox`. `model.MessageModerator` tells what to offer:
+  nothing when a message is the account's own, the group's or its channel's.
+  With several senders each `moderationOption` opens a list to pick from.
+  "Partially restrict" opens the `permissionSwitches` that the group's editors
+  have too. A single sender's show what they may do now, and of several nobody's
+  own restrictions are lifted. The steps go in order (report, restrict, delete,
+  then the rest), and a retry after a failure goes on from the one that failed.
+  Enter deletes only while nothing else is chosen. `expander` is the button with
+  an arrow to what it opens. `cmd/render-all -only moderate` renders it.
 - **People in lists** (`personRow` in `settings_blocked.go`) share the
   avatar, centered name or name with detail, and a separate area for
   actions. The blocked list, admin list and join requests use it.
