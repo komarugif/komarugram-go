@@ -94,7 +94,9 @@ type Store struct {
 	archiveMute     bool
 	forumRead       bool
 	views           map[int64]model.Viewport
-	me              model.Profile
+	// plainViews is whether views are of messages without bubbles.
+	plainViews bool
+	me         model.Profile
 	// recent is the search history; query, the search asked for last.
 	recent []model.Chat
 	query  model.SearchQuery

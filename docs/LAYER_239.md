@@ -141,7 +141,7 @@ from a post translated.
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | Account | Exercise the restricted SIM state with a fake server, including reconnect and notification suppression. |
 | Other protocol changes | Review staked wallet balances, channel top-message hints, collectible usernames, agent bot settings and gift resale. |
-| History and dialogs | Plan plain mode and multi-selection separately from the protocol upgrade. |
+| History and dialogs | Multi-selection in the list of chats. Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
 
 For a live check, receive a voice and a video message with attached text,
 then reopen offline and search for a word in the transcript. Use a test

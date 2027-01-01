@@ -1874,6 +1874,28 @@ settings with it off are read with the three off
   history (`servicePill`), worded in the UI's language by
   `localization.Catalog.Service` from `model.ServiceAction`. A pin's plate
   quotes the message and shows it on a click; a call is a bubble.
+- **Plain messages** (`history_plain.go`, `look_plain.go`): with
+  `preferences.Look.Plain` others' messages have no bubble, as in Telegram
+  Desktop's plain mode; the account's own keep theirs. They go through the
+  bubbles' code, not a copy of it: `bubbleless` tells which are plain,
+  `padsOf` gives them no padding, and `plainHead` puts the lines of the reply
+  and of the name over what the bubble would hold (`partHead`). What is new in
+  a bubble is to be looked at plain too (`PLAIN_PNG_DIR`). `canPlain` is set
+  for the pages of chats, not for the history of edits or the preview of a
+  forward; snapshots keep the bubbles. The page under them is
+  `chatThemeController.plainPage`'s, in place of the wallpaper.
+  Their text is up to `plainMaxWidth` wide, and what is not text no wider than
+  in a bubble (`widgetWidth`); `rowsWidth`, past which heights are kept as
+  one width's, is wider with them.
+  A group ends five minutes after its first message (`plainJoins`), which may
+  not be loaded: the heights of the rows that hangs on are not kept in the
+  cache (`joinsUnsure`, `edgeRow`). The mode is in `lookRevision`, which is as
+  it was with bubbles. A row's profile tells that it is plain
+  (`bubbleProfile.plain`), and its skeleton draws lines on the page, with no
+  bubble around them. Turning the mode over drops the heights, the profiles
+  and where each chat was left (`model.LayoutKeeper`; the cache notes the mode
+  they are of, for an account closed meanwhile): the settings warn of it, and
+  the chat open starts at its end.
 - **Themes and wallpapers** (`chat_theme.go`, `chat_theme_page.go`,
   `settings_chats.go`, `wallpaper_thumbs.go`; how they are chosen:
   `docs/CHAT_APPEARANCE_AND_MEDIA.md`). `chatThemeController`, one a window,

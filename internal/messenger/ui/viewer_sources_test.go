@@ -251,14 +251,16 @@ func TestArticlePhotoOpensFromItsPlace(t *testing.T) {
 		frame()
 	}
 	var at f32.Point
-	waitFor(t, "a photo of the article", frame, func() bool {
+	// The viewer opens from the picture, which a goroutine reads.
+	over := func() bool {
 		for y := float32(20); y < 600; y += 30 {
 			at = f32.Pt(350, y)
 			send(pointer.Move, at, 0)
 			if r := view.page.rows[key.MessageID]; r != nil {
 				for _, media := range r.articleState.media {
 					if media.media.Hovered() {
-						return true
+						im, _ := view.page.media.Frame(media.tile, false)
+						return im != nil
 					}
 				}
 			}
@@ -266,10 +268,15 @@ func TestArticlePhotoOpensFromItsPlace(t *testing.T) {
 		view.list.Position.BeforeEnd = true
 		view.list.Position.Offset += 200
 		return false
-	})
+	}
+	waitFor(t, "a photo of the article", frame, over)
+	// What else of the article comes moves the photo: it is clicked where it
+	// is once all is there.
+	waitFormulas(t)
 	for range 40 {
 		frame()
 	}
+	waitFor(t, "the photo in its place", frame, over)
 	send(pointer.Press, at, pointer.ButtonPrimary)
 	send(pointer.Release, at, 0)
 	v := view.viewer

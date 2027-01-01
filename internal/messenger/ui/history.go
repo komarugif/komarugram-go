@@ -66,8 +66,11 @@ type messageRow struct {
 	bodyLeft    int
 	bodySize    image.Point
 	bodyTop     int
-	resize      messageResize
-	album       map[model.MessageID]*messageRow
+	// avatarTop is where in the body the avatar of a plain message is, and
+	// under the space under the body.
+	avatarTop, under int
+	resize           messageResize
+	album            map[model.MessageID]*messageRow
 	// albumSizes are the sizes of the pictures of the album the row shows,
 	// kept for its tiles to be placed by in the next frame.
 	albumSizes     []image.Point
@@ -385,9 +388,15 @@ type chatPage struct {
 	dates    []string
 	dayStart []bool
 	joins    []bubbleJoin
-	nextDay  []int
-	avatar   avatarLayout
-	kind     model.ChatKind
+	// joinsUnsure is how many of the first joins what is not loaded may
+	// change (joinsOf).
+	joinsUnsure int
+	// plain is set while others' messages are drawn without bubbles, on the
+	// pages that may (canPlain): see history_plain.go.
+	plain, canPlain bool
+	nextDay         []int
+	avatar          avatarLayout
+	kind            model.ChatKind
 	// senderBadges are the marks beside the name of a message's sender, the
 	// user or channel id called name; nil draws none.
 	senderBadges func(id int64, name string) (before, after layout.Widget)
@@ -967,6 +976,10 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 
 func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animate = animate
+	if plain := p.canPlain && lookOf(gtx).Plain; plain != p.plain {
+		p.plain = plain
+		p.plainReset()
+	}
 	if p.composer != nil {
 		defer p.composer.control.tips.begin(gtx).Pop()
 	}
@@ -1156,7 +1169,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
 	// heights, and finds those kept at another such width.
-	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: lookRevision(lookOf(gtx)), RendererRevision: rendererRevision(gtx)}
+	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X, p.plain), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: p.lookRevision(gtx), RendererRevision: rendererRevision(gtx)}
 	if p.trace != nil {
 		p.trace.History.Environment = fmt.Sprintf("width:%d dp:%d sp:%d locale:%s font:%d look:%x renderer:%d", env.WidthPx, env.ScaleMilli, env.TextScaleMilli, env.Locale, env.FontRevision, env.LookRevision, env.RendererRevision)
 	}
@@ -1284,8 +1297,16 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		// cut, not drawn smaller, so that a reply strip does not render it
 		// again.
 		area := clip.Rect{Max: image.Pt(size.X, max(0, size.Y-bottom))}.Push(gtx.Ops)
-		fillRect(gtx, sc.SurfaceContainerLow, size)
-		if p.appearance != nil {
+		if p.plain {
+			page := gtx
+			if p.appearance != nil {
+				page = p.appearance.plainPage(gtx)
+			}
+			fillRect(gtx, scheme(page).Surface.Color, size)
+		} else {
+			fillRect(gtx, sc.SurfaceContainerLow, size)
+		}
+		if p.appearance != nil && !p.plain {
 			paper := gtx
 			paper.Constraints = layout.Exact(page)
 			offset(paper, image.Pt(0, -p.barsHeight), func(gtx layout.Context) layout.Dimensions {
@@ -1298,8 +1319,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	body := gtx
 	body.Constraints = layout.Exact(image.Pt(size.X, max(0, size.Y-top-bottom)))
 	if p.appearance != nil {
-		// Dates and service messages lie on the wallpaper.
-		body = p.appearance.historyContext(body)
+		// Dates and service messages lie on the wallpaper, or the page.
+		if p.plain {
+			body = p.appearance.plainPage(body)
+		} else {
+			body = p.appearance.historyContext(body)
+		}
 	}
 	var commentsNotice op.CallOp
 	noticeHeight := 0
@@ -1718,7 +1743,7 @@ func (p *chatPage) rebuild(messages []model.Message, env model.RenderEnvironment
 	p.messages = messages
 	p.dates = make([]string, len(messages))
 	p.dayStart = make([]bool, len(messages))
-	p.joins = messageJoins(messages, p.kind == model.KindSaved)
+	p.joins, p.joinsUnsure = p.joinsOf(messages)
 	p.nextDay = make([]int, len(messages))
 	next := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
@@ -1899,7 +1924,7 @@ func (p *chatPage) articleGuess(m model.Message, env model.RenderEnvironment) in
 		return g.height
 	}
 	metric := unit.Metric{PxPerDp: float32(env.ScaleMilli) / 1000, PxPerSp: float32(env.TextScaleMilli) / 1000}
-	h := metric.Dp(42) + articleEstimate(m, localization.For(env.Locale), metric, env.WidthPx)
+	h := metric.Dp(42) + articleEstimate(m, localization.For(env.Locale), metric, env.WidthPx, p.bubbleless(&m))
 	if p.articleHeights == nil {
 		p.articleHeights = map[model.MessageID]articleGuess{}
 	}

@@ -424,8 +424,9 @@ type RenderEnvironment struct {
 	FontRevision   uint32
 	// LookRevision tells the parts of the look that change how wide a
 	// message's time is, and so whether it fits on the text's last line:
-	// its seconds and the marks of edited and deleted messages. Colors
-	// change no height and are not in it.
+	// its seconds and the marks of edited and deleted messages; and whether
+	// others' messages are plain, without bubbles. Colors change no height
+	// and are not in it.
 	LookRevision     uint32
 	RendererRevision uint32
 }
@@ -638,6 +639,15 @@ type ChatWatcher interface {
 // window is there to show one.
 type HistoryReleaser interface {
 	ReleaseHistories()
+}
+
+// LayoutKeeper is a store that keeps how high the rows of histories are and
+// where each chat was left, all of one layout of messages: with bubbles, or
+// plain. KeepLayouts tells it the one messages are drawn in now; what it has
+// of the other goes, and the histories it loaded are to open anew: changed.
+// ok is false while the store cannot tell yet, and is to be asked again.
+type LayoutKeeper interface {
+	KeepLayouts(plain bool) (changed, ok bool)
 }
 
 // ConversationStore exposes asynchronous history without blocking a Gio frame.

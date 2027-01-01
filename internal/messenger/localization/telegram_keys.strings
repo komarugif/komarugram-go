@@ -236,6 +236,8 @@
 "chats.from_gallery" = "lng_settings_bg_from_gallery";
 "chats.gallery" = "lng_backgrounds_header";
 "chats.preview" = "lng_background_header";
+"chats.style_bubbles" = "lng_settings_chat_style_bubbles";
+"chats.style_plain" = "lng_settings_chat_style_plain";
 "chats.theme_classic" = "lng_settings_theme_classic";
 "chats.theme_day" = "lng_settings_theme_day";
 "chats.theme_night" = "lng_settings_theme_night";

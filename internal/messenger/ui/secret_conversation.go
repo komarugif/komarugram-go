@@ -426,6 +426,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		h.secret = p
 		h.images = &a.images
 		h.kind = model.KindSecret
+		h.canPlain = true
 		h.setTouch(&a.touch)
 		h.media.SetPrivate()
 		if a.window != nil {

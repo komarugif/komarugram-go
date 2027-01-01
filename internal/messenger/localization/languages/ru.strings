@@ -542,6 +542,10 @@
 "chats.from_gallery" = "Выбрать из галереи";
 "chats.gallery" = "Выберите обои";
 "chats.preview" = "Предпросмотр обоев";
+"chats.style" = "Вид сообщений";
+"chats.style_bubbles" = "Пузыри";
+"chats.style_hint" = "Без пузырей рисуются чужие сообщения, свои остаются в пузырях. При смене вида чаты забудут, где вы остановились: прокрутка сбросится, а размеры сообщений клиент измерит заново.";
+"chats.style_plain" = "Без пузырей";
 "chats.theme_app" = "Material";
 "chats.theme_classic" = "Классика";
 "chats.theme_day" = "Дневная";

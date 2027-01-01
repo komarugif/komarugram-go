@@ -106,6 +106,13 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 	}
 	info := func(gtx layout.Context) layout.Dimensions { return infoPlate(gtx, *msg, l, p.sendState(gtx, *msg)) }
 	side := p.unwrappedSide(msg, join, l, r)
+	// A plain message has all of that over it, and its time too; the plate
+	// is for what else that line tells, where there is no name over it.
+	plain := p.bubbleless(msg)
+	timed := !plain || join&joinAbove != 0 && plainTold(msg)
+	if plain {
+		side = nil
+	}
 
 	// The picture, with its time over the corner for the account's own.
 	media := func(gtx layout.Context) layout.Dimensions {
@@ -116,7 +123,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		// A video message has it inside for anyone's, in the corner under
 		// the circle's right, as its duration is under its left, as
 		// Telegram Desktop puts it.
-		if msg.WelcomeID != 0 || !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID != 0 || plain || !msg.Outgoing && msg.Kind != model.MessageRound {
 			return dims
 		}
 		// Over a sticker or lone emoji the time shows only on hover, as
@@ -186,7 +193,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 			top = side(gtx)
 		}
 		width, height := top.Size.X, top.Size.Y
-		if msg.WelcomeID == 0 && !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID == 0 && timed && !msg.Outgoing && (plain || msg.Kind != model.MessageRound) {
 			imacro := op.Record(gtx.Ops)
 			idims := info(gtx)
 			icall := imacro.Stop()
@@ -236,7 +243,7 @@ func (p *chatPage) unwrappedSide(m *model.Message, join bubbleJoin, l localizati
 		var children []layout.FlexChild
 		if m.SenderName != "" && !m.Outgoing && join&joinAbove == 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutSenderLine(gtx, r, m, l)
+				return p.layoutSenderLine(gtx, r, m, m.SenderID, m.SenderName, l)
 			}), vspace(3))
 		}
 		if forward {

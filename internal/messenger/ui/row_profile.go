@@ -111,6 +111,11 @@ type bubbleProfile struct {
 	slot, avatar    int
 	bar, barNatural int
 	rest            int
+	// plain is set for a message without a bubble (history_plain.go), and
+	// under is the space under it, a part of rest. Its slot and its avatar
+	// are of a history wide enough for avatars beside the messages.
+	plain bool
+	under int
 }
 
 // lineSet is the spans on a line, and tells how high it is, as styledtext
@@ -384,6 +389,7 @@ const (
 	profileAvatar
 	profileBar
 	profileReply
+	profilePlain
 )
 
 // The flags of a part, beside its kind in the low bits.
@@ -407,7 +413,7 @@ func (p *rowProfile) encode() []byte {
 		flag int
 	}{{p.text != nil, profileText}, {p.onText, profileOnText}, {bb.textLast, profileTextLast}, {len(p.chips) > 0, profileChips},
 		{bb.plate != (image.Point{}), profilePlate}, {bb.slot != 0 || bb.avatar != 0, profileAvatar}, {bb.bar != 0 || bb.barNatural != 0, profileBar},
-		{bb.reply != (replyProfile{}), profileReply}} {
+		{bb.reply != (replyProfile{}), profileReply}, {bb.plain, profilePlain}} {
 		if f.on {
 			flags |= f.flag
 		}
@@ -440,6 +446,9 @@ func (p *rowProfile) encode() []byte {
 		for _, v := range []int{q.named, q.line, q.lineHeight, q.pad, q.least, q.lines, q.size.X, q.size.Y} {
 			put(v)
 		}
+	}
+	if flags&profilePlain != 0 {
+		put(bb.under)
 	}
 	put(len(bb.parts))
 	for _, pp := range bb.parts {
@@ -602,6 +611,9 @@ func decodeRowProfile(b []byte) (p rowProfile, ok bool, err error) {
 		q.named, q.line, q.lineHeight, q.pad, q.least, q.lines = get(), get(), get(), get(), get(), get()
 		q.size = image.Pt(get(), get())
 	}
+	if flags&profilePlain != 0 {
+		bb.plain, bb.under = true, get()
+	}
 	if n := count(); n > 0 {
 		bb.parts = make([]partProfile, n)
 		for i := range bb.parts {
@@ -707,6 +719,8 @@ type rowCapture struct {
 	slot, avatar    int
 	bar, barNatural int
 	rest            int
+	plain           bool
+	under           int
 	// took is how long cutting the text into pieces took; textMax is how
 	// wide the text was let be.
 	took    time.Duration
@@ -784,8 +798,8 @@ func (p *chatPage) takeProfile(r *messageRow, m model.Message, width, height int
 		}
 	}
 	r.profiled = true
-	prof := rowProfile{width: width, height: height, bubbleWidth: r.bodySize.X - c.slot, text: c.text, footer: c.footer, onText: c.onText, chips: c.chips, chipRow: c.chipRow,
-		bubble: bubbleProfile{parts: c.parts, plate: c.plate, textLast: c.textLast, reply: c.reply, slot: c.slot, avatar: c.avatar, bar: c.bar, barNatural: c.barNatural, rest: c.rest}}
+	prof := rowProfile{width: width, height: height, bubbleWidth: r.bodySize.X - p.avatarRoom(&m), text: c.text, footer: c.footer, onText: c.onText, chips: c.chips, chipRow: c.chipRow,
+		bubble: bubbleProfile{parts: c.parts, plate: c.plate, textLast: c.textLast, reply: c.reply, slot: c.slot, avatar: c.avatar, bar: c.bar, barNatural: c.barNatural, rest: c.rest, plain: c.plain, under: c.under}}
 	data := prof.encode()
 	p.profileStats.add(len(data), c.took)
 	// The profile tells the layout it was taken from: one that does not

@@ -406,6 +406,9 @@ type Look struct {
 	// deleted messages; empty for the default ones.
 	EditedMark  string `json:"edited_mark,omitempty"`
 	DeletedMark string `json:"deleted_mark,omitempty"`
+	// Plain draws others' messages without bubbles, as Telegram Desktop's
+	// plain mode.
+	Plain bool `json:"plain,omitempty"`
 }
 
 // Fonts are the paths of font files the user pointed at, by what they

@@ -209,6 +209,8 @@ func screens() []render {
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
+		render{"plain", "TestRenderPlain", []string{"PLAIN_PNG_DIR={out}"}},
+		render{"plain-skeletons", "TestRenderPlainSkeletons", []string{"SKELETON_PNG_DIR={out}"}},
 		render{"tile-fit", "TestRenderTileFit", []string{"TILE_FIT_PNG={out}/tile-fit.png"}},
 		render{"shared-folder-flows", "TestSharedFolderFlows", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"folder-tags", "TestFolderTags", []string{"FOLDER_MENU_PNG_DIR={out}"}},

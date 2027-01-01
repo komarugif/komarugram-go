@@ -97,6 +97,8 @@ type App struct {
 	windowFx windowEffects
 
 	preferences *preferences.Store
+	// layouts is the layout of messages the histories are kept in.
+	layouts layoutKept
 	// softwareChecked is set once the window was found drawn by a software
 	// rasterizer, and animations were turned off if their mode was not set.
 	softwareChecked bool
@@ -968,6 +970,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		chats := a.settings.chats
 		chats.chats = func() preferences.ChatLook { return a.preferences.Global().Chats }
 		chats.setChats = services.Preferences.SetChats
+		chats.look, chats.setLook = a.settings.lookView.look, a.settings.lookView.setLook
 		chats.dark = a.dark
 		chats.setDark = func(dark bool) {
 			if dark {
@@ -1232,6 +1235,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
 	p.prefs, p.account = a.preferences, a.accountID
+	p.canPlain = true
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -1372,6 +1376,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 // avatars and its media open as p's do.
 func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	e := a.newChatPage(source, store, w)
+	// The versions of a message are in bubbles, whoever wrote it, as Telegram
+	// Desktop's journal of a chat's admins is.
+	e.canPlain = false
 	if p.openSender != nil {
 		e.openSender = func(m model.Message) { p.openSender(m.Original()) }
 	}
@@ -2355,7 +2362,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		transparent = a.window.LayoutDesktop(gtx, scheme(gtx).Surface.Color.AsNRGBA(), float32(a.preferences.Global().WindowTransparency)/100)
 	}
 	withWindowSurfaceOpacity(gtx, a.preferences.Global().WindowTransparency, transparent)
-	withLook(gtx, a.preferences.Global().Look)
+	withLook(gtx, a.keptLook(gtx))
 	withCalm(gtx, a.visibility().Calm)
 	withFrameNumber(gtx, &a.frame)
 	withShadowIntensity(gtx, a.preferences.Global().Overlays.Shadow)

@@ -28,7 +28,18 @@ const (
 // withKeyboard draws a bubble as wide as m's buttons need and the buttons
 // under it.
 func (p *chatPage) withKeyboard(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, bubble layout.Widget) layout.Dimensions {
-	gtx.Constraints.Min.X = min(p.inlineKeysWidth(gtx, m, l), gtx.Constraints.Max.X)
+	width := min(p.inlineKeysWidth(gtx, m, l), gtx.Constraints.Max.X)
+	if p.bubbleless(&m) {
+		// The buttons are no wider for a wide text, nor the text for them.
+		dims := bubble(gtx)
+		width = min(max(width, gtx.Dp(plainKeysWidth)), gtx.Constraints.Max.X)
+		top := dims.Size.Y + gtx.Dp(plainInset)
+		kb := offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+			return p.inlineKeys(gtx, r, m, width, shapeOf(gtx, 0, false), l)
+		})
+		return layout.Dimensions{Size: image.Pt(max(dims.Size.X, width), top+kb.Size.Y)}
+	}
+	gtx.Constraints.Min.X = width
 	dims := bubble(gtx)
 	top := dims.Size.Y + gtx.Dp(inlineKeyGap)
 	kb := offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {

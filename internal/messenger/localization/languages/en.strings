@@ -490,6 +490,10 @@
 "chats.from_gallery" = "Choose from gallery";
 "chats.gallery" = "Choose a Wallpaper";
 "chats.preview" = "Wallpaper preview";
+"chats.style" = "Message Style";
+"chats.style_bubbles" = "Bubbles";
+"chats.style_hint" = "Plain draws others' messages without bubbles; yours keep theirs. Changing the style makes chats forget where you left off: their scroll positions are reset, and the sizes of messages are measured anew.";
+"chats.style_plain" = "Plain";
 "chats.theme_app" = "Material";
 "chats.theme_classic" = "Classic";
 "chats.theme_day" = "Day";

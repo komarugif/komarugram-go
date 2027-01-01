@@ -3,7 +3,10 @@
 package tgstore
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"komarugram/internal/messenger/model"
 )
@@ -58,5 +61,54 @@ func TestChatsLeftLetGoOfTheirHistories(t *testing.T) {
 	}
 	if c.epochs[30] == epoch {
 		t.Error("a page asked for before would be put into the history let go")
+	}
+}
+
+// Told that messages are drawn another way, the store forgets where its chats
+// were left, and has them read again; told the same again, it keeps them.
+func TestKeepLayoutsOpensTheChatsAnew(t *testing.T) {
+	s := New(nil)
+	if _, ok := s.KeepLayouts(true); ok {
+		t.Fatal("took the layout before its cache was open")
+	}
+	if err := s.Configure(context.Background(), "a", filepath.Join(t.TempDir(), "h.db"), nil); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := s.history
+	leave := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for chat := int64(1); chat <= 2; chat++ {
+			c.views[chat] = model.Viewport{AccountID: "a", ChatID: chat, AnchorMessageID: 5, UpdatedAt: time.Now()}
+			c.histories[chat] = &model.History{Messages: make([]model.Message, 3), HasNewer: true}
+		}
+		// Not in the cache: read again, it would be gone.
+		c.histories[2].Messages[2].Sending = true
+	}
+	leave()
+	if changed, ok := s.KeepLayouts(false); changed || !ok {
+		t.Fatalf("bubbles, as before: changed %v, %v", changed, ok)
+	}
+	if _, ok := s.Viewport(1); !ok || c.histories[1] == nil {
+		t.Fatal("the chat was forgotten with nothing changed")
+	}
+	if changed, ok := s.KeepLayouts(true); !changed || !ok {
+		t.Fatalf("plain: changed %v, %v", changed, ok)
+	}
+	for chat := int64(1); chat <= 2; chat++ {
+		if v, ok := s.Viewport(chat); ok {
+			t.Errorf("chat %d is still left at %+v", chat, v)
+		}
+	}
+	if c.histories[1] != nil || c.histories[2] == nil {
+		t.Errorf("histories loaded: of the chat left %v, of one with a message on its way %v", c.histories[1] != nil, c.histories[2] != nil)
+	}
+	leave()
+	if changed, ok := s.KeepLayouts(true); changed || !ok {
+		t.Fatalf("plain again: changed %v, %v", changed, ok)
+	}
+	if _, ok := s.Viewport(1); !ok {
+		t.Error("the chat was forgotten with the layout the same")
 	}
 }

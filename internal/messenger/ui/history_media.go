@@ -810,10 +810,10 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 		if tile.Min.Y == 0 && tile.Max.X == width {
 			corners.ne = r.corners.ne
 		}
-		if timed && tile.Max.Y == height && tile.Min.X == 0 {
+		if (timed || r.time.size.X == 0) && tile.Max.Y == height && tile.Min.X == 0 {
 			corners.sw = r.corners.sw
 		}
-		if timed && tile.Max.Y == height && tile.Max.X == width {
+		if (timed || r.time.size.X == 0) && tile.Max.Y == height && tile.Max.X == width {
 			corners.se = r.corners.se
 		}
 		tileGtx := gtx

@@ -38,6 +38,18 @@ func (s *Store) SaveView(v model.Viewport, ls []model.MessageLayout) {
 	s.views[v.ChatID] = v
 }
 
+// KeepLayouts implements model.LayoutKeeper: the demo keeps the views alone.
+func (s *Store) KeepLayouts(plain bool) (changed, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plainViews == plain {
+		return false, true
+	}
+	s.plainViews = plain
+	clear(s.views)
+	return true, true
+}
+
 // Reveal implements model.MessageRevealer: the whole history is there, and
 // only its viewport starts at the message.
 func (s *Store) Reveal(chat int64, id model.MessageID) {

@@ -65,7 +65,9 @@ func (p *chatPage) partProfile(r *messageRow, part bubblePart, size image.Point,
 		if part.row != nil {
 			pp.text = part.row.capture.text
 		}
-	case partWidget:
+	case partWidget, partHead:
+		// A line over a plain message as wide as it could be was cut there:
+		// it goes as far in a wider history, or as its text does.
 		pp.wide = size.X >= most
 	}
 	return pp
@@ -111,10 +113,13 @@ func (p *rowProfile) predict(m unit.Metric, width int) (height, bubbleWidth int,
 func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (height, bubbleWidth int, exact bool) {
 	b := &p.bubble
 	exact = true
+	slot, avatar := b.besideAt(m, width)
+	pads := padsOf(m, b.plain)
 	// The bubble is as wide as the row lets it be, beside the avatar.
-	room := min(width-m.Dp(rowInsetLeft)-m.Dp(rowInsetRight), m.Dp(bubbleMaxWidth)) - b.slot
-	most := max(0, room-2*m.Dp(bubblePadSide))
-	out := m.Dp(bubblePadSide) - m.Dp(mediaInset)
+	room := min(width-m.Dp(rowInsetLeft)-m.Dp(rowInsetRight), m.Dp(messageMaxWidth(b.plain))) - slot
+	most := max(0, room-2*pads.side)
+	out := pads.side - pads.inset
+	widgets := widgetWidth(m, most, b.plain)
 	parts := b.parts
 	lift := 0
 	for _, part := range parts {
@@ -122,7 +127,7 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 			continue
 		}
 		if part.edge {
-			lift = m.Dp(bubblePadTop) - m.Dp(mediaInset)
+			lift = pads.top - pads.inset
 		}
 		break
 	}
@@ -185,9 +190,13 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 			sizes[i] = part.sized(m, most+2*out)
 			base = max(base, sizes[i].X-2*out)
 		default:
-			sizes[i] = part.sized(m, most)
+			room := most
+			if part.kind == partWidget || part.kind == partMedia {
+				room = widgets
+			}
+			sizes[i] = part.sized(m, room)
 			base = max(base, sizes[i].X)
-			if part.kind == partWidget && !part.wide && part.size.X > most {
+			if part.kind == partWidget && !part.wide && part.size.X > widgets || part.kind == partHead && (part.wide || part.size.X > most) {
 				exact = false
 			}
 		}
@@ -208,7 +217,10 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 			if t == nil {
 				continue
 			}
-			at := t.captionWidth(m, most, captions)
+			at := most
+			if !b.plain {
+				at = t.captionWidth(m, most, captions)
+			}
 			size, right, ok, _ := t.textSize(at)
 			sizes[i], textAt[i] = size, at
 			base = max(base, size.X)
@@ -252,6 +264,9 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 	if reactions >= 0 {
 		fit.base = base
 		w := fit.choose()
+		if b.plain {
+			w = most
+		}
 		_, _, onChips = fit.at(w)
 		rows, widest, end := reactionRows(fit.widths, fit.gap, w)
 		sizes[reactions] = image.Pt(widest, rows*fit.row+(rows-1)*fit.gap)
@@ -277,14 +292,17 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 			if t == nil && part.kind == partText {
 				t = p.text
 			}
-			at := image.Pt(m.Dp(bubblePadSide)+x, m.Dp(bubblePadTop)+top)
+			at := image.Pt(pads.side+x, pads.top+top)
 			*shape = appendShape(*shape, part.kind, image.Rectangle{Min: at, Max: at.Add(sizes[i])}, t, textAt[i])
 		}
 	}
 	var body image.Point
 	switch {
+	case b.plain && foot == (image.Point{}):
+		// Its time is on the line of its name.
+		body = image.Pt(wide, y)
 	case onMedia:
-		body = image.Pt(wide, mediaBottom-(m.Dp(bubblePadBottom)-m.Dp(mediaInset)))
+		body = image.Pt(wide, mediaBottom-(pads.bottom-pads.inset))
 	case onText:
 		body = image.Pt(max(wide, foot.X, lastRight+m.Dp(footerGap)+foot.X), y)
 	case onChips:
@@ -292,7 +310,7 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 	default:
 		body = image.Pt(max(wide, foot.X), y+m.Dp(footerSpace)+foot.Y)
 	}
-	bubble := body.Add(image.Pt(2*m.Dp(bubblePadSide), m.Dp(bubblePadTop)+m.Dp(bubblePadBottom)))
+	bubble := body.Add(image.Pt(2*pads.side, pads.top+pads.bottom))
 	// No wider than the row lets it be, as what it holds that is wider, a
 	// quote at its narrowest, is cut.
 	bubble.X = min(bubble.X, room)
@@ -300,7 +318,17 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 		bubble.X = max(bubble.X, min(room, b.barNatural))
 		bubble.Y += b.bar
 	}
-	return b.rest + max(bubble.Y, b.avatar), bubble.X, exact
+	return b.rest + max(bubble.Y, avatar), bubble.X, exact
+}
+
+// besideAt is the room an avatar takes beside the bubble in a history width
+// px wide, and how high the row is for it at least: a plain message has none
+// beside it in a narrow one.
+func (b *bubbleProfile) besideAt(m unit.Metric, width int) (slot, avatar int) {
+	if b.plain && plainNarrowIn(m, width) {
+		return 0, 0
+	}
+	return b.slot, b.avatar
 }
 
 // sized is how large the part is laid out within maxX.

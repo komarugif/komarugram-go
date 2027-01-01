@@ -8,18 +8,28 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 )
 
 // TestRenderSkeletonBars saves the same rows of a history drawn as the
 // skeletons of the reserve, with the bars their profiles tell, and laid
 // out, for looking at how the messages fall on their skeletons:
 // SKELETON_PNG_DIR=/tmp/skeletons.
-func TestRenderSkeletonBars(t *testing.T) { rendering(t, skeletonBarsRender) }
+func TestRenderSkeletonBars(t *testing.T) {
+	rendering(t, func(t *testing.T) { skeletonBarsRender(t, "", false) })
+}
 
-func skeletonBarsRender(t *testing.T) {
+// TestRenderPlainSkeletons is TestRenderSkeletonBars of others' messages
+// drawn without bubbles.
+func TestRenderPlainSkeletons(t *testing.T) {
+	rendering(t, func(t *testing.T) { skeletonBarsRender(t, "plain-", true) })
+}
+
+func skeletonBarsRender(t *testing.T, name string, plain bool) {
 	dir := os.Getenv("SKELETON_PNG_DIR")
 	if dir == "" {
 		t.Skip("set SKELETON_PNG_DIR to a directory")
@@ -34,11 +44,22 @@ func skeletonBarsRender(t *testing.T) {
 	size := image.Pt(520, 1400)
 	chat := model.Chat{ID: 1, Title: "Чат", Kind: model.KindGroup}
 	l := localization.For("ru")
+	look := preferences.Look{BubbleRadius: preferences.BubbleRadiusMax, AvatarCorners: preferences.AvatarRound, Plain: plain}
+	dress := func(p *chatPage) {
+		p.canPlain = plain
+		if plain {
+			p.avatar = func(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+				return avatar(gtx, id, kind, title, size)
+			}
+		}
+	}
 	// Laid out.
 	var calls []string
 	real := newChatPage(jumpSource{benchmarkHistory{h: model.History{Messages: messages, Revision: 1}}, &calls, nil}, func() {})
 	defer real.Close()
-	renderFrames(t, size, filepath.Join(dir, "messages.png"), func(gtx layout.Context) {
+	dress(real)
+	renderFrames(t, size, filepath.Join(dir, name+"messages.png"), func(gtx layout.Context) {
+		withLook(gtx, look)
 		real.Layout(gtx, chat, l, false)
 		if real.restored {
 			real.list.Position.First, real.list.Position.Offset, real.list.Position.BeforeEnd = 0, 0, true
@@ -48,8 +69,10 @@ func skeletonBarsRender(t *testing.T) {
 	// profiles their rows took laid out.
 	page := newChatPage(jumpSource{benchmarkHistory{h: model.History{Messages: messages[:2], Revision: 1, HasNewer: true}}, &calls, nil}, func() {})
 	defer page.Close()
+	dress(page)
 	frames := 0
-	renderFrames(t, size, filepath.Join(dir, "skeletons.png"), func(gtx layout.Context) {
+	renderFrames(t, size, filepath.Join(dir, name+"skeletons.png"), func(gtx layout.Context) {
+		withLook(gtx, look)
 		if frames == 1 {
 			var rows []model.ReserveRow
 			// Profiles taken anew: the frames took them already.
