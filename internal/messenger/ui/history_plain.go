@@ -303,7 +303,7 @@ func (p *chatPage) plainBody(gtx layout.Context, r *messageRow, m *model.Message
 		return layout.Dimensions{Size: image.Pt(max(size.X, dims.Size.X), size.Y+dims.Size.Y)}
 	}
 	body := func(gtx layout.Context) layout.Dimensions {
-		dims := p.bubbleBody(gtx, r, *m, join, l, animate)
+		dims := p.bubbleBody(gtx, r, *m, join, 0, l, animate)
 		if !p.showsComments(*m) {
 			return dims
 		}

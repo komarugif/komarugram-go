@@ -73,7 +73,13 @@ type messageRow struct {
 	album            map[model.MessageID]*messageRow
 	// albumSizes are the sizes of the pictures of the album the row shows,
 	// kept for its tiles to be placed by in the next frame.
-	albumSizes     []image.Point
+	albumSizes []image.Point
+	// fill is how wide the row's media are drawn in their bubble, where
+	// that is wider than they: see media_backdrop.go.
+	fill int
+	// blurSides is the GIF that had a frame whose sides are not of one
+	// color: what lies beside it is blurred from then on, not by turns.
+	blurSides      string
 	attachmentPick gesture.Click
 	// attachmentPressed is the album member under the press, or zero
 	// when the click would select the whole message.

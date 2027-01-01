@@ -414,6 +414,14 @@ const mediaInset = albumGap
 // bubble draws a message's bubble and what it holds.
 func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, animate bool) layout.Dimensions {
 	shape := shapeOf(gtx, join, m.Outgoing)
+	// The bubble is as wide as the buttons under it or its comments bar,
+	// whatever it holds: its media are told.
+	least, natural := gtx.Constraints.Min.X, 0
+	if p.showsComments(m) {
+		natural = commentsNatural(gtx, m, l)
+		least = max(least, min(gtx.Constraints.Max.X, natural))
+	}
+	least -= 2 * gtx.Dp(bubblePadSide)
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Constraints.Min
@@ -440,7 +448,7 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 			return r.resize.layout(gtx, animate && !p.snapshotting, func(gtx layout.Context) layout.Dimensions {
 				content := func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: bubblePadTop, Bottom: bubblePadBottom, Left: bubblePadSide, Right: bubblePadSide}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return p.bubbleBody(gtx, r, m, join, l, animate)
+						return p.bubbleBody(gtx, r, m, join, least, l, animate)
 					})
 				}
 				if !p.showsComments(m) {
@@ -448,7 +456,6 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 				}
 				// The comments bar spans the bubble under what it holds.
 				dims := content(gtx)
-				natural := commentsNatural(gtx, m, l)
 				width := max(dims.Size.X, min(gtx.Constraints.Max.X, natural))
 				bar := gtx.Dp(commentsBarHeight)
 				if r.capture.on {
@@ -801,7 +808,10 @@ const footerSpace unit.Dp = 4
 // wraps to keep it narrow: a caption under narrower media as narrow as it
 // keeps its lines, the reactions onto more rows, the quote of the message
 // replied to onto two lines.
-func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, animate bool) layout.Dimensions {
+//
+// Media still narrower than the rest are drawn last, in a tile as wide as
+// the bubble, which is least wide at least (media_backdrop.go).
+func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, least int, l localization.Catalog, animate bool) layout.Dimensions {
 	r.textLast = false
 	parts := p.bubbleContent(gtx, r, m, join, l, animate)
 	most := gtx.Constraints.Max.X
@@ -864,6 +874,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	}
 	egtx := cgtx
 	egtx.Constraints.Max.X += 2 * out
+	r.fill = 0
 	// What is not text is no wider in a plain message than in a bubble.
 	wgtx := cgtx
 	widgets := widgetWidth(gtx.Metric, most, plain)
@@ -880,9 +891,10 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		case part.kind == partText && media:
 			// Laid out next, around the media.
 		case part.edge:
-			macro := op.Record(gtx.Ops)
-			lp.size = part.widget(egtx).Size
-			lp.call = macro.Stop()
+			// Drawn once the bubble's width is known.
+			var timed image.Point
+			lp.size, timed = r.edgeMediaSize(gtx.Metric, &m, egtx.Constraints.Max.X)
+			r.time.drawn = timeFits(r.time, timed, gtx.Dp(8))
 			lp.x = -out
 			base = max(base, lp.size.X-2*out)
 		default:
@@ -971,7 +983,34 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		laid[reactions].size = p.placeReactions(cgtx, r, r.chips, w).Size
 		laid[reactions].call = macro.Stop()
 	}
-	y, width, textTop, chipsTop, mediaBottom := -lift, 0, 0, 0, 0
+	width := 0
+	for i, lp := range laid {
+		if parts[i].kind != partSpace {
+			width = max(width, lp.size.X+2*lp.x)
+		}
+	}
+	if m.WelcomeID == 0 && !timeless && !onMedia {
+		width = max(width, footer.Size.X)
+		if onText {
+			// The text is the last of what the bubble holds.
+			width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
+		} else if onChips {
+			width = max(width, r.lastChips.Max.X+gtx.Dp(footerGap)+footer.Size.X)
+		}
+	}
+	for i, part := range parts {
+		if !part.edge {
+			continue
+		}
+		if !plain {
+			width = max(width, least)
+			r.fill = width + 2*out
+		}
+		macro := op.Record(gtx.Ops)
+		laid[i].size = part.widget(egtx).Size
+		laid[i].call = macro.Stop()
+	}
+	y, textTop, chipsTop, mediaBottom := -lift, 0, 0, 0
 	for i, lp := range laid {
 		if i == last {
 			mediaBottom = y + lp.size.Y
@@ -991,7 +1030,6 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		lp.call.Add(gtx.Ops)
 		stack.Pop()
 		y += lp.size.Y
-		width = max(width, lp.size.X+2*lp.x)
 	}
 	if r.capture.on {
 		c := &r.capture
@@ -1016,13 +1054,10 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		// sides, the time on them.
 		return layout.Dimensions{Size: image.Pt(width, mediaBottom-(gtx.Dp(bubblePadBottom)-gtx.Dp(mediaInset)))}
 	}
-	width = max(width, footer.Size.X)
 	at := image.Pt(0, y+gtx.Dp(footerSpace))
 	height := at.Y + footer.Size.Y
 	switch {
 	case onText:
-		// The text is the last of what the bubble holds.
-		width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
 		at.Y = textTop + bottom - footer.Size.Y
 		height = y
 	case last >= 0 && parts[last].kind == partMedia && m.Kind == model.MessageVoice &&
@@ -1033,7 +1068,6 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	case onChips:
 		// The reactions are: the time is in the middle of their last row.
 		row := r.lastChips
-		width = max(width, row.Max.X+gtx.Dp(footerGap)+footer.Size.X)
 		at.Y = chipsTop + row.Min.Y + (row.Dy()-footer.Size.Y)/2
 		height = y
 	}

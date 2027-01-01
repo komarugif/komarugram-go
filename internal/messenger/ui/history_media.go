@@ -114,10 +114,17 @@ func openErrorText(err error, l localization.Catalog) string {
 	return mediaErrorText(err)
 }
 
-func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message, size image.Point, crop bool, l localization.Catalog, animate bool) layout.Dimensions {
+// mediaTile draws media of natural size, in a tile as wide as r.fill where
+// that is wider: its picture is then in the middle, over itself blurred.
+func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message, natural image.Point, crop bool, l localization.Catalog, animate bool) layout.Dimensions {
 	m = originalGroupMessage(m)
 	end := p.trace.Begin("history.media")
 	defer end()
+	size := image.Pt(max(natural.X, r.fill), natural.Y)
+	// box is where in the tile its picture goes.
+	box := tilePicture(m.Media, natural, size, crop)
+	// Widened, it fills the box.
+	crop = crop || box.Dx() > natural.X
 	stickerSet := m.Kind == model.MessageSticker && m.Media.StickerSet != nil
 	viewer := p.tileViewer
 	viewerTravel := animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment)
@@ -203,7 +210,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		target.Kind = model.MessagePhoto
 		target.Media = m.Media.Thumbnail
 	} else if m.Kind == model.MessagePhoto {
-		target = r.tileMedia(m, size)
+		target = r.tileMedia(m, box.Size())
 	}
 	var status chatmedia.Status
 	useLocal := false
@@ -211,7 +218,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	if thumb := m.Media.LocalPreview; thumb != nil {
 		still := m.WithMedia(thumb)
 		still.Kind = model.MessagePhoto
-		preview := p.media.StatusFit(still, false, size, crop)
+		preview := p.media.StatusFit(still, false, box.Size(), crop)
 		local = preview.Frame
 		useLocal = !inline && preview.Err == nil && !preview.Cancelled
 		if useLocal {
@@ -229,7 +236,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// An inline GIF may fetch frames for playback. Keep the local still
 		// visible while those frames start arriving.
 		if spoiler {
-			status = p.media.StatusFit(target, false, size, crop)
+			status = p.media.StatusFit(target, false, box.Size(), crop)
 		} else {
 			autoplay := mediaAutoplays(gtx, m, animate)
 			play := tileAnimates(gtx, m, animate, hovered || r.sticker.click.Hovered())
@@ -241,7 +248,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 				// The row plays it: the tile shows its still alone.
 				hover = chatmedia.HoverPlayback{}
 			}
-			status = p.media.StatusHover(target, size, crop, hover)
+			status = p.media.StatusHover(target, box.Size(), crop, hover)
 		}
 		p.media.SetAutomatic(false)
 		if inline && local != nil {
@@ -336,7 +343,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	inset := gtx.Dp(8)
 	t := &r.time
-	t.drawn = timeFits(*t, size, inset)
+	// As the bubble told by the media's own size (bubbleBody): the height of
+	// the row must not depend on how wide the rest of it is.
+	t.drawn = timeFits(*t, natural, inset)
 	corners := r.corners
 	if t.size.X > 0 && !t.drawn {
 		corners.se, corners.sw = 0, 0
@@ -344,19 +353,19 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	shape := corners.rrect(gtx, size)
 	fit := widget.Cover
 	if im != nil {
-		fit = tileFit(im.Bounds().Size(), size, crop || frame == nil)
+		fit = tileFit(im.Bounds().Size(), box.Size(), crop || frame == nil)
 	}
 	// The feed's posts and a section's messages may be of other chats than the
 	// page's, and a story is shown by a number of its own.
 	if timed && opened && p.secret != nil && p.secret.opening != nil && p.secret.opening.message.Key == m.Key {
-		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
+		tile := viewerOpenTile{picture: im, shape: shapeWithin(shape, box), fit: fit, position: layout.Center}
 		at, known, bounds := r.viewerSource.at, r.viewerSource.known, p.viewerBounds
 		p.secret.opening.travel = func(gtx layout.Context, v *mediaViewer) {
 			v.travelFrom(gtx, &r.media, tile, at, known, bounds, animate)
 		}
 	} else if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
 		(viewer.current == m.Key.MessageID || m.StoryShown() && viewer.current == m.AsStory().Key.MessageID) {
-		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
+		tile := viewerOpenTile{picture: im, shape: shapeWithin(shape, box), fit: fit, position: layout.Center}
 		viewer.travelFrom(gtx, &r.media, tile, r.viewerSource.at, r.viewerSource.known, p.viewerBounds, animate)
 	}
 	draw := func(gtx layout.Context) layout.Dimensions {
@@ -370,14 +379,31 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		if m.Kind != model.MessageSticker || (frame == nil && preview == nil) {
 			paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), shape.Op(gtx.Ops))
 		}
-		picture := func(im image.Image) {
-			if im != nil {
-				widget.Image{Src: p.images.Op(im), Fit: fit, Position: layout.Center}.Layout(gtx)
+		cover := func(im image.Image, at image.Rectangle, fit widget.Fit) {
+			defer op.Offset(at.Min).Push(gtx.Ops).Pop()
+			gtx := gtx
+			gtx.Constraints = layout.Exact(at.Size())
+			widget.Image{Src: p.images.Op(im), Fit: fit, Position: layout.Center}.Layout(gtx)
+		}
+		picture := func() {
+			if im == nil {
+				return
 			}
+			if m.Kind != model.MessageSticker {
+				moving := m.Kind == model.MessageGIF && im == frame
+				blurred := p.images.drawBackdrop(gtx, im, size, fittedAt(im.Bounds().Size(), box, fit), moving && r.blurSides == m.Media.ID)
+				if moving && blurred {
+					r.blurSides = m.Media.ID
+				}
+			}
+			cover(im, box, fit)
 		}
 		if !spoiler {
-			picture(im)
-			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: fit == widget.Contain})
+			picture()
+			offset(gtx, box.Min, func(gtx layout.Context) layout.Dimensions {
+				status.Hole.Draw(gtx, box.Size(), pagevideo.Style{Contain: fit == widget.Contain})
+				return layout.Dimensions{}
+			})
 			if row := p.rowTile; row != nil && row.picture != nil {
 				// The tile's part of its row's picture, over the still,
 				// as the picker draws its GIFs (drawRowTile).
@@ -391,12 +417,13 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			func() {
 				if revealRadius > 0 {
 					inside := spoilerWaveClip(gtx, reveal.center, revealRadius).Push(gtx.Ops)
-					picture(im)
+					picture()
 					inside.Pop()
 					defer spoilerCoverClip(gtx, size, reveal.center, revealRadius).Push(gtx.Ops).Pop()
 				}
 				if im != nil {
-					picture(p.images.Blurred(im))
+					// It tells nothing of where the picture ends.
+					cover(p.images.Blurred(im), image.Rectangle{Max: size}, widget.Cover)
 				}
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
 				// On its way the ring takes the place of the timer: one over
@@ -782,18 +809,10 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 	}
 	// The tiles are placed first: whether the last carries the message's
 	// time tells the bottom row its corners.
-	sizes := r.albumSizes[:0]
-	for _, member := range m.Attachments {
-		var size image.Point
-		if meta := member.Media; meta != nil {
-			size = image.Pt(meta.Width, meta.Height)
-		}
-		sizes = append(sizes, size)
-	}
-	r.albumSizes = sizes
-	tiles, album := albumTiles(gtx.Metric, gtx.Constraints.Max.X, sizes, r.tiles[:0])
+	tiles, album := albumTiles(gtx.Metric, gtx.Constraints.Max.X, r.pictureSizes(&m), r.tiles[:0])
 	r.tiles = tiles
-	width, height := album.X, album.Y
+	// In a wider bubble they are as high, and each has its share of the rest.
+	width, height := max(album.X, r.fill), album.Y
 	// The last tile, at the album's bottom right, carries the message's
 	// time, as a single one would; the album then ends the bubble.
 	last := len(tiles) - 1
@@ -801,6 +820,9 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 	r.time.drawn = timed
 	for k, tile := range tiles {
 		member := m.Attachments[k]
+		natural := tile.Size()
+		tile = widenTile(tile, album.X, width, gtx.Dp(albumGap))
+		tiles[k] = tile
 		// The tiles at the album's corners round them as the album is
 		// rounded.
 		var corners tileCorners
@@ -820,13 +842,13 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 		tileGtx.Constraints = layout.Exact(tile.Size())
 		offset(tileGtx, tile.Min, func(gtx layout.Context) layout.Dimensions {
 			child := albumRow(gtx, r, member, l)
-			child.corners = corners
+			child.corners, child.fill = corners, tile.Dx()
 			child.time = timePlate{}
 			if k == last {
 				child.time = r.time
 			}
 			return drawMember(gtx, member, child, func(gtx layout.Context) layout.Dimensions {
-				return p.mediaTile(gtx, child, member, tile.Size(), true, l, animate)
+				return p.mediaTile(gtx, child, member, natural, true, l, animate)
 			})
 		})
 	}
@@ -882,6 +904,16 @@ func albumTilesAtWidth(m unit.Metric, width int, sizes []image.Point, tiles []im
 // rounded to its few pixels, and laid in the middle, it left strips of the
 // plate at the sides.
 const tileProportion = 0.08
+
+// fittedAt is where a picture of size pic drawn in box with fit is.
+func fittedAt(pic image.Point, box image.Rectangle, fit widget.Fit) image.Rectangle {
+	if fit != widget.Contain || pic.X <= 0 || pic.Y <= 0 {
+		return box
+	}
+	size := fitMediaSize(pic.X, pic.Y, box.Dx(), box.Dy())
+	at := box.Min.Add(box.Size().Sub(size).Div(2))
+	return image.Rectangle{Min: at, Max: at.Add(size)}
+}
 
 // tileFit is how a picture of size pic is drawn in a tile size large: to
 // fill it, where crop asks, or the picture is a blurred preview, or of

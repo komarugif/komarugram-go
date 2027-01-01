@@ -273,6 +273,8 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 		chipsRight = end
 	}
 	y, wide, mediaBottom := -lift, 0, 0
+	// edge is the bar of the media that come to the bubble's edges.
+	edge := -1
 	for i, part := range parts {
 		if i == last {
 			mediaBottom = y + sizes[i].Y
@@ -293,6 +295,9 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 				t = p.text
 			}
 			at := image.Pt(pads.side+x, pads.top+top)
+			if part.edge {
+				edge = len(*shape)
+			}
 			*shape = appendShape(*shape, part.kind, image.Rectangle{Min: at, Max: at.Add(sizes[i])}, t, textAt[i])
 		}
 	}
@@ -317,6 +322,11 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 	if b.bar > 0 {
 		bubble.X = max(bubble.X, min(room, b.barNatural))
 		bubble.Y += b.bar
+	}
+	if edge >= 0 && !b.plain {
+		// Their tile is as wide as the bubble (media_backdrop.go).
+		r := &(*shape)[edge].rect
+		r.Max.X = max(r.Max.X, bubble.X-pads.inset)
 	}
 	return b.rest + max(bubble.Y, avatar), bubble.X, exact
 }

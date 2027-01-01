@@ -181,7 +181,14 @@ func TestPicturesOpenFromTheirPlace(t *testing.T) {
 			if !v.open || v.opening.source == nil || v.opening.tile.picture == nil {
 				t.Fatalf("click at %v: open %t, from a tile %t", at, v.open, v.opening.source != nil)
 			}
-			if tile := v.opening.tile; !at.Round().In(tile.visible) || !tile.visible.In(tile.shape.Rect) {
+			tile := v.opening.tile
+			// A click beside a picture narrower than its bubble, on what
+			// lies blurred there, opens it from its own place.
+			beside := 0
+			if r := h.a.history.rows[v.current]; r != nil {
+				beside = max(0, (r.fill-tile.shape.Rect.Dx()+1)/2)
+			}
+			if over := image.Rect(tile.visible.Min.X-beside, tile.visible.Min.Y, tile.visible.Max.X+beside, tile.visible.Max.Y); !at.Round().In(over) || !tile.visible.In(tile.shape.Rect) {
 				t.Fatalf("it opens from %v, seen in %v, and was clicked at %v", tile.shape.Rect, tile.visible, at)
 			}
 			h.frames(60)

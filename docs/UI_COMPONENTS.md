@@ -319,6 +319,30 @@ The history is drawn as materialgram draws it:
   bubble's less the inset (`tileCorners`). Files, stickers, round videos
   and a link preview's media keep the bubble's padding.
   `TestMediaInsetInBubble`; `MEDIA_INSET_PNG` renders them.
+- **Media narrower than their bubble** (`media_backdrop.go`) — a tall video
+  over a long caption, a photo over wide buttons or a comments bar, an album
+  of 500 dp in a bubble of 660 — are drawn in a tile as wide as the bubble
+  (`messageRow.fill`), the picture in the middle as large as before, over
+  itself stretched to cover the tile and blurred. `bubbleBody` measures them
+  (`edgeMediaSize`) with what takes its own width, and draws them last, once
+  the bubble's width is known. Only the tile's width follows the bubble: what
+  decides the row's height (`timeFits`, `captionWidth`) goes by the media's
+  own size, so heights kept of rows and their profiles stay right; keep it so.
+  The tiles of an album each take their share of the rest (`widenTile`): one
+  cropped at its sides shows more first. A tile barely wider than its picture
+  is filled by it (`tilePicture`). The same lies beside any picture of other
+  proportions than its tile, as a tall video of the feed's, and in a link
+  preview's video; a plain message has no bubble, and its media stay as they
+  are. A picture whose two sides are each of one color, give or take the noise
+  of compression and a few lines across, goes on in those colors instead
+  (`sideColors`): a caption in a black frame, a screenshot. Of a GIF each frame
+  is told so, until one that is not: it is then blurred for good
+  (`messageRow.blurSides`), not by turns. The blurred picture is 40 px across, made on the processor from 16
+  samples a pixel (`imageOps.Backdrop`), for each frame of a GIF that plays:
+  about 0.1 ms whatever the frame's size, a 25th of reading it whole
+  (`BenchmarkBackdropPicture`). In a browser, where the page plays GIFs, it is
+  of the GIF's still. `TestMediaFillTheirBubble`; `MEDIA_BACKDROP_PNG_DIR`
+  renders them.
 - Media that end a bubble carry its time (`timePlate`, `mediaFooter`) on
   a plate in their bottom right corner, the last tile's in an album, and
   the bubble ends `mediaInset` under them, as in Telegram for Android,
