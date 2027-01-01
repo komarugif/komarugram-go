@@ -1668,6 +1668,12 @@ settings with it off are read with the three off
   does not empty and fill as a query is typed or cleared.
 - **Frozen account** (`frozen.go`): one view shared by a bar over the chat
   list, a bar in place of the composer and a `modal`.
+  It also tells of an account paused or limited until its SIM card is
+  confirmed (`model.SimBind`, `layoutSim`): paused, `Frozen` is true, as
+  nothing can be written, and the dialog opens by itself, once; limited, only
+  the bar over the list is shown (`Told`). `simErrorText` words the requests
+  refused for it. `TestPausedAccountIsTold`; `SESSION_PNG_DIR` renders both,
+  in the window too (`TestRenderPausedAccount`).
 - **Group appearance** (`channel_look.go`, `channel_wallpaper.go`):
   supergroup owners and admins with Change Info share the channel editor's
   profile controls. The group level links to boosts. Profile colors use

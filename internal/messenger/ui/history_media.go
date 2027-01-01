@@ -111,6 +111,9 @@ func openErrorText(err error, l localization.Catalog) string {
 	if errors.Is(err, intent.ErrNoApp) {
 		return l.T("open.no_app")
 	}
+	if text := simErrorText(err, l); text != "" {
+		return text
+	}
 	return mediaErrorText(err)
 }
 

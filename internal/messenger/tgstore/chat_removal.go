@@ -291,12 +291,20 @@ func (s *Store) clearDialogThrough(chat int64, upTo int, own bool) {
 	s.mu.Lock()
 	chats := slices.Clone(s.chats)
 	for i := range chats {
-		if ch := &chats[i]; ch.ID == chat && int(ch.Last.ID) <= upTo && (own || ch.Last.ID != 0 || ch.ReadInbox < model.MessageID(upTo)) {
+		ch := &chats[i]
+		if ch.ID != chat {
+			continue
+		}
+		hint, hinted := s.liftHint(ch)
+		if int(ch.Last.ID) <= upTo && (own || ch.Last.ID != 0 || ch.ReadInbox < model.MessageID(upTo)) {
 			s.journal.chat(*ch, model.JournalChatCleared, own)
 			// The time keeps the chat's place in the list.
 			ch.Last = model.Preview{}
 			ch.Unread, ch.UnreadMentions, ch.UnreadReactions = 0, 0, 0
 			ch.ReadInbox = max(ch.ReadInbox, model.MessageID(upTo))
+		}
+		if hinted && int(hint.id) > upTo {
+			s.layHint(ch, hint)
 		}
 	}
 	s.chats = chats

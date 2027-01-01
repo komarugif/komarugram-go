@@ -52,6 +52,9 @@ func restrictionText(p model.SendPermissions, k model.SendKind, l localization.C
 	return l.T(key)
 }
 func composerErrorText(err error, l localization.Catalog) string {
+	if text := simErrorText(err, l); text != "" {
+		return text
+	}
 	switch {
 	case errors.Is(err, model.ErrEphemeralGone):
 		return l.T("ephemeral.gone")

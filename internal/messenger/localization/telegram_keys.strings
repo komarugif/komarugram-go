@@ -1098,6 +1098,8 @@
 "shared.videos" = "lng_media_type_videos";
 "shared.voice" = "lng_media_type_audios";
 
+"sim.title" = "lng_sim_lock_title";
+
 "stats.chart.actions" = "lng_chart_title_group_action";
 "stats.chart.followers" = "lng_chart_title_join";
 "stats.chart.followers_source" = "lng_chart_title_join_by_source";

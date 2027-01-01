@@ -113,6 +113,10 @@ type Store struct {
 	me           model.Profile
 	dc           int
 	sessionEnded model.SessionEnd
+	sim          simBind
+	// topHints are the chats whose last message is known from a hint alone:
+	// see top_hint.go.
+	topHints map[int64]topHint
 	// connectionErr is what stopped the connection, and reconnect asks for
 	// it again: see FailConnection.
 	connectionErr error

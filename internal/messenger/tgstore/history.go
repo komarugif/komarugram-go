@@ -165,6 +165,7 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	topFetch topFetch
 	// withheld is what was deleted and may still be undone: see withhold.go.
 	withheld   model.Withholding
 	ephemeral  ephemeralState
@@ -583,6 +584,8 @@ func (s *Store) updateConfig() updates.Config {
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
+			// So is the chat's last message: no update brings it.
+			s.fetchTops([]int64{chat}, true)
 		}}
 }
 
@@ -2314,6 +2317,9 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		case *tg.UpdateDeleteMessages:
 			ids = u.Messages
 		case *tg.UpdateDeleteMessagesUpTo:
+			if u.TopMsgID == 0 {
+				s.dropHints(peerID(u.Peer), func(id model.MessageID) bool { return int(id) <= u.MaxID })
+			}
 			if err := s.deleteUpTo(ctx, peerID(u.Peer), u.TopMsgID, u.MaxID); err != nil {
 				return err
 			}
@@ -2388,6 +2394,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			}
 		}
 		if len(ids) > 0 {
+			s.dropHints(chat, func(id model.MessageID) bool { return slices.Contains(ids, int(id)) })
 			tops, e := s.deleteFromUpdate(ctx, chat, ids)
 			if e != nil {
 				return e
@@ -2598,11 +2605,17 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 			// A message the history showed and marked read in the meantime,
 			// between the newest message and its count here, is read: it is
 			// looked up under s.mu, which MarkRead takes after it marks.
-			if merged.isNew && !m.Outgoing && m.Key.MessageID > s.readUpTo(m.Key.ChatID) {
+			// So is one read on another device, where that was told first
+			// (hintRead).
+			if merged.isNew && !m.Outgoing && m.Key.MessageID > max(s.readUpTo(m.Key.ChatID), chats[i].ReadInbox) {
 				chats[i].Unread++
 			}
+			hint, hinted := s.liftHint(&chats[i])
 			if !m.Date.Before(chats[i].LastTime) {
 				updatePreview(&chats[i], m)
+			}
+			if hinted && m.Key.MessageID < hint.id {
+				s.layHint(&chats[i], hint)
 			}
 			chat = chats[i]
 			found = true
@@ -2794,11 +2807,15 @@ func (s *Store) replacePreview(chat int64, top int, items []model.Message) int {
 		if chats[i].ID != chat {
 			continue
 		}
+		hint, hinted := s.liftHint(&chats[i])
 		if len(items) > 0 {
 			chats[i].Last, chats[i].LastTime = albumPreview(items, chats[i].Kind == model.KindGroup), items[len(items)-1].Date
 		} else {
 			// The time keeps the chat's place in the list.
 			chats[i].Last = model.Preview{}
+		}
+		if hinted {
+			s.layHint(&chats[i], hint)
 		}
 	}
 	s.chats = chats

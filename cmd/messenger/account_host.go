@@ -1147,7 +1147,7 @@ func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, sto
 	defer store.UseSecretInbox(nil)
 	keepConnected(ctx, func(ctx context.Context) error {
 		err := h.runStore(ctx, a, store)
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && !errors.Is(err, tgstore.ErrSimConfirmed) {
 			log.Printf("account %s: %v", a.ID, err)
 		}
 		return err
@@ -1170,7 +1170,8 @@ type proxyWatch interface {
 // after any other failure it waits to be asked for the connection again.
 // A change of the proxy, which watch tells of unless it is nil, makes the
 // connection again at once, whether it is running or was told as failed:
-// what it was ended for is what the user has just changed.
+// what it was ended for is what the user has just changed. So does the SIM
+// card of a paused account being confirmed.
 func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch) {
 	changed := func() <-chan struct{} {
 		if watch == nil {
@@ -1194,7 +1195,7 @@ func keepConnected(ctx context.Context, connect func(context.Context) error, c c
 		if ctx.Err() != nil {
 			return
 		}
-		if proxyChanged.Load() {
+		if proxyChanged.Load() || errors.Is(err, tgstore.ErrSimConfirmed) {
 			continue
 		}
 		if err == nil || tgstore.SessionEnd(err) != model.SessionAlive {
@@ -1298,38 +1299,41 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 			return m.Run(ctx, client.API(), a.UserID, options)
 		}
 	}
-	return h.manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
+	watched := store.Watch(manager)
+	return h.manager.RunClient(ctx, a, watched, func(ctx context.Context, client *telegram.Client) error {
 		store.Attach(client)
-		group, runCtx := errgroup.WithContext(ctx)
-		group.Go(func() error {
-			return runUpdates(runCtx, client)
-		})
-		if !h.readOnly {
-			group.Go(func() (err error) {
-				defer crash.Recover("secret chat exchanges", func(p *crash.Panic) { err = p })
-				select {
-				case <-runCtx.Done():
-					return runCtx.Err()
-				case <-ready:
-					return store.RunSecrets(runCtx, client.API(), inbox)
-				}
+		return store.RunUnpaused(ctx, client.API(), func(ctx context.Context) error {
+			group, runCtx := errgroup.WithContext(ctx)
+			group.Go(func() error {
+				return runUpdates(runCtx, client)
 			})
-		}
-		group.Go(func() error {
-			if err := store.Load(runCtx, client.API()); err != nil {
-				return err
+			if !h.readOnly {
+				group.Go(func() (err error) {
+					defer crash.Recover("secret chat exchanges", func(p *crash.Panic) { err = p })
+					select {
+					case <-runCtx.Done():
+						return runCtx.Err()
+					case <-ready:
+						return store.RunSecrets(runCtx, client.API(), inbox)
+					}
+				})
 			}
-			h.refreshPhoto(runCtx, a, store)
-			<-runCtx.Done()
-			return nil
+			group.Go(func() error {
+				if err := store.Load(runCtx, client.API()); err != nil {
+					return err
+				}
+				h.refreshPhoto(runCtx, a, store)
+				<-runCtx.Done()
+				return nil
+			})
+			return group.Wait()
 		})
-		return group.Wait()
 	},
 		// Updates that come as replies to requests, and the pts of their
 		// messages.affected* replies, go to the manager too: without them
 		// its pts falls behind after each read, deletion or message sent,
 		// and the next update waits for a getDifference.
-		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+		store.Middleware(), hook.UpdateHook(watched.Handle), hook.AffectedHook(manager))
 }
 
 // Storage takes the account list under the host lock, then releases it

@@ -3059,6 +3059,21 @@
 "shot.theme_current" = "As in the app";
 "shot.title" = "Message Shot";
 
+"sim.bar_limited" = "Confirm your SIM";
+"sim.bar_paused" = "Account paused";
+"sim.check" = "Check again";
+"sim.checking" = "Checking…";
+"sim.how" = "Open Telegram on the phone with {number} and confirm it there. It cannot be done in KomaruGram.";
+"sim.limited" = "Some of Telegram is not available to this account until its SIM card is confirmed.";
+"sim.limited_after" = "The limits are then lifted by themselves.";
+"sim.number" = "the SIM card for {phone}";
+"sim.number_unknown" = "this account’s SIM card";
+"sim.paused" = "Telegram has paused this account until its SIM card is confirmed. No messages arrive or can be sent.";
+"sim.paused_after" = "The account then connects by itself. Saved chats can be read meanwhile.";
+"sim.refused_limited" = "Not available until the account’s SIM card is confirmed";
+"sim.refused_paused" = "The account is paused until its SIM card is confirmed";
+"sim.title" = "Confirm your SIM";
+
 "size.bytes" = "B";
 "size.kilobytes" = "KB";
 "size.megabytes" = "MB";

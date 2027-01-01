@@ -145,6 +145,12 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
 - ✅ **Заморозка аккаунта** [own]. `model.Freeze` (`model/session.go:51`) из
   `help.getConfig`; плашка и диалог — `internal/messenger/ui/frozen.go`.
   Аналога в tdesktop 7.3.1 в коде не нашёл.
+- ✅ **Пауза до подтверждения SIM-карты** [td] 7.6. `model.SimBind`,
+  `tgstore/sim_bind.go`: для индийских номеров Telegram отвечает 401
+  `SIM_BIND_REQUIRED`, пока SIM не подтверждена на телефоне. Соединение
+  остаётся, аккаунт продолжает сам по `updateSimBindState`. Диалог и полосы
+  над списком и вместо поля ввода; сохранённое можно читать, тогда как
+  tdesktop закрывает всё окно. Вживую не проверено: нужен такой аккаунт.
 - ✅ **Ошибка подключения** [own]. `internal/messenger/ui/connection_failed.go`:
   диалог «Аккаунт не подключён» с причиной и «Повторить», кеш читается;
   ошибки до первого окна — системное окно сообщения (`internal/alert`).

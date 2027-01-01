@@ -36,6 +36,57 @@ refer to the versions used for the original research.
   indexes the transcript. Search hits open with the transcript expanded.
   Displaying an attached transcript needs no RPC or model download.
 
+## Channels gone on further than updates tell
+
+`updateChannelTooLong` names a channel whose missed updates come with its
+difference. gotd keeps the update to itself and asks for the differences
+of two channels at a time, so after a long absence the chat list took its
+order one chat after another. `Store.Watch`, before the updates manager,
+and `Store.Middleware`, on the answers to `updates.getDifference`, see
+the update first, without a change to the fork
+(`internal/messenger/tgstore/top_hint.go`).
+
+- `last_msg_id` and `last_msg_date` give the chat its place in the list at
+  once, and `last_message` its preview. Desktop 7.6 uses only the first
+  two, and asks for each message with `channels.getMessages`; where the
+  message is missing, KomaruGram asks for all of them in one
+  `messages.getPeerDialogs`.
+- `read_inbox_max_id` and `read_outbox_max_id` move the read marks. The
+  unread count becomes 0 where all the client knows of is read; the
+  messages of the difference after the mark count themselves, and those
+  before it neither count nor notify.
+- The message is only shown. It is not kept in the history, which has no
+  gaps, and not taken for the chat's newest, so the same message of the
+  difference is new. The chat keeps what it showed under the hint, and
+  goes back to it if the message is deleted first.
+- After `updates.channelDifferenceTooLong` no messages come at all. The
+  chat's last message, read marks and unread count are then read from its
+  dialog; before, they stayed old until the list was loaded again.
+
+## Accounts paused for their SIM card
+
+Telegram may pause an account with an Indian number until its SIM card is
+confirmed on a phone (`account.simBindState`, in the schema since layer
+237). Requests are then refused with 401 `SIM_BIND_REQUIRED`, which gotd
+takes for a lost authorization and stops. `Store.Middleware` turns it into
+`model.ErrSimPaused` before gotd sees it, and `Store.RunUnpaused` ends what
+runs on the connection but keeps the connection, for `updateSimBindState`
+(`internal/messenger/tgstore/sim_bind.go`). The state is asked for on
+connecting, after a refusal, every five minutes while paused and when the
+user asks; the state decides, as in Android's `SimBindController`. Once the
+card is confirmed the account connects anew.
+
+The user is told in a dialog, with a bar over the chats and one in place
+of the message field (`ui/frozen.go`); saved chats stay readable, where
+Desktop covers the window. A limited account (403 `SIM_BIND_LIMITED`) has
+the bar over the chats alone. Confirming the card needs a phone's SIM
+reader and is not ported.
+
+The tests answer for Telegram, since no such account is at hand. The
+pause was also run once against gotd's own MTProto test server
+(`tgtest`), which is not in the repository: it needs modules `go.mod`
+does not have.
+
 ## Server transcription
 
 For voice and video messages without attached text, clicking the arrow
@@ -139,8 +190,7 @@ from a post translated.
 | Undo | Telegram Desktop also undoes unpinning messages, deleting topics, contacts, folders, chat links and sticker packs, and answers Ctrl+Z. The client cannot unpin messages yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
-| Account | Exercise the restricted SIM state with a fake server, including reconnect and notification suppression. |
-| Other protocol changes | Review staked wallet balances, channel top-message hints, collectible usernames, agent bot settings and gift resale. |
+| Other protocol changes | Review staked wallet balances, collectible usernames, agent bot settings and gift resale. |
 | History and dialogs | Multi-selection in the list of chats. Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
 
 For a live check, receive a voice and a video message with attached text,

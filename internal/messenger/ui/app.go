@@ -2672,7 +2672,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
-		if !newsIndex && a.frozen.Frozen() && !narrow {
+		if !newsIndex && a.frozen.Told() && !narrow {
 			bar := gtx.Dp(56)
 			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.frozen.layoutBar(gtx, a.catalog())

@@ -26,6 +26,9 @@ func (p *chatPage) tellHistoryError(err error, l localization.Catalog) {
 
 // historyErrorText is what the toast says of a failure to load the history.
 func historyErrorText(err error, l localization.Catalog) string {
+	if text := simErrorText(err, l); text != "" {
+		return text
+	}
 	if wait, ok := tgerr.AsFloodWait(err); ok {
 		return l.Format("history.flood_wait", map[string]string{"time": waitText(wait, l)})
 	}
