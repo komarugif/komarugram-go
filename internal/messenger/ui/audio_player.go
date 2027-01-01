@@ -279,6 +279,24 @@ func (f *audioFile) all() ([]byte, error) {
 	return data, nil
 }
 
+// openSound gives the sound of a recording, and what frees it.
+type openSound func(ctx context.Context, source model.ConversationStore, m model.Message) (audio.Source, func(), error)
+
+// recordingSound opens the sound of m, a voice or a video message, whatever
+// plays them.
+func recordingSound(ctx context.Context, source model.ConversationStore, m model.Message) (audio.Source, func(), error) {
+	f, err := openFile(ctx, source, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	sound, _, release, err := openAudio(ctx, m, f)
+	if err != nil {
+		f.close()
+		return nil, nil, err
+	}
+	return sound, func() { release(); f.close() }, nil
+}
+
 // openAudio opens m's file, f, with a decoder of its own, and returns it as
 // a source with its length and what frees the decoder. A file of a format
 // the decoder does not take fails with errFormat.

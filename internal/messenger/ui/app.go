@@ -52,6 +52,7 @@ import (
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/speech"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/pagevideo"
@@ -163,6 +164,8 @@ type App struct {
 	pageWindows pageWindows
 	// emojiPacks keeps the emoji packs installed, beside the settings.
 	emojiPacks *emojipacks.Store
+	// speech recognizes speech on the device.
+	speech *speechTools
 
 	section section
 	// beforeSearch is the section search was opened from; opening search
@@ -645,6 +648,13 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 	}
 	a.emojiPacks = emojipacks.Open(emojiPackDir(services.Preferences))
+	a.speech = newSpeechTools(speech.Open(speechDir(services.Preferences)), func() preferences.Speech { return a.preferences.Global().Speech }, a.catalog, w.Invalidate)
+	a.settings.speech.tools = a.speech
+	a.settings.speech.save = func(v preferences.Speech) {
+		if err := services.Preferences.SetSpeech(v); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
 	a.settings.emojiView.files = a.settings.fontsView.files
 	a.settings.emojiView.setFiles = a.settings.fontsView.setFiles
 	a.settings.emojiView.store = a.emojiPacks
@@ -1211,6 +1221,10 @@ func (a *App) dressPage(p *chatPage, w *appwindow.Window) {
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
 		return a.openBoxFiles(p, media, chat, current, items, closed)
 	}
+	p.speech = a.speech
+	if p.composer != nil {
+		p.composer.speech = a.speech
+	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	if p.media != nil {
 		p.media.SetRelease(w.MemoryReleaser())
@@ -1479,6 +1493,7 @@ func (a *App) messageFilter() *messageFilter {
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
 	a.undo.close()
+	a.speech.close()
 	if a.chats != nil {
 		a.chats.selection.reset()
 	}

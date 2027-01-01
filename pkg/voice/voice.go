@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -243,6 +244,17 @@ func (r *Recorder) Level() float32 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.level
+}
+
+// Since returns a copy of the samples recorded from sample n on: what reads the
+// recording as it goes keeps its own place, and holds nothing up.
+func (r *Recorder) Since(n int) []int16 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n >= len(r.pcm) {
+		return nil
+	}
+	return slices.Clone(r.pcm[max(0, n):])
 }
 
 // Duration is how long the recording is so far.

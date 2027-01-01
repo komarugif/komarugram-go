@@ -28,6 +28,8 @@ Three things play media, and most of the section chooses between them:
 | Internal MP4 animation player | FFmpeg, WASM sandbox | the same | Android codecs, WASM sandbox | – |
 | Player of voice messages and music | external player, WASM sandbox | the same | external player, WASM sandbox only, Android codecs and the sandbox | – |
 | Video player | external player, WASM sandbox or FFmpeg | the same | external player, built-in player | – |
+| Speech recognition: the models | yes | yes | yes, where the system lets the sandbox compile | – |
+| Voice message recognition | Telegram, this device (with a model) | the same | the same | – |
 | VLC, mpv: the program to run | yes | yes; no mpv on Windows 7 and 8 | – | – |
 | FFmpeg: the program to run | yes | yes | – | – |
 | Browser for Mini Apps | yes | yes | the WebView, nothing to choose | – |
@@ -49,6 +51,7 @@ the client takes by itself:
 | `animation_player` | FFmpeg if there is one, else the sandbox | Android codecs |
 | `audio_player` | the sandbox | Android codecs and the sandbox |
 | `video_player` | the viewer; the external player where a software rasterizer draws the windows | the same |
+| `speech` | `model`: none; `language`: told by ear; `voice`: Telegram | the same |
 | `player` | the only player installed; with both, asks at the first video and keeps the answer; with none, the browser of Mini Apps | the only one of the two apps installed; with both, asks; with none, Android offers its apps |
 | `browser_path` | found by itself | the WebView |
 
@@ -124,6 +127,49 @@ player, as the client maps no tones.
 - **External player:** all of them, and video messages, one file at a time, with
   none of what the client's player does: the bar, the queue, the speed.
 - Another format (Vorbis, say) opens in the external player whatever is chosen.
+
+## Speech recognition
+
+Telegram's own recognizer, [tinyasr](https://github.com/dkaraush/tinyasr)
+(Apache-2.0), turns speech into text on the device: in the WASM sandbox, in one
+thread (`pkg/asr`). Nothing of it is carried: its module (0.9 MB) is fetched from
+GitHub like the decoders' (`wasmmodule.TinyASR`), and the models, of 30 to 40 MB,
+from Hugging Face, each when the user asks for it.
+
+- **The models** (`internal/messenger/speech`). The catalog built in,
+  `models.json`, pins each to a commit with its size and hash;
+  `go run ./cmd/speech-models` writes it anew. A model knows a few languages, and
+  three small files serve them all: what finds the speech, parts the text and tells
+  the language. They are kept unpacked in `speech` beside the settings. The card
+  shows the models of the interface's language, those downloaded, and the rest when
+  asked. The first one downloaded is chosen.
+- **The language** is told by ear among the model's, unless one is chosen.
+  A recording is judged by its first 30 seconds. Speech as it is recorded begins in
+  the language heard last, and is listened to again from its start when another is
+  heard (`speech.Dictation`).
+- **Voice message recognition** is unlocked by a model. Telegram does it until the
+  user chooses the device. On the device it needs no Premium, has no weekly limit,
+  works in secret chats, whose texts go with the page, and says under the text that
+  it was recognized here. Texts are kept in memory alone. What Telegram told
+  already stays Telegram's.
+- **While a voice message records** its text shows over the message field, with no
+  setting of its own: a model is enough. A click puts the text into the field in
+  place of the recording. The recording is never held up: the recognizer reads it
+  from a place of its own, and catches up when it falls behind.
+
+The model takes some 130 MB of memory, once for all windows and accounts, and is let
+go two minutes after its last use. On a virtual machine of an i5-12500H a minute of
+speech is read in 9 seconds, and speech being recorded is up to 3.5 seconds behind.
+A step of the recognizer takes up to a few seconds in compiled code, where Go cannot
+stop it, and Go stops the whole program to collect garbage: the windows stood still
+for as long. So the module's outer loops are made to come back to Go as it is loaded
+(`sandbox.Yielding`), which costs no speed; the live test below fails if the program
+is not stopped at once.
+Where the sandbox only interprets (`sandbox.Compiles`), it would not keep up, and the
+card says so. A browser has none of this yet.
+
+`KOMARUGRAM_SPEECH_DIR=DIR go test -v -run LiveModel ./internal/messenger/speech`
+downloads a model into `DIR` and writes what it hears in the WAV files there.
 
 ## The external player
 

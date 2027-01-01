@@ -23,6 +23,9 @@ type Transcription struct {
 	Trial     bool
 	Remaining int
 	ResetAt   time.Time
+	// OnDevice is set for a result of the device's own recognizer, and while it
+	// works: nothing was sent, and there is nobody to rate it to.
+	OnDevice bool
 }
 
 var (
@@ -48,5 +51,14 @@ func (m Message) CanTranscribe() bool {
 	return (m.Kind == MessageVoice || m.Kind == MessageRound) && m.Media != nil &&
 		m.Transcript == nil && m.Key.MessageID > 0 && m.Key.ChatID != 0 && !IsSecretDialog(m.Key.ChatID) &&
 		!m.Local() && !m.Deleted && m.Scheduled == nil && m.WelcomeID == 0 &&
+		m.MediaTTL == 0 && !m.Playlist
+}
+
+// CanRecognize tells whether the recording of m may be recognized on the
+// device: nobody is asked then, so one of a secret chat may be too. One that is
+// heard once is not read.
+func (m Message) CanRecognize() bool {
+	return (m.Kind == MessageVoice || m.Kind == MessageRound) && m.Media != nil && m.Media.ID != "" &&
+		m.Transcript == nil && m.Key.MessageID > 0 && !m.Local() && !m.Deleted && m.Scheduled == nil && m.WelcomeID == 0 &&
 		m.MediaTTL == 0 && !m.Playlist
 }

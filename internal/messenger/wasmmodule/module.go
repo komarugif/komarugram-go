@@ -235,3 +235,15 @@ var GramWallet = Module{
 	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/66ad8cbc3ae009afbcdcce683c947585c4f74238/dist/gram_wallet_wasm.wasm.zst",
 	SHA256: "5fb5b56e10c55edaf59bd890887c18713b4e57fa74cde082c877f8ddd04ef02d",
 }
+
+// TinyASR recognizes speech on the device (pkg/asr): Telegram's tinyasr,
+// Apache-2.0, as its own repository builds it for browsers, without threads or
+// relaxed SIMD, which wazero lacks. The models are not in it: the user
+// downloads them (internal/messenger/speech). KOMARUGRAM_ASR names another
+// build.
+var TinyASR = Module{
+	Name:   "tinyasr",
+	Env:    "KOMARUGRAM_ASR",
+	URL:    "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/web/tinyasr.wasm",
+	SHA256: "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
+}

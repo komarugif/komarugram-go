@@ -42,9 +42,9 @@ func (v *transcriptView) canRate() bool {
 // Keep the open/closed state local to the row. The server result belongs
 // to the account, so collapsing or scrolling away cannot start a second RPC.
 func (p *chatPage) updateTranscript(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog) {
-	store, _ := p.source.(model.Transcriber)
+	store := p.transcriber(m)
 	state := model.Transcription{Available: m.Transcript != nil, Result: m.Transcript}
-	if store != nil && p.secret == nil && m.CanTranscribe() {
+	if store != nil {
 		state = store.Transcription(m)
 	}
 	if !state.Available {
@@ -109,7 +109,7 @@ func (p *chatPage) requestTranscript(store model.Transcriber, m model.Message, l
 	defer p.invalidate()
 	defer close(done)
 	defer crash.Recover("transcribe recording", func(*crash.Panic) { p.reportNotice(l.T("history.transcript_failed")) })
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), transcriptTimeout(store))
 	defer cancel()
 	state, err := store.TranscribeAudio(ctx, m)
 	switch {
@@ -189,6 +189,10 @@ func (p *chatPage) transcriptBody(gtx layout.Context, v *transcriptView, m model
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, l.T(key), token.TypestyleBodySmall, ink, 0)
 				}))
+		}))
+	case v.state.OnDevice:
+		lines = append(lines, vspace(4), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("speech.on_device"), token.TypestyleBodySmall, ink.SetOpacity(.7), 0)
 		}))
 	case v.canRate():
 		lines = append(lines, vspace(4), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

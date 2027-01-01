@@ -208,7 +208,11 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
-	secret             *secretPage
+	secret *secretPage
+	// speech recognizes recordings on the device; nil where nothing does.
+	// secretSpeech are the texts of a secret chat's, which go with the page.
+	speech             *speechTools
+	secretSpeech       speechResults
 	reactNews          func(model.Message, model.Reaction)
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
@@ -819,6 +823,7 @@ func (p *chatPage) forget() {
 }
 
 func (p *chatPage) Close() {
+	p.secretSpeech.close()
 	p.folderInvite.stop()
 	if w, ok := p.source.(model.ChatWatcher); ok {
 		w.WatchChat(p, 0)

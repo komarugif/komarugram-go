@@ -620,7 +620,7 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
 | Черновики (облачные) | ✅ | [td] | `composer_cloud_draft.go` + `tgstore/cloud_drafts.go`: `messages.saveDraft`/`updateDraftMessage`, черновик виден другим устройствам; очистка черновика при отправке — только если черновик ещё совпадает с отправленным снимком; список чатов показывает черновик. |
 | GIF с подписью | 🟡 | [td] | `composer_send_gif.go`: пункт меню сохранённого GIF открывает окно с подписью, как `SendGifWithCaptionBox`; правки GIF и спойлера в этом окне нет. |
 | Подтверждение отправки | ✅ | [fork] | `composer_confirm.go` — по AyuGram: вопрос перед отправкой стикера/GIF, настраивается отдельно для стикеров и GIF. |
-| Голосовые | ✅ | [own] | `pkg/voice` + `composer_voice.go`: ffmpeg-захват (PulseAudio/PipeWire → ALSA; DirectShow; AVFoundation; Haiku), уровень, отмена (✕/Escape), Opus/OGG с волной (`DocumentAttributeAudio`, 100 полос 5 бит). Без ffmpeg микрофон открывает выбор аудиофайла. «Закреплённая» запись — как у td. Проверено вживую мейнтейнером на Windows, Linux (Wayland) и Haiku (VirtualBox); на macOS захват через AVFoundation есть в коде (`pkg/voice/input_darwin.go`), вживую не проверялся. Синтетика `lavfi` остаётся в тестах. |
+| Голосовые | ✅ | [own] | `pkg/voice` + `composer_voice.go`: ffmpeg-захват (PulseAudio/PipeWire → ALSA; DirectShow; AVFoundation; Haiku), уровень, отмена (✕/Escape), Opus/OGG с волной (`DocumentAttributeAudio`, 100 полос 5 бит). Без ffmpeg микрофон открывает выбор аудиофайла. «Закреплённая» запись — как у td. Проверено вживую мейнтейнером на Windows, Linux (Wayland) и Haiku (VirtualBox); на macOS захват через AVFoundation есть в коде (`pkg/voice/input_darwin.go`), вживую не проверялся. Синтетика `lavfi` остаётся в тестах. С моделью распознавания речи текст записи виден над полем прямо во время неё, а нажатие ставит его в поле вместо голосового (`composer_words.go`). |
 | Кружки (видеосообщения) | ✅ | [td] | Запись до минуты из композера: кнопка микрофона переключается на камеру (`ui/composer_round.go`, `pkg/roundvideo`), камеру можно сменить во время записи, перед отправкой — просмотреть. На десктопе нужен FFmpeg, на Android запись идёт системными кодеками. На Haiku камеры нет. Подробно — [ROUND_VIDEO.md](ROUND_VIDEO.md). |
 | Отправка GRAM из чата | 🟡 | [td] | Пункт меню вложений открывает диалог перевода пользователю с опубликованным адресом кошелька (`ui/composer_wallet.go`, `tgstore/wallet_chat.go`). Есть спонсируемые Telegram переводы (раздел 14). |
 | Боты: клавиатуры, команды, inline | 🟡 | [td] | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Запрос «@bot запрос» открывает список или галерею с предпросмотром медиа и контекстным меню. Кнопки переключения работают. По «@» видны недавние боты из рейтинга Telegram. |
@@ -710,7 +710,10 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
   сердца, шестиугольника или скруглённого квадрата.
   Запись — в разделе 4.
   [Расшифровка голосовых и кружков](LAYER_239.md#server-transcription)
-  доступна по кнопке рядом с записью.
+  доступна по кнопке рядом с записью. С загруженной моделью её можно
+  поручить устройству ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#speech-recognition)):
+  без Premium, без недельного лимита и в секретных чатах. Настоящая модель
+  проверена на русской и английской речи; в живом аккаунте — пока нет.
   **Не сделано против tdesktop:** беззвучный автоповтор в чате.
 - **Внешний плеер** ✅ [own]: mpv, VLC или окно браузера Mini Apps
   (`pkg/player`: MPV/VLC/Chromium-Kind, IPC вместо перезапуска аргументами);
