@@ -374,6 +374,10 @@ func tellSendFailure(source any, toast func(string), l localization.Catalog) {
 		toast(l.T("schedule.invalid"))
 	case f.Secret:
 		toast(l.T("history.forward_secret_failed") + ". " + mediaErrorText(errors.New(f.Text)))
+	case f.Pin:
+		toast(l.Format("pinned.failed", map[string]string{"error": mediaErrorText(errors.New(f.Text))}))
+	case f.Unpin:
+		toast(l.Format("undo.unpin_failed", map[string]string{"error": mediaErrorText(errors.New(f.Text))}))
 	case f.AsFile:
 		toast(l.T("composer.sent_as_file"))
 	default:

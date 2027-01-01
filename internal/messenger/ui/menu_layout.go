@@ -73,7 +73,7 @@ func navigationID(e drawerEntry) string {
 	return ""
 }
 
-var messageActionIDs = [menuActions]string{"reply", "edit", "pin", "pin", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "statistics", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing", "send_now", "reschedule", "attach_file", "replace_file", "add_files", "detach_file"}
+var messageActionIDs = [menuActions]string{"reply", "edit", "pin", "pin", "pin", "unpin_selected", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "statistics", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing", "send_now", "reschedule", "attach_file", "replace_file", "add_files", "detach_file"}
 
 func (p *chatPage) messageActionID(a menuAction) string {
 	return messageActionIDs[a]

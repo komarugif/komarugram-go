@@ -1944,6 +1944,7 @@
 "menu.music_removed" = "Audio removed from your Profile.";
 "menu.music_saved" = "Audio added to your Profile.";
 "menu.pin" = "Pin";
+"menu.pin_selected" = "Pin selected";
 "menu.private_link" = "This link will only work for members of this chat.";
 "menu.reacted#one" = "{count} Reacted";
 "menu.reacted#other" = "{count} Reacted";
@@ -1961,6 +1962,7 @@
 "menu.translate" = "Translate";
 "menu.translate_selected" = "Translate Selected Text";
 "menu.unpin" = "Unpin";
+"menu.unpin_selected" = "Unpin selected";
 
 "menus.attachment" = "Attachment menu";
 "menus.bank_card" = "Bank card menu";
@@ -2086,17 +2088,27 @@
 "phone.not_telegram" = "This number is not on Telegram";
 "phone.profile" = "View profile";
 
+"pinned.all" = "Pinned messages";
 "pinned.both" = "Also pin for {user}";
 "pinned.failed" = "Could not pin: {error}";
 "pinned.hide" = "Don't show pinned messages";
+"pinned.list#one" = "{count} pinned message";
+"pinned.list#other" = "{count} pinned messages";
+"pinned.list_failed" = "Could not load the pinned messages";
+"pinned.none" = "No pinned messages";
 "pinned.notify" = "Notify all members";
+"pinned.pinning" = "Pinning, {count} left";
 "pinned.previous" = "Previous message";
 "pinned.sure" = "Would you like to pin this message?";
 "pinned.sure_group" = "Pin this message in the group?";
+"pinned.sure_many#one" = "Would you like to pin {count} message?";
+"pinned.sure_many#other" = "Would you like to pin {count} messages?";
 "pinned.sure_old" = "Do you want to pin an older message while leaving a more recent one pinned?";
 "pinned.title" = "Pinned message";
 "pinned.unpin_all#one" = "Unpin {count} message";
 "pinned.unpin_all#other" = "Unpin all {count} messages";
+"pinned.unpinning" = "Unpinning, {count} left";
+"pinned.waiting" = "Telegram asks to wait {time}, {count} left";
 
 "player.ask" = "Open videos in?";
 "player.ask_body" = "Both {first} and {second} are installed. You can change this later in Settings, under External integrations.";
@@ -2427,6 +2439,15 @@
 "proxy.title" = "Proxy";
 "proxy.websocket" = "Telegram over WebSocket";
 "proxy.websocket_hint" = "Like a visit to web.telegram.org";
+"queue.cancel_forwards" = "Cancel forwarding";
+"queue.cancel_pins" = "Cancel pinning";
+"queue.cancel_unpins" = "Cancel unpinning";
+"queue.cancelled" = "Cancelled. Not done: {count}";
+"queue.forwards" = "Forwarding: {done} of {total}";
+"queue.pins" = "Pinning: {done} of {total}";
+"queue.takes" = "About {time} left";
+"queue.unpins" = "Unpinning: {done} of {total}";
+"queue.waiting" = "Waiting {time} for Telegram";
 "reacted.all" = "All";
 "reacted.failed" = "Could not load the list";
 

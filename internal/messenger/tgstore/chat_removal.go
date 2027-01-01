@@ -363,7 +363,11 @@ func (s *Store) dropHistory(chat int64, upTo int) {
 	delete(c.views, chat)
 	delete(c.reveals, chat)
 	delete(c.unrevealed, chat)
-	delete(c.pinned, chat)
+	for of := range c.pinned {
+		if c.pinsOf(of).chat == chat {
+			delete(c.pinned, of)
+		}
+	}
 	for key, l := range c.lookups {
 		if key.ChatID == chat && int(key.MessageID) <= upTo {
 			l.state, l.msg = model.LookupGone, model.Message{}

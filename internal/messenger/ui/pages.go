@@ -86,6 +86,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		case selection.layoutJournal(gtx, c, l):
 			selection.over = pageOverJournal
 			return layout.Dimensions{Size: size}
+		case selection.layoutPinnedList(gtx, c, l):
+			selection.over = pageOverPinned
+			return layout.Dimensions{Size: size}
 		case selection.layoutEdits(gtx, c, l):
 			selection.over = pageOverEdits
 			return layout.Dimensions{Size: size}

@@ -725,6 +725,7 @@
 "menu.music_removed" = "lng_saved_music_removed";
 "menu.music_saved" = "lng_saved_music_added";
 "menu.pin" = "lng_context_pin_msg";
+"menu.pin_selected" = "lng_context_pin_selected";
 "menu.private_link" = "lng_context_about_private_link";
 "menu.reacted" = "lng_context_seen_reacted";
 "menu.reply" = "lng_context_reply_msg";
@@ -733,6 +734,7 @@
 "menu.translate" = "lng_context_translate";
 "menu.translate_selected" = "lng_context_translate_selected";
 "menu.unpin" = "lng_context_unpin_msg";
+"menu.unpin_selected" = "lng_context_unpin_selected";
 
 "miniapp.phone" = "lng_bot_share_phone";
 "miniapp.phone_share" = "lng_bot_share_phone_confirm";
@@ -778,12 +780,15 @@
 "phone.not_telegram" = "lng_menu_not_contact";
 "phone.profile" = "lng_context_view_profile";
 
+"pinned.all" = "lng_settings_events_pinned";
 "pinned.both" = "lng_pinned_also_for_other";
 "pinned.hide" = "lng_pinned_hide_all";
+"pinned.list" = "lng_pinned_messages_title";
 "pinned.notify" = "lng_pinned_notify";
 "pinned.previous" = "lng_pinned_previous";
 "pinned.sure" = "lng_pinned_pin_sure";
 "pinned.sure_group" = "lng_pinned_pin_sure_group";
+"pinned.sure_many" = "lng_pinned_pin_many_sure";
 "pinned.sure_old" = "lng_pinned_pin_old_sure";
 "pinned.title" = "lng_pinned_message";
 "pinned.unpin_all" = "lng_pinned_unpin_all";

@@ -123,7 +123,11 @@ func TestThreadMenu(t *testing.T) {
 			t.Errorf("topic %t: the beginning is at %d+%d", topic, pos.First, pos.Offset)
 		}
 
-		// With its items hidden in the settings the button is not there.
+		// With its items hidden in the settings the button is not there; the
+		// bar of a topic's pinned messages has one of the same name.
+		if err := h.a.store.(model.MessageUnpinner).UnpinMessages(t.Context(), p.chat, nil); err != nil {
+			t.Fatal(err)
+		}
 		p.menus = func() preferences.Menus {
 			return preferences.Menus{menuChatHeader: {Hidden: []string{chatHeaderActionID(chatMenuBeginning)}}}
 		}

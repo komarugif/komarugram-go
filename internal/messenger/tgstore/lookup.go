@@ -32,9 +32,11 @@ type lookup struct {
 // the cache under its own key for offline use.
 func (s *Store) LookupMessage(chat int64, id model.MessageID) (model.Message, model.LookupState) {
 	c := s.history
-	key := model.MessageKey{AccountID: c.account, ChatID: chat, MessageID: id}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A thread's messages are its group's.
+	chat, _ = c.threadChat(chat)
+	key := model.MessageKey{AccountID: c.account, ChatID: chat, MessageID: id}
 	if c.lookups == nil {
 		c.lookups = map[model.MessageKey]*lookup{}
 	}

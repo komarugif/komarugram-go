@@ -696,6 +696,17 @@ type PinnedSource interface {
 	HidePinned(chat int64) (undo func())
 }
 
+// PinnedListSource is a PinnedSource that shows the pinned messages of a chat
+// as a history of their own.
+type PinnedListSource interface {
+	// OpenPinnedList returns the chat whose history has the pinned messages
+	// of chat, which may be a topic's, loaded around message at, or from the
+	// newest for 0. What is asked of the chat is asked of the one the
+	// messages are in, and its pinned messages are those of chat. 0: there
+	// is no such list.
+	OpenPinnedList(chat int64, at MessageID) int64
+}
+
 // PinOptions are what goes with pinning a message.
 type PinOptions struct {
 	// Silent: the members are not notified.
@@ -709,7 +720,23 @@ type MessagePinner interface {
 	// CanPin tells whether message id of chat may be pinned by the account,
 	// and is not. One whose unpinning can be undone may not.
 	CanPin(chat int64, id MessageID) bool
-	PinMessage(ctx context.Context, chat int64, id MessageID, o PinOptions) error
+	// PinMessages pins ids, oldest first, with one notification for them all.
+	// They may wait in a queue, and show pinned meanwhile: it returns once the
+	// first was pinned, refused or put off, and a refusal later is told as a
+	// SendFailure.
+	PinMessages(ctx context.Context, chat int64, ids []MessageID, o PinOptions) error
+}
+
+// PinsLeft is what of a chat's messages waits to be pinned and unpinned.
+type PinsLeft struct {
+	Pin, Unpin int
+	// Until is when it goes on, where Telegram asked to wait.
+	Until time.Time
+}
+
+// PinQueue is a Store whose messages are pinned one after another.
+type PinQueue interface {
+	PinsQueued(chat int64) PinsLeft
 }
 
 // MessageUnpinner is a Store that takes messages off the pinned ones of a
@@ -722,6 +749,7 @@ type MessageUnpinner interface {
 	// there are none, while unpinning them can be undone. What it returns
 	// shows them again, and is called when they are unpinned too.
 	WithholdPinned(chat int64, ids []MessageID) (release func())
-	// UnpinMessages unpins ids, or all of the chat's when there are none.
+	// UnpinMessages unpins ids, or all of the chat's when there are none, as
+	// PinMessages pins.
 	UnpinMessages(ctx context.Context, chat int64, ids []MessageID) error
 }

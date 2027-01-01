@@ -44,13 +44,44 @@ func (s *Store) withholding(release func()) func() {
 	}
 }
 
-// withhold takes what is withheld from h, a copy of a history or a thread's.
-// The caller holds c.mu.
-func (c *conversation) withhold(chat int64, h *model.History) {
+// withhold takes what is withheld from h, a copy of a history or a thread's;
+// whole tells that it has its messages, none where none changed since they were
+// read. The caller holds c.mu.
+func (c *conversation) withhold(chat int64, h *model.History, whole bool) {
+	t, loaded := c.threads[chat], c.histories[chat]
 	if real, _ := c.threadChat(chat); real != 0 {
 		chat = real
 	}
 	c.withheld.History(chat, h)
+	if t == nil || t.pins == 0 {
+		return
+	}
+	// A list of pinned messages is as it will be once what is asked is done.
+	asked := c.asked(pinScope{of: t.pins, chat: t.group, top: t.top})
+	unpinned := func(id model.MessageID) bool {
+		return asked.unpins(id) || c.withheld.HidesPin(model.MessageKey{AccountID: c.account, ChatID: t.group, MessageID: id})
+	}
+	has := map[model.MessageID]bool{}
+	for _, m := range loaded.Messages {
+		has[m.Key.MessageID] = true
+		if unpinned(m.Key.MessageID) && h.Count > 0 {
+			h.Count--
+		}
+	}
+	var add []model.Message
+	for _, id := range asked.pins() {
+		if has[id] || unpinned(id) {
+			continue
+		}
+		h.Count++
+		if m, ok := c.messageKnown(model.MessageKey{AccountID: c.account, ChatID: t.group, MessageID: id}); ok && !outsidePage(loaded, id) {
+			add = append(add, m)
+		}
+	}
+	if whole {
+		h.Messages = slices.DeleteFunc(slices.Clone(h.Messages), func(m model.Message) bool { return unpinned(m.Key.MessageID) })
+		h.Messages = dedupe(append(h.Messages, add...))
+	}
 }
 
 // lastNotWithheld is the preview of the newest message of chat left, where

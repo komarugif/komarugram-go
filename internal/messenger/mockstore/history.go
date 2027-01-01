@@ -62,6 +62,9 @@ func (s *Store) Reveal(chat int64, id model.MessageID) {
 }
 func (s *Store) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
 func (s *Store) History(chat int64) model.History {
+	if h, ok := s.pinnedHistory(chat); ok {
+		return h
+	}
 	h := s.history(chat)
 	s.withheld.History(chat, &h)
 	return h

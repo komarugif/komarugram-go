@@ -18,16 +18,19 @@ import (
 type pinning struct {
 	*mockstore.Store
 	options []model.PinOptions
+	left    model.PinsLeft
 	refuse  error
 }
 
-func (s *pinning) PinMessage(ctx context.Context, chat int64, id model.MessageID, o model.PinOptions) error {
+func (s *pinning) PinMessages(ctx context.Context, chat int64, ids []model.MessageID, o model.PinOptions) error {
 	if s.refuse != nil {
 		return s.refuse
 	}
 	s.options = append(s.options, o)
-	return s.Store.PinMessage(ctx, chat, id, o)
+	return s.Store.PinMessages(ctx, chat, ids, o)
 }
+
+func (s *pinning) PinsQueued(int64) model.PinsLeft { return s.left }
 
 func TestPinMessage(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", pinMessageFlow) }
 

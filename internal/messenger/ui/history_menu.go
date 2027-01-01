@@ -40,6 +40,8 @@ const (
 	actionEdit
 	actionPin
 	actionUnpin
+	actionPinSelected
+	actionUnpinSelected
 	actionCopySelected
 	actionCopyText
 	actionCopyLink
@@ -362,11 +364,22 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
 	}
-	if !selected {
+	if p.pins != nil && !selected {
+		out = append(out, actionJournalShow)
+	}
+	if !selected || len(p.selection.selected) == 1 {
 		if len(p.pinnedParts(parts)) > 0 {
 			out = append(out, actionUnpin)
 		} else if p.pinnable(parts) != 0 {
 			out = append(out, actionPin)
+		}
+	} else {
+		pin, unpin := p.pinSelection()
+		if len(pin) > 0 {
+			out = append(out, actionPinSelected)
+		}
+		if len(unpin) > 0 {
+			out = append(out, actionUnpinSelected)
 		}
 	}
 	if !selected {
@@ -450,7 +463,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	}
 	// Without read receipts, a message is read when asked, as AyuGram's
 	// Read Message does.
-	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 {
+	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 && p.pins == nil {
 		out = append(out, actionRead)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -694,10 +707,19 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		p.pollStop.ask(m)
 	case actionPin:
 		if id := p.pinnable(parts); id != 0 {
-			p.askPin(id)
+			p.askPin([]model.MessageID{id}, p.selection.selected[m.Key.MessageID])
 		}
 	case actionUnpin:
 		if ids := p.pinnedParts(parts); len(ids) > 0 {
+			p.unpin(ids, l)
+		}
+	case actionPinSelected:
+		if ids, _ := p.pinSelection(); len(ids) > 0 {
+			p.askPin(ids, true)
+		}
+	case actionUnpinSelected:
+		if _, ids := p.pinSelection(); len(ids) > 0 {
+			p.clearSelection()
 			p.unpin(ids, l)
 		}
 	case actionForward:
@@ -733,7 +755,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionReacted:
 		p.reacted.open(p, m)
 	case actionJournalShow:
-		if id := journalTarget(m); id != 0 && p.showJournal != nil {
+		if p.pins != nil {
+			p.pins.goTo = m.Key.MessageID
+			p.invalidate()
+		} else if id := journalTarget(m); id != 0 && p.showJournal != nil {
 			p.showJournal(id)
 		}
 	case actionEdits:
@@ -876,6 +901,10 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("menu.pin")
 	case actionUnpin:
 		return l.T("menu.unpin")
+	case actionPinSelected:
+		return l.T("menu.pin_selected")
+	case actionUnpinSelected:
+		return l.T("menu.unpin_selected")
 	case actionForward:
 		return l.T("menu.forward")
 	case actionForwardSelected:
@@ -979,7 +1008,7 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRetract
 	case actionStopPoll:
 		return iconStopPoll
-	case actionPin, actionUnpin:
+	case actionPin, actionUnpin, actionPinSelected, actionUnpinSelected:
 		return iconPinMenu
 	case actionForward, actionForwardSelected:
 		return iconForward

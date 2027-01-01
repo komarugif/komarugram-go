@@ -31,7 +31,7 @@ type pinnedMenu struct {
 // may not, or there is nowhere to offer to undo it.
 func (p *chatPage) unpinner() model.MessageUnpinner {
 	u, ok := p.source.(model.MessageUnpinner)
-	if !ok || p.undo == nil || p.thread || p.threadRoot != 0 || p.queue != nil || p.templates != nil || !u.CanUnpin(p.chat, 0) {
+	if !ok || p.undo == nil || !p.showsPins() || !u.CanUnpin(p.chat, 0) {
 		return nil
 	}
 	return u

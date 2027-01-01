@@ -499,21 +499,21 @@
 "chat_selection.block" = "Заблокировать выбранных";
 "chat_selection.block_sure#few" = "Заблокировать {count} выбранных пользователей? Они больше не смогут писать вам и добавлять вас в группы.";
 "chat_selection.block_sure#one" = "Заблокировать {count} выбранного пользователя? Они больше не смогут писать вам и добавлять вас в группы.";
-"chat_selection.block_sure#other" = "Заблокировать {count} выбранных пользователей? Они больше не смогут писать вам и добавлять вас в группы.";
+"chat_selection.block_sure#many" = "Заблокировать {count} выбранных пользователей? Они больше не смогут писать вам и добавлять вас в группы.";
 "chat_selection.bots" = "Остановить и заблокировать выбранных ботов";
 "chat_selection.clear_sure#few" = "Очистить историю в {count} выбранных чатах? Это действие нельзя отменить.";
 "chat_selection.clear_sure#one" = "Очистить историю в {count} выбранном чате? Это действие нельзя отменить.";
-"chat_selection.clear_sure#other" = "Очистить историю в {count} выбранных чатах? Это действие нельзя отменить.";
+"chat_selection.clear_sure#many" = "Очистить историю в {count} выбранных чатах? Это действие нельзя отменить.";
 "chat_selection.delete_sure#few" = "Удалить {count} выбранных чата? Это действие нельзя отменить.";
 "chat_selection.delete_sure#one" = "Удалить {count} выбранный чат? Это действие нельзя отменить.";
-"chat_selection.delete_sure#other" = "Удалить {count} выбранных чатов? Это действие нельзя отменить.";
+"chat_selection.delete_sure#many" = "Удалить {count} выбранных чатов? Это действие нельзя отменить.";
 "chat_selection.failed" = "Не удалось выполнить действие для всех чатов. {error}";
 "chat_selection.leave_sure#few" = "Удалить {count} выбранных чата и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
 "chat_selection.leave_sure#one" = "Удалить {count} выбранный чат и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
-"chat_selection.leave_sure#other" = "Удалить {count} выбранных чатов и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
+"chat_selection.leave_sure#many" = "Удалить {count} выбранных чатов и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
 "chat_selection.selected#few" = "Выбрано {count} чата";
 "chat_selection.selected#one" = "Выбран {count} чат";
-"chat_selection.selected#other" = "Выбрано {count} чатов";
+"chat_selection.selected#many" = "Выбрано {count} чатов";
 "chat_selection.separate" = "Чаты, которыми вы владеете, и историю, которую можно удалить только для всех, нужно обрабатывать по отдельности.";
 
 "chat_search.close" = "Закрыть поиск";
@@ -2092,6 +2092,7 @@
 "menu.music_removed" = "Аудио удалено из Вашего профиля.";
 "menu.music_saved" = "Аудио добавлено в Ваш профиль.";
 "menu.pin" = "Закрепить";
+"menu.pin_selected" = "Закрепить выбранные";
 "menu.private_link" = "Эта ссылка будет работать только для участников чата.";
 "menu.reacted#few" = "{count} реакции";
 "menu.reacted#many" = "{count} реакций";
@@ -2110,6 +2111,7 @@
 "menu.translate" = "Перевести";
 "menu.translate_selected" = "Перевести выделенное";
 "menu.unpin" = "Открепить";
+"menu.unpin_selected" = "Открепить выбранные";
 
 "menus.attachment" = "Меню вложений";
 "menus.bank_card" = "Меню банковской карты";
@@ -2235,18 +2237,30 @@
 "phone.not_telegram" = "Этого номера нет в Telegram";
 "phone.profile" = "Открыть профиль";
 
+"pinned.all" = "Закреплённые сообщения";
 "pinned.both" = "Также закрепить для {user}";
 "pinned.failed" = "Не удалось закрепить: {error}";
 "pinned.hide" = "Не показывать закреплённые";
+"pinned.list#few" = "{count} закреплённых сообщения";
+"pinned.list#one" = "{count} закреплённое сообщение";
+"pinned.list#many" = "{count} закреплённых сообщений";
+"pinned.list_failed" = "Не удалось загрузить закреплённые сообщения";
+"pinned.none" = "Закреплённых сообщений нет";
 "pinned.notify" = "Уведомить всех участников";
+"pinned.pinning" = "Закрепляю, осталось {count}";
 "pinned.previous" = "Предыдущее сообщение";
 "pinned.sure" = "Закрепить это сообщение?";
 "pinned.sure_group" = "Закрепить это сообщение в группе?";
+"pinned.sure_many#few" = "Закрепить {count} сообщения?";
+"pinned.sure_many#one" = "Закрепить {count} сообщение?";
+"pinned.sure_many#many" = "Закрепить {count} сообщений?";
 "pinned.sure_old" = "Закрепить старое сообщение? Более новое тоже останется закреплённым.";
 "pinned.title" = "Закреплённое сообщение";
 "pinned.unpin_all#few" = "Открепить все {count} сообщения";
 "pinned.unpin_all#one" = "Открепить {count} сообщение";
-"pinned.unpin_all#other" = "Открепить все {count} сообщений";
+"pinned.unpin_all#many" = "Открепить все {count} сообщений";
+"pinned.unpinning" = "Открепляю, осталось {count}";
+"pinned.waiting" = "Telegram просит подождать {time}, осталось {count}";
 
 "player.ask" = "Чем открывать видео?";
 "player.ask_body" = "Установлены {first} и {second}. Выбор можно изменить в Настройках, в разделе «Внешние интеграции».";
@@ -2597,6 +2611,15 @@
 "proxy.title" = "Прокси";
 "proxy.websocket" = "Telegram через WebSocket";
 "proxy.websocket_hint" = "Как заход на web.telegram.org";
+"queue.cancel_forwards" = "Отменить пересылку";
+"queue.cancel_pins" = "Отменить закрепление";
+"queue.cancel_unpins" = "Отменить открепление";
+"queue.cancelled" = "Отменено. Не выполнено: {count}";
+"queue.forwards" = "Пересылка: {done} из {total}";
+"queue.pins" = "Закрепление: {done} из {total}";
+"queue.takes" = "Ещё примерно {time}";
+"queue.unpins" = "Открепление: {done} из {total}";
+"queue.waiting" = "Ждём Telegram ещё {time}";
 "reacted.all" = "Все";
 "reacted.failed" = "Не удалось загрузить список";
 
@@ -3541,27 +3564,27 @@
 "undo.all_unpinned" = "Все сообщения откреплены";
 "undo.archived#few" = "{count} чата перемещены в архив";
 "undo.archived#one" = "{count} чат перемещён в архив";
-"undo.archived#other" = "{count} чатов перемещены в архив";
+"undo.archived#many" = "{count} чатов перемещены в архив";
 "undo.ban" = "Участник заблокирован";
 "undo.ban_lifted" = "Блокировка снята. Чтобы вернуться, нужно вступить заново.";
 "undo.channel_deleted" = "Канал удалён";
 "undo.chats_deleted#few" = "Удалено {count} чата";
 "undo.chats_deleted#one" = "Удалён {count} чат";
-"undo.chats_deleted#other" = "Удалено {count} чатов";
+"undo.chats_deleted#many" = "Удалено {count} чатов";
 "undo.failed" = "Не удалось отменить: {error}";
 "undo.file_removed" = "Файл убран";
 "undo.folder_removed" = "Папка «{folder}» удалена";
 "undo.group_deleted" = "Группа удалена";
 "undo.histories_cleared#few" = "История очищена в {count} чатах";
 "undo.histories_cleared#one" = "История очищена в {count} чате";
-"undo.histories_cleared#other" = "История очищена в {count} чатах";
+"undo.histories_cleared#many" = "История очищена в {count} чатах";
 "undo.message_unpinned" = "Сообщение откреплено";
 "undo.messages_deleted#few" = "Удалено {count} сообщения";
 "undo.messages_deleted#one" = "Удалено {count} сообщение";
-"undo.messages_deleted#other" = "Удалено {count} сообщений";
+"undo.messages_deleted#many" = "Удалено {count} сообщений";
 "undo.messages_unpinned#few" = "Откреплено {count} сообщения";
 "undo.messages_unpinned#one" = "Откреплено {count} сообщение";
-"undo.messages_unpinned#other" = "Откреплено {count} сообщений";
+"undo.messages_unpinned#many" = "Откреплено {count} сообщений";
 "undo.photo_removed" = "Фото убрано";
 "undo.pinned_hidden" = "Закреплённые сообщения скрыты";
 "undo.restrictions" = "Права участника ограничены";
@@ -3570,7 +3593,7 @@
 "undo.unpin_failed" = "Не удалось открепить: {error}";
 "undo.unpinned#few" = "Откреплено {count} чата";
 "undo.unpinned#one" = "Откреплён {count} чат";
-"undo.unpinned#other" = "Откреплено {count} чатов";
+"undo.unpinned#many" = "Откреплено {count} чатов";
 "undo.video_removed" = "Видео убрано";
 
 "uninstall.body" = "Будут удалены программа из папки %s, её ярлыки и запись в списке программ.";

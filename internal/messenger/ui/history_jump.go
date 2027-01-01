@@ -72,7 +72,7 @@ const (
 // chat's history is opened again where the store says, and a thread's, which
 // the store does not keep a viewport of, is put there when its load is over.
 func (p *chatPage) revealed(to jump) {
-	if p.threadRoot != 0 {
+	if p.threadRoot != 0 || p.pins != nil {
 		p.jump = to
 	} else {
 		p.forget()

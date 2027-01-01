@@ -213,7 +213,7 @@ func (s *Store) pruneEphemeral() {
 func (c *conversation) showEphemeral(chat int64, out []model.Message, loaded func(model.Message) bool) []model.Message {
 	real, root := c.threadChat(chat)
 	entries := c.ephemeral.byChat[real]
-	if len(entries) == 0 {
+	if t := c.threads[chat]; len(entries) == 0 || t != nil && t.pins != 0 {
 		return out
 	}
 	byID := make(map[int]*ephemeralEntry, len(entries))

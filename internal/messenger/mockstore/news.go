@@ -236,6 +236,7 @@ func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	from = s.realChat(from)
 	s.History(from)
 	s.History(to)
 	if !options.Schedule.IsZero() {

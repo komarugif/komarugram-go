@@ -153,11 +153,11 @@ func TestPinMessage(t *testing.T) {
 		t.Fatal("may pin", s.CanPin(chat, 12), s.CanPin(chat, 20), s.CanPin(chat, -3))
 	}
 	refusal = tgerr.New(400, "CHAT_ADMIN_REQUIRED")
-	if err := s.PinMessage(t.Context(), chat, 20, model.PinOptions{}); err == nil || len(s.PinnedMessages(chat)) != 0 {
+	if err := s.PinMessages(t.Context(), chat, []model.MessageID{20}, model.PinOptions{}); err == nil || len(s.PinnedMessages(chat)) != 0 {
 		t.Fatal("refused, pinned are", s.PinnedMessages(chat))
 	}
 	refusal = nil
-	if err := s.PinMessage(t.Context(), chat, 20, model.PinOptions{OnlyMe: true}); err != nil {
+	if err := s.PinMessages(t.Context(), chat, []model.MessageID{20}, model.PinOptions{OnlyMe: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !asked.PmOneside || asked.Silent || asked.Unpin || asked.ID != 20 {

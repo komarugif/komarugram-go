@@ -84,6 +84,8 @@ type chatList struct {
 	menuShown bool
 	menuTop   int
 	selection chatSelection
+	// queue tells of what goes to Telegram one after another.
+	queue queuePanel
 	// reorder drags the pinned chats into another order.
 	reorder pinReorder
 	// overlays says how the menus are drawn; nil draws them opaque. bd is
@@ -245,7 +247,7 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 	if s.section != sec {
 		s.reset()
 	}
-	if s.active() && s.update(gtx, l, catalog) {
+	if s.active() && s.update(gtx, l, catalog) || l.queue.update(gtx, catalog) {
 		return chatPick{}, false
 	}
 	l.search.hint = catalog.T("chat.search")
@@ -397,7 +399,8 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	}
 	visible := l.visible(sec, folders, chats, catalog)
 	l.selection.sync(sec, visible)
-	bottom := l.selection.height(gtx)
+	l.queue.sync(&l.toast, catalog)
+	bottom := max(l.selection.height(gtx), l.queue.height(gtx, l.selection.active()))
 	listGtx := gtx
 	listGtx.Constraints = layout.Exact(image.Pt(size.X, max(size.Y-headerHeight, 0)))
 	// The rows are recorded to be drawn again, blurred, behind whatever
@@ -551,6 +554,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	// Register presses for the rows of this frame, including the first frame after a folder switch.
 	l.menu.update(gtx, sec, visible, l.shown, &l.toast, catalog)
 	l.menuShown, l.menuTop = true, headerHeight
+	l.queue.layout(gtx, wdk.AnimationsEnabled(gtx), catalog)
 	l.selection.layout(gtx, l, catalog)
 	return layout.Dimensions{Size: size}
 }
@@ -565,6 +569,7 @@ func (l *chatList) layoutMenu(gtx layout.Context, origin image.Point, bd *blurBa
 	l.menu.layout(gtx, origin.Add(image.Pt(0, l.menuTop)), bd, catalog)
 	l.menu.folderChoice.layout(gtx, catalog)
 	l.selection.layoutMenu(gtx, origin)
+	l.queue.layoutMenu(gtx, origin)
 }
 
 // chatIndex is where the chat of id is in chats, -1 for nowhere.

@@ -236,6 +236,11 @@ type conversation struct {
 	lookups map[model.MessageKey]*lookup
 	// pinned are the chats' pinned messages.
 	pinned map[int64]*pinned
+	// pinLists are the lists of pinned messages opened, threads, by the chat
+	// or the topic they are of.
+	pinLists map[int64]int64
+	// pinQueue is what is to be pinned and unpinned.
+	pinQueue pinQueue
 	// forums are the topics of the forums opened.
 	forums map[int64]*forum
 	// live are the chats whose newest span (historycache.Span) reaches
@@ -332,6 +337,9 @@ func (s *Store) Configure(ctx context.Context, account, path string, p *security
 		return err
 	}
 	if err := s.restoreOutgoing(ctx); err != nil {
+		return err
+	}
+	if err := s.restorePins(ctx); err != nil {
 		return err
 	}
 	return s.restoreLocalCollections(ctx)
@@ -463,6 +471,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 }
 func (s *Store) Close() (err error) {
 	s.stopOutgoing()
+	s.stopPins()
 	s.stopOffline()
 	c := s.history
 	c.mu.Lock()
@@ -1084,7 +1093,7 @@ func (s *Store) History(chat int64) model.History {
 	if h := c.histories[chat]; h != nil {
 		out := *h
 		out.Messages = c.shownMessages(chat, h)
-		c.withhold(chat, &out)
+		c.withhold(chat, &out, true)
 		return out
 	}
 	return model.History{LoadingOlder: true}
@@ -1214,9 +1223,14 @@ func (s *Store) page(chat int64, dir int) {
 func (s *Store) resync(chat int64) {
 	c := s.history
 	c.mu.Lock()
+	c.missedPins(chat)
 	var ids, empty []int64
 	dropped := false
 	for id, h := range c.histories {
+		if t := c.threads[id]; t != nil && t.pins != 0 {
+			// It follows the pinned messages, asked for again.
+			continue
+		}
 		if isThread(id) {
 			if group, _ := c.threadChat(id); chat == 0 || group == chat {
 				if c.missedInThread(id, h) {
@@ -2645,6 +2659,7 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 // the chats whose last message was among them, with that message's ID.
 // A zero chat means IDs shared by private chats and basic groups.
 func (s *Store) deleteMessages(ctx context.Context, chat int64, ids []int) (map[int64]int, error) {
+	s.unpinDeleted(ctx, chat, ids)
 	return s.dropMessages(ctx, chat, ids, true)
 }
 
@@ -3069,7 +3084,7 @@ func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) 
 	} else {
 		out.Messages = nil
 	}
-	c.withhold(chat, &out)
+	c.withhold(chat, &out, changed)
 	return out, changed
 }
 

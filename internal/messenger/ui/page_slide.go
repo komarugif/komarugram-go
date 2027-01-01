@@ -48,6 +48,7 @@ const (
 	pageOverWelcome
 	pageOverJournal
 	pageOverStatsPost
+	pageOverPinned
 )
 
 // pagePath tells a page drawn: a section's, or a chat's with what is open

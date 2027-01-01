@@ -259,6 +259,11 @@ type chatPage struct {
 	welcome   welcomeView
 	templates *welcomeView   // only on the welcome page
 	queue     *scheduledView // only on the page displaying its parent's queue
+	// pinnedList is the list of the pinned messages, over the page, whose own
+	// page newPinnedPage makes; pins is set on that page alone.
+	pinnedList    pinnedListView
+	newPinnedPage func() *chatPage
+	pins          *pinnedListView
 	// over is what the last frame drew in place of the page.
 	over           pageOver
 	journalVisible func() bool
@@ -843,6 +848,10 @@ func (p *chatPage) Close() {
 		p.journal.close()
 		p.journal.page.Close()
 	}
+	if p.pinnedList.page != nil {
+		p.pinnedList.close()
+		p.pinnedList.page.Close()
+	}
 	if p.edits.page != nil {
 		p.edits.source.clear()
 		p.edits.page.Close()
@@ -1113,7 +1122,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	history, fresh := p.historySnapshot()
 	p.threadRoot = history.ThreadRoot
-	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
+	if (p.thread || p.pins != nil) && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
 		// The thread is read anew, as after updates missed: it opens at its
 		// end, not where the messages let go of were scrolled to.
 		p.restored = false
@@ -1175,6 +1184,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		chat := c.ID
 		if p.topic && p.topicForum != 0 {
 			chat = p.topicForum
+		}
+		if p.pins != nil {
+			chat = p.pins.paper
 		}
 		p.appearance.Update(chat, token.IsDarkColorSet(sc.Surface))
 	}
@@ -1566,7 +1578,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.source.LoadNewer(p.newerChat())
 	}
 	p.save(false)
-	if g, ok := p.source.(model.GhostStore); ok && (p.threadRoot == 0 || p.topic) {
+	if g, ok := p.source.(model.GhostStore); ok && p.pins == nil && (p.threadRoot == 0 || p.topic) {
 		// What the history shows is read, if Ghost allows telling that.
 		if id := p.bottomMessage(); id > 0 {
 			if !p.list.Position.BeforeEnd && !history.HasNewer {

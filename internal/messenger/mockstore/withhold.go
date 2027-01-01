@@ -24,7 +24,7 @@ func (s *Store) WithholdRemoval(plan model.RemovalPlan) (model.RemovalPlan, func
 
 // WithholdMessages implements model.Withholder.
 func (s *Store) WithholdMessages(chat int64, ids []model.MessageID) func() {
-	return s.withholding(s.withheld.Messages(chat, ids))
+	return s.withholding(s.withheld.Messages(s.realChat(chat), ids))
 }
 
 // WithholdFolder implements model.FolderWithholder.

@@ -220,7 +220,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	}
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
 		if m.MigratedID == 0 {
-			p.jumpPending = m.ReplyToMessageID
+			p.followReply(m.ReplyToMessageID)
 		} else if id := previousRow(m.ReplyToMessageID); p.messageIndex(id) >= 0 {
 			p.jumpPending = id
 		}

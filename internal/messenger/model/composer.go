@@ -279,6 +279,38 @@ type OutboxStore interface {
 	CancelOutgoing(MessageKey)
 }
 
+// QueueKind is what goes one after another, with pauses between.
+type QueueKind uint8
+
+const (
+	// QueueForwards: messages sent to several chats together.
+	QueueForwards QueueKind = iota
+	QueuePins
+	QueueUnpins
+	QueueKinds
+)
+
+// QueueWork is how far what was asked for got.
+type QueueWork struct {
+	Kind QueueKind
+	// Left of Total are to be done yet, which takes Takes unless Telegram has
+	// them wait; Until is when they go on, where it does.
+	Left, Total int
+	Takes       time.Duration
+	Until       time.Time
+}
+
+// WorkQueue is a Store that does one after another what Telegram takes no
+// faster.
+type WorkQueue interface {
+	// QueuedWork is what is left of each kind. It is asked in frames.
+	QueuedWork() []QueueWork
+	// CancelQueued calls off what is left of kind, and returns how many.
+	// What is asked of Telegram just then may be done still. It writes to the
+	// disk.
+	CancelQueued(kind QueueKind) int
+}
+
 // ErrNoFFprobe is why a video cannot be sent as one here: nothing can tell its
 // size and length.
 var ErrNoFFprobe = errors.New("could not inspect video; install ffprobe or attach it as a file")
@@ -298,6 +330,8 @@ type SendFailure struct {
 	AsFile bool
 	// Secret says it was a copy of a message for a secret chat.
 	Secret bool
+	// Pin and Unpin say it was a message to pin, or to unpin.
+	Pin, Unpin bool
 }
 
 // SendFailureSource tells of messages that failed, which the queue accepted long

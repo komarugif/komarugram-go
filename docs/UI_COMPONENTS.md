@@ -1370,6 +1370,13 @@ settings with it off are read with the three off
   list's `toast` without asking the store, and a store's failure comes back to
   the toast on the next frame. A pinned chat with nothing unread draws
   `drawPin` where its counter would be.
+- **Queue panel** (`chatlist_queue.go`): in the place of the bar of the
+  chats selected, which it makes way for, how far went what the store does one
+  after another (`model.WorkQueue`: messages sent to several chats, pins and
+  unpins), for how long Telegram has it wait, and a button that calls the rest
+  off: a row for each kind. In the column of avatars it is a ring that opens a
+  menu. One alone is not told of until it waits. `cmd/render-all -only
+  '^queue-panel$'` renders it.
 - **Selecting chats** (`chatlist_selection.go`, `chatlist_batch.go`,
   `chatlist_confirm.go`): choose Select chats from a row's menu or click
   with Ctrl (Command on macOS) or Shift. While selecting, a click toggles
@@ -1970,10 +1977,25 @@ settings with it off are read with the three off
 - **Pinned bar** (`pinned_bar.go`): under the chat's header, the latest
   pinned message above the history's bottom (`model.PinnedSource`); a click
   goes to it and shows the one before, as Telegram Desktop's does. Its line
-  has a segment for each pinned message, up to four. Its button hides it, or
-  opens the menu that unpins (`unpin.go`) where the account may. A message is
-  pinned from its menu, after a question (`pinDialog`, `pin_message.go`);
-  `cmd/render-all -only '^(pin-message|undo-unpin)'` renders both.
+  has a segment for each pinned message, up to four; before the text is the
+  picture of what the message carries, as in the list of chats, and after it
+  the button of a bot's message that has one alone. A right click goes to the
+  next pinned message. Its button hides it, or opens the menu that unpins
+  (`unpin.go`) where the account may, and with several pinned another one opens
+  the list of them. A message is pinned from its menu, up to 20 selected at
+  once, after a question (`pinDialog`, `pin_message.go`); those that wait in
+  the store's queue show pinned already, and the bar tells in its title how
+  many are left (`pinsLeft`, `model.PinQueue`). A topic has a bar
+  and a list of its own.
+- **List of pinned messages** (`pinned_list.go`): a page over the chat's or
+  the topic's (`overlayView`), a whole `chatPage` without a composer, whose
+  history the store makes of the pinned messages (`model.PinnedListSource`).
+  Under it a button unpins them all, or hides them where the account may not;
+  it closes with the last of them. Only on its page `chatPage.pins` is set.
+  A page over a page over a chat is found by `chatPage.pageOver` and `top`:
+  the list may have the edits of a message over it.
+  `cmd/render-all -only '^(pin|undo-unpin)'` renders the bar, the list and the
+  questions.
 - **Composer's bar** (`composer_bar.go`): as tall as the text of its field,
   56 dp with one line and a line more with each, in the floating composer and
   the classic one. Over a limit the text scrolls: 224 dp of text, as in

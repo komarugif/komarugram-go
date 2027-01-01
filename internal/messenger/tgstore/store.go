@@ -62,7 +62,9 @@ type Store struct {
 	emojiPaid          sync.Map
 	secretForwards     secretForwards
 	// sendFailure is the last message that failed, until it is told.
-	sendFailure     atomic.Pointer[model.SendFailure]
+	sendFailure atomic.Pointer[model.SendFailure]
+	// paced is what is left to send to several chats; nil for nothing.
+	paced           atomic.Pointer[model.QueueWork]
 	localMessagesMu sync.Mutex
 	// localEmojiIDs are, by chat, the messages the cache keeps local emoji
 	// of (hasLocalEmoji); localEmojiMu guards them.
@@ -258,6 +260,7 @@ func (s *Store) Load(ctx context.Context, api *tg.Client) error {
 	s.goLoadStories(ctx, api)
 	s.refreshScheduledQueues()
 	s.startOutgoing()
+	s.startPins()
 	return nil
 }
 

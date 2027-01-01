@@ -100,11 +100,14 @@ func (s *Store) deleteUpTo(ctx context.Context, chat int64, topic, limit int) er
 		if top := c.top[chat]; top > 0 && top <= limit {
 			ids = append(ids, top)
 		}
-		if pins := c.pinned[chat]; pins != nil {
-			for _, id := range pins.IDs {
-				if id > 0 && int(id) <= limit {
-					ids = append(ids, int(id))
-				}
+	}
+	for of, pins := range c.pinned {
+		if scope := c.pinsOf(of); scope.chat != chat || scope.top != topic {
+			continue
+		}
+		for _, id := range pins.IDs {
+			if id > 0 && int(id) <= limit {
+				ids = append(ids, int(id))
 			}
 		}
 	}

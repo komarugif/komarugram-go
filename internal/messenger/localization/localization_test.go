@@ -61,6 +61,23 @@ func TestEveryKeyHasRussian(t *testing.T) {
 	}
 }
 
+// A count has a Russian text whatever its form: with one missing, as "many"
+// written "other", 7 messages were told in English.
+func TestRussianCounts(t *testing.T) {
+	russian := bundleFor(Russian).get()
+	for key := range russian {
+		base, _, counted := strings.Cut(key, "#")
+		if !counted || russian[base] != "" {
+			continue
+		}
+		for _, form := range []string{"one", "few", "many"} {
+			if russian[base+"#"+form] == "" {
+				t.Errorf("%s has no form %q", base, form)
+			}
+		}
+	}
+}
+
 func TestParseStrings(t *testing.T) {
 	src := "// comment\n\n\"a\" = \"plain\";\n  \"b\"=\"say \\\"hi\\\"\\n\\\\\" ;\n\"c\" = \"x\"\n\"d\" = \"y\";\n"
 	got, err := parseStrings(src)

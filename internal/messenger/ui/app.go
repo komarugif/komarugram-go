@@ -433,6 +433,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.selection = &a.chats.selection
 	a.chats.selection.take = a.takeChats
+	a.chats.queue.source, _ = store.(model.WorkQueue)
+	a.chats.queue.invalidate = w.Invalidate
 	a.chats.menu.pinnedOrder, a.chats.menu.unpinned, a.chats.menu.archived = a.pinnedOrder, a.chatsUnpinned, a.chatsArchived
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
 	if a.chats.menu.folderStore != nil {
@@ -1296,6 +1298,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 	}
 	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
+	p.newPinnedPage = func() *chatPage { return a.newPinnedPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
 		// What plays among the versions of a message is of that message.
 		m = m.Original()
@@ -1389,6 +1392,18 @@ func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store mo
 	return e
 }
 
+// newPinnedPage is the page of the list of p's pinned messages, which opens
+// what p does.
+func (a *App) newPinnedPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
+	e := a.newChatPage(source, store, w)
+	// Nothing is written here.
+	e.composer = nil
+	e.openSender, e.openReturning, e.openComments = p.openSender, p.openReturning, p.openComments
+	e.openMusic, e.openArticle, e.openSourceWindow = p.openMusic, p.openArticle, p.openSourceWindow
+	e.sendGift, e.boosts = p.sendGift, p.boosts
+	return e
+}
+
 // chatPages are the pages of chats the window has: the chat's, its comments'
 // or topic's, and the histories of edits open over them.
 func (a *App) chatPages() []*chatPage {
@@ -1397,9 +1412,8 @@ func (a *App) chatPages() []*chatPage {
 		if p == nil {
 			continue
 		}
-		out = append(out, p)
-		if top := p.top(); top != p {
-			out = append(out, top)
+		for ; p != nil; p = p.pageOver() {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -1417,6 +1431,9 @@ func (a *App) editsOver() *chatPage {
 	}
 	if p == nil || p.top() == p {
 		return nil
+	}
+	for p.pageOver().pageOver() != nil {
+		p = p.pageOver()
 	}
 	return p
 }
