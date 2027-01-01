@@ -199,7 +199,7 @@ from a post translated.
 
 | Area | Next check or change |
 | --- | --- |
-| Undo | Telegram Desktop also undoes deleting topics, contacts and chat links, which the client cannot delete yet. Messages can be unpinned, not pinned. |
+| Undo | Telegram Desktop also undoes deleting topics, contacts and chat links, which the client cannot delete yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | Other protocol changes | Review collectible usernames, agent bot settings and gift resale. |

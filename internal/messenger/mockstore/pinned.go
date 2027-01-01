@@ -30,12 +30,50 @@ func (s *Store) pinnedOf(chat int64) []model.MessageID {
 	if chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(demoPinned), func(id model.MessageID) bool {
+	ids := append(slices.Clone(demoPinned), s.pinnedMore[chat]...)
+	slices.Sort(ids)
+	return slices.DeleteFunc(ids, func(id model.MessageID) bool {
 		return s.unpinned[chat][id] || s.withheld.HidesPin(model.MessageKey{ChatID: chat, MessageID: id})
 	})
 }
 
-var _ model.MessageUnpinner = (*Store)(nil)
+var (
+	_ model.MessagePinner   = (*Store)(nil)
+	_ model.MessageUnpinner = (*Store)(nil)
+)
+
+// CanPin implements model.MessagePinner.
+func (s *Store) CanPin(chat int64, id model.MessageID) bool {
+	if id <= 0 || !s.CanUnpin(chat, 0) {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pinned := slices.Contains(demoPinned, id) && !s.unpinned[chat][id] || slices.Contains(s.pinnedMore[chat], id)
+	return !pinned
+}
+
+// PinMessage implements model.MessagePinner in memory.
+func (s *Store) PinMessage(ctx context.Context, chat int64, id model.MessageID, _ model.PinOptions) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.unpinned[chat], id)
+		delete(s.pinnedHidden, chat)
+		if slices.Contains(demoPinned, id) || slices.Contains(s.pinnedMore[chat], id) {
+			return
+		}
+		if s.pinnedMore == nil {
+			s.pinnedMore = map[int64][]model.MessageID{}
+		}
+		s.pinnedMore[chat] = append(slices.Clone(s.pinnedMore[chat]), id)
+	}()
+	s.tellChanged()
+	return nil
+}
 
 // CanUnpin implements model.MessageUnpinner: in the channels of others the
 // demo's account may not.
@@ -62,7 +100,7 @@ func (s *Store) UnpinMessages(ctx context.Context, chat int64, ids []model.Messa
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(ids) == 0 {
-		ids = demoPinned
+		ids = append(slices.Clone(demoPinned), s.pinnedMore[chat]...)
 	}
 	if s.unpinned == nil {
 		s.unpinned = map[int64]map[model.MessageID]bool{}
@@ -72,6 +110,9 @@ func (s *Store) UnpinMessages(ctx context.Context, chat int64, ids []model.Messa
 	}
 	for _, id := range ids {
 		s.unpinned[chat][id] = true
+	}
+	if more := s.pinnedMore[chat]; len(more) > 0 {
+		s.pinnedMore[chat] = slices.DeleteFunc(more, func(id model.MessageID) bool { return s.unpinned[chat][id] })
 	}
 	return nil
 }

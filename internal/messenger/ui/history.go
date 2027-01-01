@@ -292,6 +292,7 @@ type chatPage struct {
 	stats         *channelStats
 	boosts        *boostDialogs
 	pollStop      pollStop
+	pinning       pinDialog
 	privateReport ephemeralReportDialog
 	// translation shows a message translated.
 	translation translateDialog
@@ -1044,6 +1045,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.pollVotes.stop()
 			p.gift = nil
 			p.pollStop.modal.Hide()
+			p.pinning.modal.Hide()
 			p.privateReport.modal.Hide()
 			p.closeEdits()
 			p.shot.stop()
@@ -1628,6 +1630,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.gift = nil
 	}
 	p.pollStop.layout(gtx, p, l)
+	p.pinning.layout(gtx, p, l)
 	p.privateReport.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)
 	p.stickerVideo.layout(gtx, p, l)

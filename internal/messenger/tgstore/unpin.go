@@ -11,7 +11,10 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-var _ model.MessageUnpinner = (*Store)(nil)
+var (
+	_ model.MessagePinner   = (*Store)(nil)
+	_ model.MessageUnpinner = (*Store)(nil)
+)
 
 // canPin tells whether the account may pin and unpin messages of p, as
 // Telegram Desktop's PeerData::canPinMessages.
@@ -97,4 +100,43 @@ func (s *Store) UnpinMessages(ctx context.Context, chat int64, ids []model.Messa
 		}
 	}
 	return nil
+}
+
+// CanPin implements model.MessagePinner. Of the pinned messages the latest
+// are known: an older one pinned already is pinned again to no effect.
+func (s *Store) CanPin(chat int64, id model.MessageID) bool {
+	if id <= 0 || isThread(chat) || model.IsSecretDialog(chat) {
+		return false
+	}
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.pinned[chat]
+	return c.peers[chat].canPin() && (p == nil || !slices.Contains(p.IDs, id))
+}
+
+// PinMessage implements model.MessagePinner.
+func (s *Store) PinMessage(ctx context.Context, chat int64, id model.MessageID, o model.PinOptions) error {
+	c := s.history
+	c.mu.Lock()
+	api, peer := c.api, c.peers[chat]
+	c.mu.Unlock()
+	if api == nil || peer.ID == 0 {
+		return errNotConnected
+	}
+	updates, err := api.MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
+		Silent: o.Silent, PmOneside: o.OnlyMe, Peer: peer.input(), ID: int(id),
+	})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	if p := c.pinned[chat]; p != nil {
+		// An older message than those the account hid shows the bar too.
+		p.Hidden = 0
+	}
+	c.mu.Unlock()
+	s.applyPinned(ctx, chat, []int{int(id)}, true)
+	s.changed()
+	return s.Handle(ctx, updates)
 }

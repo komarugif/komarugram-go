@@ -1971,7 +1971,9 @@ settings with it off are read with the three off
   pinned message above the history's bottom (`model.PinnedSource`); a click
   goes to it and shows the one before, as Telegram Desktop's does. Its line
   has a segment for each pinned message, up to four. Its button hides it, or
-  opens the menu that unpins (`unpin.go`) where the account may.
+  opens the menu that unpins (`unpin.go`) where the account may. A message is
+  pinned from its menu, after a question (`pinDialog`, `pin_message.go`);
+  `cmd/render-all -only '^(pin-message|undo-unpin)'` renders both.
 - **Composer's bar** (`composer_bar.go`): as tall as the text of its field,
   56 dp with one line and a line more with each, in the floating composer and
   the classic one. Over a limit the text scrolls: 224 dp of text, as in

@@ -128,3 +128,48 @@ func TestRestoreStickerSet(t *testing.T) {
 		t.Fatal("asked", asked)
 	}
 }
+
+// A message pinned is among those pinned at once, and shows the bar the
+// account had hidden.
+func TestPinMessage(t *testing.T) {
+	s := testStore(t)
+	const chat = 5
+	s.history.peers[chat] = peerRecord{Kind: "user", ID: 5, Hash: 55}
+	s.history.pinned = map[int64]*pinned{chat: {IDs: []model.MessageID{12, 30}, Hidden: 30, loaded: true}}
+	var asked *tg.MessagesUpdatePinnedMessageRequest
+	var refusal error
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.MessagesUpdatePinnedMessageRequest)
+		if !ok {
+			return nil, fmt.Errorf("unexpected %T", in)
+		}
+		asked = r
+		if refusal != nil {
+			return nil, refusal
+		}
+		return &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdatePinnedMessages{Pinned: true, Peer: &tg.PeerUser{UserID: 5}, Messages: []int{r.ID}}}}, nil
+	})
+	if s.CanPin(chat, 12) || !s.CanPin(chat, 20) || s.CanPin(chat, -3) {
+		t.Fatal("may pin", s.CanPin(chat, 12), s.CanPin(chat, 20), s.CanPin(chat, -3))
+	}
+	refusal = tgerr.New(400, "CHAT_ADMIN_REQUIRED")
+	if err := s.PinMessage(t.Context(), chat, 20, model.PinOptions{}); err == nil || len(s.PinnedMessages(chat)) != 0 {
+		t.Fatal("refused, pinned are", s.PinnedMessages(chat))
+	}
+	refusal = nil
+	if err := s.PinMessage(t.Context(), chat, 20, model.PinOptions{OnlyMe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !asked.PmOneside || asked.Silent || asked.Unpin || asked.ID != 20 {
+		t.Fatalf("asked %+v", asked)
+	}
+	if got := s.PinnedMessages(chat); !slices.Equal(got, []model.MessageID{12, 20, 30}) {
+		t.Fatal("pinned are", got)
+	}
+	// While its unpinning can be undone it is neither pinned nor not.
+	release := s.WithholdPinned(chat, []model.MessageID{20})
+	defer release()
+	if s.CanPin(chat, 20) || s.CanUnpin(chat, 20) {
+		t.Fatal("a message being unpinned can be pinned")
+	}
+}

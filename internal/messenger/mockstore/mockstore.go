@@ -104,6 +104,8 @@ type Store struct {
 	pinnedHidden map[int64]bool
 	// unpinned are the messages of chats unpinned since the start.
 	unpinned map[int64]map[model.MessageID]bool
+	// pinnedMore are those pinned since, in chats, beside demoPinned.
+	pinnedMore map[int64][]model.MessageID
 	// created is when the store was made, which the times of its forum's
 	// topics count back from.
 	created time.Time

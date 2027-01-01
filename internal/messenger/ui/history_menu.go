@@ -38,6 +38,7 @@ type menuAction int
 const (
 	actionReply menuAction = iota
 	actionEdit
+	actionPin
 	actionUnpin
 	actionCopySelected
 	actionCopyText
@@ -361,8 +362,12 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
 	}
-	if !selected && len(p.pinnedParts(parts)) > 0 {
-		out = append(out, actionUnpin)
+	if !selected {
+		if len(p.pinnedParts(parts)) > 0 {
+			out = append(out, actionUnpin)
+		} else if p.pinnable(parts) != 0 {
+			out = append(out, actionPin)
+		}
 	}
 	if !selected {
 		out = append(out, p.attachActions(m)...)
@@ -687,6 +692,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	case actionStopPoll:
 		p.pollStop.ask(m)
+	case actionPin:
+		if id := p.pinnable(parts); id != 0 {
+			p.askPin(id)
+		}
 	case actionUnpin:
 		if ids := p.pinnedParts(parts); len(ids) > 0 {
 			p.unpin(ids, l)
@@ -863,6 +872,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("poll.retract")
 	case actionStopPoll:
 		return l.T("poll.stop")
+	case actionPin:
+		return l.T("menu.pin")
 	case actionUnpin:
 		return l.T("menu.unpin")
 	case actionForward:
@@ -968,7 +979,7 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRetract
 	case actionStopPoll:
 		return iconStopPoll
-	case actionUnpin:
+	case actionPin, actionUnpin:
 		return iconPinMenu
 	case actionForward, actionForwardSelected:
 		return iconForward

@@ -228,6 +228,7 @@ func screens() []render {
 		render{"undo-removal", "TestUndoRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-messages", "TestUndoMessages", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-archive", "TestUndoArchiveAndPins", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pin-message", "TestPinMessage", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-unpin", "TestUndoUnpin", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-folder", "TestUndoFolder", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},

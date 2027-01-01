@@ -696,6 +696,22 @@ type PinnedSource interface {
 	HidePinned(chat int64) (undo func())
 }
 
+// PinOptions are what goes with pinning a message.
+type PinOptions struct {
+	// Silent: the members are not notified.
+	Silent bool
+	// OnlyMe, in a private chat: the other one does not see it pinned.
+	OnlyMe bool
+}
+
+// MessagePinner is a Store that pins messages of a chat.
+type MessagePinner interface {
+	// CanPin tells whether message id of chat may be pinned by the account,
+	// and is not. One whose unpinning can be undone may not.
+	CanPin(chat int64, id MessageID) bool
+	PinMessage(ctx context.Context, chat int64, id MessageID, o PinOptions) error
+}
+
 // MessageUnpinner is a Store that takes messages off the pinned ones of a
 // chat, for everyone in it.
 type MessageUnpinner interface {

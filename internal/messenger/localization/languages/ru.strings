@@ -2091,6 +2091,7 @@
 "menu.link_copied" = "Ссылка скопирована в буфер обмена.";
 "menu.music_removed" = "Аудио удалено из Вашего профиля.";
 "menu.music_saved" = "Аудио добавлено в Ваш профиль.";
+"menu.pin" = "Закрепить";
 "menu.private_link" = "Эта ссылка будет работать только для участников чата.";
 "menu.reacted#few" = "{count} реакции";
 "menu.reacted#many" = "{count} реакций";
@@ -2234,8 +2235,14 @@
 "phone.not_telegram" = "Этого номера нет в Telegram";
 "phone.profile" = "Открыть профиль";
 
+"pinned.both" = "Также закрепить для {user}";
+"pinned.failed" = "Не удалось закрепить: {error}";
 "pinned.hide" = "Не показывать закреплённые";
+"pinned.notify" = "Уведомить всех участников";
 "pinned.previous" = "Предыдущее сообщение";
+"pinned.sure" = "Закрепить это сообщение?";
+"pinned.sure_group" = "Закрепить это сообщение в группе?";
+"pinned.sure_old" = "Закрепить старое сообщение? Более новое тоже останется закреплённым.";
 "pinned.title" = "Закреплённое сообщение";
 "pinned.unpin_all#few" = "Открепить все {count} сообщения";
 "pinned.unpin_all#one" = "Открепить {count} сообщение";
