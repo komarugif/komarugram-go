@@ -1906,6 +1906,7 @@
 "keys.theme" = "Сменить светлую / тёмную тему";
 "keys.title" = "Горячие клавиши";
 "keys.unassigned" = "Не назначено";
+"keys.undo_action" = "Отменить последнее действие";
 "keys.zoom_in" = "Увеличить";
 "keys.zoom_out" = "Уменьшить";
 "keys.zoom_reset" = "Сбросить масштаб";
@@ -2107,6 +2108,7 @@
 "menu.select" = "Выделить";
 "menu.translate" = "Перевести";
 "menu.translate_selected" = "Перевести выделенное";
+"menu.unpin" = "Открепить";
 
 "menus.attachment" = "Меню вложений";
 "menus.bank_card" = "Меню банковской карты";
@@ -2235,6 +2237,9 @@
 "pinned.hide" = "Не показывать закреплённые";
 "pinned.previous" = "Предыдущее сообщение";
 "pinned.title" = "Закреплённое сообщение";
+"pinned.unpin_all#few" = "Открепить все {count} сообщения";
+"pinned.unpin_all#one" = "Открепить {count} сообщение";
+"pinned.unpin_all#other" = "Открепить все {count} сообщений";
 
 "player.ask" = "Чем открывать видео?";
 "player.ask_body" = "Установлены {first} и {second}. Выбор можно изменить в Настройках, в разделе «Внешние интеграции».";
@@ -3526,6 +3531,7 @@
 "tray.quit" = "Выход";
 
 "undo.action" = "Отменить";
+"undo.all_unpinned" = "Все сообщения откреплены";
 "undo.archived#few" = "{count} чата перемещены в архив";
 "undo.archived#one" = "{count} чат перемещён в архив";
 "undo.archived#other" = "{count} чатов перемещены в архив";
@@ -3536,19 +3542,29 @@
 "undo.chats_deleted#one" = "Удалён {count} чат";
 "undo.chats_deleted#other" = "Удалено {count} чатов";
 "undo.failed" = "Не удалось отменить: {error}";
+"undo.file_removed" = "Файл убран";
+"undo.folder_removed" = "Папка «{folder}» удалена";
 "undo.group_deleted" = "Группа удалена";
 "undo.histories_cleared#few" = "История очищена в {count} чатах";
 "undo.histories_cleared#one" = "История очищена в {count} чате";
 "undo.histories_cleared#other" = "История очищена в {count} чатах";
+"undo.message_unpinned" = "Сообщение откреплено";
 "undo.messages_deleted#few" = "Удалено {count} сообщения";
 "undo.messages_deleted#one" = "Удалено {count} сообщение";
 "undo.messages_deleted#other" = "Удалено {count} сообщений";
+"undo.messages_unpinned#few" = "Откреплено {count} сообщения";
+"undo.messages_unpinned#one" = "Откреплено {count} сообщение";
+"undo.messages_unpinned#other" = "Откреплено {count} сообщений";
+"undo.photo_removed" = "Фото убрано";
 "undo.pinned_hidden" = "Закреплённые сообщения скрыты";
 "undo.restrictions" = "Права участника ограничены";
 "undo.restrictions_changed" = "Права уже изменились, вернуть прежние не удалось.";
+"undo.set_removed" = "Набор «{name}» удалён";
+"undo.unpin_failed" = "Не удалось открепить: {error}";
 "undo.unpinned#few" = "Откреплено {count} чата";
 "undo.unpinned#one" = "Откреплён {count} чат";
 "undo.unpinned#other" = "Откреплено {count} чатов";
+"undo.video_removed" = "Видео убрано";
 
 "uninstall.body" = "Будут удалены программа из папки %s, её ярлыки и запись в списке программ.";
 "uninstall.body_linux" = "Будут удалены программа из папки %s, её ярлык и пункт в меню приложений.";

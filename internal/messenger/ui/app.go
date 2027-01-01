@@ -419,6 +419,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.profile.premium, _ = store.(model.PremiumSource)
 	a.removal.store, _ = store.(model.ChatRemover)
 	a.undo.invalidate, a.undo.tell = w.Invalidate, a.tellOver
+	a.undo.editor, a.undo.held = a.chatField, a.viewerShown
 	a.removal.invalidate, a.removal.avatar, a.removal.take = w.Invalidate, a.layoutAvatar, a.takeChats
 	if blocker, ok := store.(model.Blocker); ok {
 		a.blocking = newUserBlocking(blocker, w.Invalidate)
@@ -2892,6 +2893,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		undoArea = image.Rect(a.pageOrigin.X, pageTop, size.X, size.Y-undoPage.toastLift)
 	}
 	a.undo.layout(inlineGtx, undoArea, a.toast.bd)
+	a.undo.shortcut(inlineGtx)
 	a.updateBackKey(gtx)
 }
 

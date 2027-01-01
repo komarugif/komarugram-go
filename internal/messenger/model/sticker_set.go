@@ -20,6 +20,16 @@ type StickerSetStore interface {
 	SetStickerSetInstalled(context.Context, StickerSetRef, bool) error
 }
 
+// StickerSetRestorer is a StickerSetStore that puts a set just removed back
+// in its place among the user's.
+type StickerSetRestorer interface {
+	// StickerSetOrder is the user's sets in their order, of stickers or of
+	// emoji; nil when it is not known.
+	StickerSetOrder(ctx context.Context, emoji bool) []int64
+	// RestoreStickerSet adds set again, and puts the sets in order.
+	RestoreStickerSet(ctx context.Context, set StickerSetRef, emoji bool, order []int64) error
+}
+
 // StickerSetCache shows a set at once as it was last fetched, while
 // StickerSet brings it up to date; the set may also be shown offline.
 type StickerSetCache interface {

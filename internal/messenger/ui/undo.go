@@ -15,8 +15,11 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/widget"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -41,6 +44,8 @@ type undoAction struct {
 	committed func(error)
 	// undo takes the action back, on the window's goroutine.
 	undo func()
+	// stands tells whether there is what to take back still; nil for always.
+	stands func() bool
 }
 
 // undoOffer is an action shown; taken is set by the first of its ends, the
@@ -49,6 +54,10 @@ type undoOffer struct {
 	undoAction
 	taken atomic.Bool
 	timer *time.Timer
+	// field is the field of the chat open when the action was offered, and
+	// typed what it had: Ctrl+Z there is the toast's until it is typed in.
+	field *widget.Editor
+	typed string
 }
 
 // undoBar offers to undo the last action of the window, as Telegram Desktop's
@@ -58,7 +67,11 @@ type undoOffer struct {
 type undoBar struct {
 	invalidate func()
 	// tell shows what an action put off came to, when it failed.
-	tell    func(string)
+	tell func(string)
+	// editor is the field of the chat open, nil for none; held tells that the
+	// window shows what has a Ctrl+Z of its own.
+	editor  func() *widget.Editor
+	held    func() bool
 	plate   toast
 	offered *undoOffer
 
@@ -71,6 +84,11 @@ type undoBar struct {
 func (u *undoBar) offer(act undoAction, l localization.Catalog) {
 	u.settle()
 	o := &undoOffer{undoAction: act}
+	if u.editor != nil {
+		if o.field = u.editor(); o.field != nil {
+			o.typed = o.field.Text()
+		}
+	}
 	u.offered = o
 	u.plate.showUndo(act.text, l.T("undo.action"), act.commit != nil)
 	if act.commit != nil {
@@ -148,20 +166,73 @@ func (u *undoBar) update(gtx layout.Context) {
 	if o == nil {
 		return
 	}
-	if u.plate.ActionClicked(gtx) {
-		u.offered = nil
-		if o.taken.CompareAndSwap(false, true) {
-			if o.timer != nil {
-				o.timer.Stop()
-			}
-			o.undo()
-			gtx.Execute(op.InvalidateCmd{})
-		}
+	if o.stands != nil && !o.stands() {
+		u.settle()
+		return
+	}
+	if u.plate.ActionClicked(gtx) || u.inField(gtx, o) {
+		u.takeBack(gtx)
 		return
 	}
 	if u.plate.Text() == "" || o.taken.Load() {
 		u.offered = nil
 		u.plate.Hide()
+	}
+}
+
+// takeBack undoes what is offered.
+func (u *undoBar) takeBack(gtx layout.Context) {
+	o := u.offered
+	u.offered = nil
+	u.plate.Hide()
+	if o.taken.CompareAndSwap(false, true) {
+		if o.timer != nil {
+			o.timer.Stop()
+		}
+		o.undo()
+		gtx.Execute(op.InvalidateCmd{})
+	}
+}
+
+// undoKey is Ctrl+Z, pressed in focus; nil for wherever nothing took it.
+func undoKey(gtx layout.Context, focus event.Tag) bool {
+	pressed := false
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: focus, Name: "Z", Required: key.ModShortcut})
+		if !ok {
+			return pressed
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			pressed = true
+		}
+	}
+}
+
+// inField takes Ctrl+Z from the field of the chat open while it has nothing
+// of its own to undo since o was offered, as Telegram Desktop's
+// SetupUndoShortcut: the keyboard is there after most of what is undone.
+func (u *undoBar) inField(gtx layout.Context, o *undoOffer) bool {
+	if u.editor == nil || u.held != nil && u.held() {
+		return false
+	}
+	e := u.editor()
+	if e == nil || !gtx.Focused(e) {
+		return false
+	}
+	if text := e.Text(); e == o.field && text != o.typed || e != o.field && text != "" {
+		return false
+	}
+	return undoKey(gtx, e)
+}
+
+// shortcut takes Ctrl+Z where no field did: call it after the window's
+// content, whose fields take theirs first.
+func (u *undoBar) shortcut(gtx layout.Context) {
+	if u.offered == nil || u.held != nil && u.held() {
+		return
+	}
+	if undoKey(gtx, nil) {
+		u.takeBack(gtx)
 	}
 }
 
@@ -412,6 +483,74 @@ func (a *App) chatsArchived(k pinsKept) {
 			}, a.undoFailed)
 		},
 	}, l)
+}
+
+// removeFolder removes f, and leaves the chats of it chosen, by remove once it
+// can no longer be undone, as Telegram Desktop's RemoveFolderWithUndo; false
+// where that cannot be put off.
+func (a *App) removeFolder(f model.Folder, leave []int64, remove func(context.Context) error) bool {
+	folders, ok := a.store.(model.FolderWithholder)
+	if !ok {
+		return false
+	}
+	releases := []func(){folders.WithholdFolder(f.ID)}
+	if keeper, ok := a.store.(model.Withholder); ok {
+		for _, id := range leave {
+			_, release := keeper.WithholdRemoval(model.RemovalPlan{ChatID: id})
+			releases = append(releases, release)
+			if a.selected == id {
+				a.leaveChat()
+			}
+		}
+	}
+	release := func() {
+		for _, r := range releases {
+			r()
+		}
+	}
+	l, after := a.catalog(), a.afterFolderRemoval()
+	a.undo.offer(undoAction{
+		text: l.Format("undo.folder_removed", map[string]string{"folder": f.Title}),
+		commit: func(ctx context.Context) error {
+			// Refused, it shows again.
+			defer release()
+			return after(f.ID, remove(ctx))
+		},
+		committed: func(err error) {
+			if err != nil {
+				a.tellOver(folderActionError(err, a.catalog()))
+			}
+		},
+		undo: release,
+	}, l)
+	return true
+}
+
+// chatField is the field of the chat open where the keyboard is after most
+// actions: its message field, or the caption of the files to send; nil for
+// none.
+func (a *App) chatField() *widget.Editor {
+	page := a.history
+	if a.thread != nil {
+		page = a.comments
+	}
+	if page == nil || page.composer == nil {
+		return nil
+	}
+	c := page.composer
+	if c.files.modal.Shown() {
+		return &c.files.caption
+	}
+	if d := c.drafts[c.chat]; d != nil {
+		return &d.editor
+	}
+	return nil
+}
+
+// viewerShown tells whether the viewer is over the window, whose editor of
+// pictures has a Ctrl+Z of its own.
+func (a *App) viewerShown() bool {
+	return a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.secrets.viewer != nil && a.secrets.viewer.open
 }
 
 // undoFailed tells that an action could not be taken back.

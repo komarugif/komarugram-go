@@ -250,7 +250,7 @@ func TestUndoPinnedHidden(t *testing.T) {
 	c := newChatActions(t)
 	p := c.app.history
 	c.wait("the pinned", func() bool { return len(p.pinnedIDs(2)) > 0 })
-	c.click("Не показывать закреплённые", pointer.ButtonPrimary)
+	c.pinnedMenu("Не показывать закреплённые")
 	c.wait("the bar to go", func() bool { return len(p.pinnedIDs(2)) == 0 })
 	c.undo()
 	if len(p.pinnedIDs(2)) == 0 {

@@ -3,6 +3,7 @@
 package mockstore
 
 import (
+	"context"
 	"slices"
 
 	"komarugram/internal/messenger/model"
@@ -18,12 +19,61 @@ func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The directory and the newly converted group have no sample history.
-	if s.pinnedHidden[chat] || chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
+	if s.pinnedHidden[chat] {
+		return nil
+	}
+	return s.pinnedOf(chat)
+}
+
+// pinnedOf are the pinned messages of chat, hidden or not; s.mu is held.
+func (s *Store) pinnedOf(chat int64) []model.MessageID {
+	if chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(demoPinned), func(id model.MessageID) bool {
-		return s.withheld.Hides(model.MessageKey{ChatID: chat, MessageID: id})
+		return s.unpinned[chat][id] || s.withheld.HidesPin(model.MessageKey{ChatID: chat, MessageID: id})
 	})
+}
+
+var _ model.MessageUnpinner = (*Store)(nil)
+
+// CanUnpin implements model.MessageUnpinner: in the channels of others the
+// demo's account may not.
+func (s *Store) CanUnpin(chat int64, id model.MessageID) bool {
+	c, ok := s.chatOf(chat)
+	if !ok || c.Kind == model.KindChannel && chat != 8 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return id == 0 || slices.Contains(s.pinnedOf(chat), id)
+}
+
+// WithholdPinned implements model.MessageUnpinner.
+func (s *Store) WithholdPinned(chat int64, ids []model.MessageID) func() {
+	return s.withholding(s.withheld.Pins(chat, ids))
+}
+
+// UnpinMessages implements model.MessageUnpinner in memory.
+func (s *Store) UnpinMessages(ctx context.Context, chat int64, ids []model.MessageID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(ids) == 0 {
+		ids = demoPinned
+	}
+	if s.unpinned == nil {
+		s.unpinned = map[int64]map[model.MessageID]bool{}
+	}
+	if s.unpinned[chat] == nil {
+		s.unpinned[chat] = map[model.MessageID]bool{}
+	}
+	for _, id := range ids {
+		s.unpinned[chat][id] = true
+	}
+	return nil
 }
 
 func (s *Store) HidePinned(chat int64) (undo func()) {

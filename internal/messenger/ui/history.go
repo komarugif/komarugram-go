@@ -979,6 +979,7 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 		p.layoutAudioBar(gtx, l, false)
 	}
 	p.layoutTranslationOverlays(gtx, playing+pinned, l)
+	p.layoutPinnedMenu(gtx, playing, l)
 	return layout.Dimensions{Size: size}
 }
 

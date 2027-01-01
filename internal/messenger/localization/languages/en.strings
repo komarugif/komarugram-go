@@ -1772,6 +1772,7 @@
 "keys.theme" = "Toggle light / dark theme";
 "keys.title" = "Keyboard shortcuts";
 "keys.unassigned" = "Not assigned";
+"keys.undo_action" = "Undo the last action";
 "keys.zoom_in" = "Zoom in";
 "keys.zoom_out" = "Zoom out";
 "keys.zoom_reset" = "Reset zoom";
@@ -1958,6 +1959,7 @@
 "menu.select" = "Select";
 "menu.translate" = "Translate";
 "menu.translate_selected" = "Translate Selected Text";
+"menu.unpin" = "Unpin";
 
 "menus.attachment" = "Attachment menu";
 "menus.bank_card" = "Bank card menu";
@@ -2086,6 +2088,8 @@
 "pinned.hide" = "Don't show pinned messages";
 "pinned.previous" = "Previous message";
 "pinned.title" = "Pinned message";
+"pinned.unpin_all#one" = "Unpin {count} message";
+"pinned.unpin_all#other" = "Unpin all {count} messages";
 
 "player.ask" = "Open videos in?";
 "player.ask_body" = "Both {first} and {second} are installed. You can change this later in Settings, under External integrations.";
@@ -3318,6 +3322,7 @@
 "tray.quit" = "Quit";
 
 "undo.action" = "Undo";
+"undo.all_unpinned" = "All messages unpinned";
 "undo.archived#one" = "{count} chat archived";
 "undo.archived#other" = "{count} chats archived";
 "undo.ban" = "Ban applied";
@@ -3326,16 +3331,25 @@
 "undo.chats_deleted#one" = "{count} chat deleted";
 "undo.chats_deleted#other" = "{count} chats deleted";
 "undo.failed" = "Could not undo it: {error}";
+"undo.file_removed" = "File removed";
+"undo.folder_removed" = "Folder {folder} removed";
 "undo.group_deleted" = "Group deleted";
 "undo.histories_cleared#one" = "History cleared in {count} chat";
 "undo.histories_cleared#other" = "History cleared in {count} chats";
+"undo.message_unpinned" = "Message unpinned";
 "undo.messages_deleted#one" = "{count} message deleted";
 "undo.messages_deleted#other" = "{count} messages deleted";
+"undo.messages_unpinned#one" = "{count} message unpinned";
+"undo.messages_unpinned#other" = "{count} messages unpinned";
+"undo.photo_removed" = "Photo removed";
 "undo.pinned_hidden" = "Pinned messages hidden";
 "undo.restrictions" = "Member permissions restricted";
 "undo.restrictions_changed" = "Permissions have changed and could not be restored.";
+"undo.set_removed" = "{name} removed";
+"undo.unpin_failed" = "Could not unpin: {error}";
 "undo.unpinned#one" = "{count} chat unpinned";
 "undo.unpinned#other" = "{count} chats unpinned";
+"undo.video_removed" = "Video removed";
 
 "uninstall.body" = "The program in %s, its shortcuts and its entry in the list of programs will be removed.";
 "uninstall.body_linux" = "The program in %s, its launcher and its applications menu entry will be removed.";

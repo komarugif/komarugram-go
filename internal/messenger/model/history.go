@@ -695,3 +695,17 @@ type PinnedSource interface {
 	// there was nothing to hide.
 	HidePinned(chat int64) (undo func())
 }
+
+// MessageUnpinner is a Store that takes messages off the pinned ones of a
+// chat, for everyone in it.
+type MessageUnpinner interface {
+	// CanUnpin tells whether message id of chat is pinned and the account
+	// may unpin it; for id 0, whether it may unpin any.
+	CanUnpin(chat int64, id MessageID) bool
+	// WithholdPinned leaves messages out of the pinned ones, ids or all when
+	// there are none, while unpinning them can be undone. What it returns
+	// shows them again, and is called when they are unpinned too.
+	WithholdPinned(chat int64, ids []MessageID) (release func())
+	// UnpinMessages unpins ids, or all of the chat's when there are none.
+	UnpinMessages(ctx context.Context, chat int64, ids []MessageID) error
+}

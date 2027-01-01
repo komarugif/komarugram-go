@@ -228,6 +228,8 @@ func screens() []render {
 		render{"undo-removal", "TestUndoRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-messages", "TestUndoMessages", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"undo-archive", "TestUndoArchiveAndPins", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-unpin", "TestUndoUnpin", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-folder", "TestUndoFolder", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-switch", "TestGhostSwitch", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-icon", "TestRenderGhostIcon", []string{"GHOST_ICON_PNG={out}/ghost-icon.png"}},

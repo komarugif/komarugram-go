@@ -147,6 +147,10 @@ As in Desktop 7.6, a toast offers to undo an action for five seconds
   to keep to the bound there. Desktop sends 0 for private chats and basic
   groups, and 7.6 deleted the new messages in the same check. This is left
   as it is. Basic groups and supergroups were not checked.
+- Unpinning a message or all of a chat's. Refused, they show again.
+- Removing a folder, with the chats left along with a shared one. It keeps
+  its place, also when the others are put in another order meanwhile. Desktop
+  undoes this for shared folders only.
 - Deleting messages for the account alone. Desktop leaves Saved Messages
   out of this and KomaruGram does not. Deleting for everyone is not put
   off, so that nobody reads the messages meanwhile.
@@ -160,12 +164,20 @@ Others are done at once and reversed:
 - Archiving and unpinning chats, one or several. They return to their
   places among the pinned chats. Desktop does not undo unpinning chats.
 - Hiding the pinned messages of a chat.
+- Removing a sticker set, in its dialog, which closes. Desktop puts this off
+  for 2.75 seconds; here the set is added again and the sets put in the order
+  they had, as Telegram makes a set added the first.
+- Taking a file out of those to send, while their dialog is open. The last
+  one closes it and is not offered.
 - Bans and restrictions, from the dialog that deletes messages and from
   the member lists. Just before restoring, the client asks for the
   participant again and leaves alone what another admin changed. Someone
   banned can join again but is not brought back. There is no undo for an
   admin dismissed by the ban, for several people banned from the member
   list at once, or for a member removed from a basic group.
+
+Ctrl+Z does what the button does. In the chat's message field it is the
+field's own once something was typed there since.
 
 For a live check, use a test group and a second account: ban, undo and
 look at the member's permissions. Clear a supergroup's history, have the
@@ -187,11 +199,11 @@ from a post translated.
 
 | Area | Next check or change |
 | --- | --- |
-| Undo | Telegram Desktop also undoes unpinning messages, deleting topics, contacts, folders, chat links and sticker packs, and answers Ctrl+Z. The client cannot unpin messages yet. |
+| Undo | Telegram Desktop also undoes deleting topics, contacts and chat links, which the client cannot delete yet. Messages can be unpinned, not pinned. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | Other protocol changes | Review collectible usernames, agent bot settings and gift resale. |
-| History and dialogs | Multi-selection in the list of chats. Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
+| History and dialogs | Selecting several chats in the list was in before (`ui/chatlist_selection.go`). Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
 
 For a live check, receive a voice and a video message with attached text,
 then reopen offline and search for a word in the transcript. Use a test

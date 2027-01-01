@@ -199,7 +199,11 @@ func (s *Store) Me() model.Profile {
 	return s.me
 }
 
-func (s *Store) Folders() []model.Folder {
+// Folders leaves out one removed while that can be undone.
+func (s *Store) Folders() []model.Folder { return s.history.withheld.Folders(s.allFolders()) }
+
+// allFolders are the folders Telegram has.
+func (s *Store) allFolders() []model.Folder {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.folders) == 0 {

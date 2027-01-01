@@ -22,6 +22,12 @@ type Withholder interface {
 	WithholdMessages(chat int64, ids []MessageID) func()
 }
 
+// FolderWithholder is a Withholder of folders: one removed is out of Folders
+// while it can be undone.
+type FolderWithholder interface {
+	WithholdFolder(folder int64) func()
+}
+
 // Withholding is what a Store leaves out, for a Withholder. The zero value
 // leaves nothing out; it is safe for concurrent use.
 type Withholding struct {
@@ -35,17 +41,21 @@ type Withholding struct {
 	made      uint64
 }
 
-// withheld is a chat, its history up to a message, or some of its messages.
+// withheld is a chat, its history up to a message, or some of its messages;
+// the pins of some of its messages, or of all; or a folder.
 type withheld struct {
 	chat int64
 	upTo MessageID
 	ids  map[MessageID]bool
+	// pins: the messages stay, and are not pinned.
+	pins   bool
+	folder int64
 }
 
-func (w *withheld) whole() bool { return w.upTo == 0 && w.ids == nil }
+func (w *withheld) whole() bool { return w.upTo == 0 && w.ids == nil && !w.pins && w.folder == 0 }
 
 func (w *withheld) hides(id MessageID) bool {
-	return id > 0 && (id <= w.upTo || w.ids[id])
+	return !w.pins && id > 0 && (id <= w.upTo || w.ids[id])
 }
 
 // Chat leaves chat out of the lists.
@@ -68,6 +78,57 @@ func (w *Withholding) Messages(chat int64, ids []MessageID) (release func()) {
 		item.ids[id] = true
 	}
 	return w.add(item)
+}
+
+// Pins leaves messages of chat out of those pinned, all when ids are none.
+func (w *Withholding) Pins(chat int64, ids []MessageID) (release func()) {
+	item := &withheld{chat: chat, pins: true}
+	if len(ids) > 0 {
+		item.ids = make(map[MessageID]bool, len(ids))
+		for _, id := range ids {
+			item.ids[id] = true
+		}
+	}
+	return w.add(item)
+}
+
+// HidesPin reports whether a pinned message is left out of those pinned.
+func (w *Withholding) HidesPin(key MessageKey) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.ContainsFunc(w.items, func(item *withheld) bool {
+		return item.chat == key.ChatID && (item.pins && (item.ids == nil || item.ids[key.MessageID]) || item.hides(key.MessageID))
+	})
+}
+
+// Folder leaves a folder out.
+func (w *Withholding) Folder(id int64) (release func()) { return w.add(&withheld{folder: id}) }
+
+func (w *Withholding) hidesFolder(id int64) bool {
+	return id != 0 && slices.ContainsFunc(w.items, func(item *withheld) bool { return item.folder == id })
+}
+
+// Folders are folders without those left out.
+func (w *Withholding) Folders(folders []Folder) []Folder {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !slices.ContainsFunc(w.items, func(item *withheld) bool { return item.folder != 0 }) {
+		return folders
+	}
+	return slices.DeleteFunc(slices.Clone(folders), func(f Folder) bool { return w.hidesFolder(f.ID) })
+}
+
+// FolderOrder is order, of the folders shown, with those of folders left out
+// put back in their places: Telegram has them still.
+func (w *Withholding) FolderOrder(folders []Folder, order []int64) []int64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, f := range folders {
+		if w.hidesFolder(f.ID) && !slices.Contains(order, f.ID) {
+			order = slices.Insert(slices.Clone(order), min(i, len(order)), f.ID)
+		}
+	}
+	return order
 }
 
 func (w *Withholding) add(item *withheld) func() {
@@ -93,7 +154,7 @@ func (w *Withholding) of(chat int64) (items []*withheld, epoch uint64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, item := range w.items {
-		if item.chat == chat && !item.whole() {
+		if item.chat == chat && item.folder == 0 && !item.whole() {
 			items = append(items, item)
 		}
 	}
@@ -153,7 +214,7 @@ func (w *Withholding) Chats(chats []Chat, last func(chat int64) (Preview, time.T
 		gone := false
 		for _, item := range items {
 			switch {
-			case item.chat != c.ID:
+			case item.chat != c.ID || item.folder != 0:
 			case item.whole():
 				gone = true
 			case item.upTo > 0 && c.Last.ID >= 0 && c.Last.ID <= item.upTo:

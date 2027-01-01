@@ -100,6 +100,7 @@ type peerRights struct {
 	GroupDefaultsUntil                    int               `json:",omitempty"`
 	GroupDefaults                         model.Restriction `json:",omitempty"`
 	TagBlocked                            bool              `json:",omitempty"`
+	PinBlocked                            bool              `json:",omitempty"`
 	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
 	HasGeo, ForumTabs, ForumSidebar       bool              `json:",omitempty"`

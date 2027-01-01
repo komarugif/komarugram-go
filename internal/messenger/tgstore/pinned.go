@@ -68,7 +68,7 @@ func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 		})
 	}
 	return slices.DeleteFunc(slices.Clone(p.shown()), func(id model.MessageID) bool {
-		return c.withheld.Hides(model.MessageKey{ChatID: chat, MessageID: id})
+		return c.withheld.HidesPin(model.MessageKey{ChatID: chat, MessageID: id})
 	})
 }
 

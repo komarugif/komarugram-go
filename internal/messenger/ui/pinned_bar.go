@@ -40,6 +40,8 @@ type pinnedBar struct {
 	bottom model.MessageID
 	bar    surface
 	hide   *button.Button
+	// menu is what hide opens where the account may unpin the messages.
+	menu pinnedMenu
 }
 
 // pinnedShown is the pinned message of ids to show when the history shows
@@ -140,13 +142,14 @@ func (p *chatPage) layoutPinned(gtx layout.Context, chat int64, l localization.C
 		b.clicked = 0
 	}
 	shown, index := pinnedShown(ids, b.bottom, b.clicked)
+	may := p.unpinner() != nil
 	if b.hide.Clicked(gtx) {
-		if s, ok := p.source.(model.PinnedSource); ok {
-			if undo := s.HidePinned(chat); undo != nil && p.undo != nil {
-				p.undo.offer(undoAction{text: l.T("undo.pinned_hidden"), undo: undo}, l)
-			}
+		if !may {
+			p.hidePinned(chat, l)
+			return
 		}
-		return
+		b.menu.open, b.menu.id, b.menu.menu = !b.menu.open, shown, contextMenu{}
+		b.menu.at = image.Pt(gtx.Constraints.Max.X-gtx.Dp(8), gtx.Dp(pinnedBarHeight-4))
 	}
 	if b.bar.Clicked(gtx) {
 		b.clicked = shown
@@ -197,6 +200,9 @@ func (p *chatPage) layoutPinned(gtx layout.Context, chat int64, l localization.C
 		gtx.Constraints = layout.Exact(image.Pt(hidePx, hidePx))
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
+			if may {
+				return b.hide.LayoutIconOnly(gtx, l.T("chat_menu.more"), iconMore)
+			}
 			return b.hide.LayoutIconOnly(gtx, l.T("pinned.hide"), iconClear)
 		})
 	})

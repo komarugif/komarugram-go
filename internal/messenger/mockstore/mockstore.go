@@ -102,6 +102,8 @@ type Store struct {
 	query  model.SearchQuery
 	// pinnedHidden are the chats whose pinned messages were hidden.
 	pinnedHidden map[int64]bool
+	// unpinned are the messages of chats unpinned since the start.
+	unpinned map[int64]map[model.MessageID]bool
 	// created is when the store was made, which the times of its forum's
 	// topics count back from.
 	created time.Time
@@ -238,7 +240,7 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 func (s *Store) Folders() []model.Folder {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.folders
+	return s.withheld.Folders(s.folders)
 }
 
 func demoFolders() []model.Folder {
@@ -297,7 +299,7 @@ func (s *Store) ReorderFolders(ctx context.Context, previous, next []int64) erro
 		return err
 	}
 	s.mu.Lock()
-	folders, err := model.ReorderedFolders(s.folders, previous, next, s.me.Premium)
+	folders, err := model.ReorderedFolders(s.folders, s.withheld.FolderOrder(s.folders, previous), s.withheld.FolderOrder(s.folders, next), s.me.Premium)
 	if err == nil {
 		s.folders = folders
 	}

@@ -27,6 +27,9 @@ func (s *Store) WithholdMessages(chat int64, ids []model.MessageID) func() {
 	return s.withholding(s.withheld.Messages(chat, ids))
 }
 
+// WithholdFolder implements model.FolderWithholder.
+func (s *Store) WithholdFolder(folder int64) func() { return s.withholding(s.withheld.Folder(folder)) }
+
 func (s *Store) withholding(release func()) func() {
 	s.tellChanged()
 	return func() {

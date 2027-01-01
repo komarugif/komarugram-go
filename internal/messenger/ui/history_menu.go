@@ -38,6 +38,7 @@ type menuAction int
 const (
 	actionReply menuAction = iota
 	actionEdit
+	actionUnpin
 	actionCopySelected
 	actionCopyText
 	actionCopyLink
@@ -359,6 +360,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	selected := p.selection.selected[m.Key.MessageID]
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
+	}
+	if !selected && len(p.pinnedParts(parts)) > 0 {
+		out = append(out, actionUnpin)
 	}
 	if !selected {
 		out = append(out, p.attachActions(m)...)
@@ -683,6 +687,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	case actionStopPoll:
 		p.pollStop.ask(m)
+	case actionUnpin:
+		if ids := p.pinnedParts(parts); len(ids) > 0 {
+			p.unpin(ids, l)
+		}
 	case actionForward:
 		p.openForwardParts(gtx, parts, false)
 	case actionForwardSelected:
@@ -855,6 +863,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("poll.retract")
 	case actionStopPoll:
 		return l.T("poll.stop")
+	case actionUnpin:
+		return l.T("menu.unpin")
 	case actionForward:
 		return l.T("menu.forward")
 	case actionForwardSelected:
@@ -958,6 +968,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRetract
 	case actionStopPoll:
 		return iconStopPoll
+	case actionUnpin:
+		return iconPinMenu
 	case actionForward, actionForwardSelected:
 		return iconForward
 	case actionDelete, actionDeleteSelected:

@@ -731,6 +731,7 @@
 "menu.select" = "lng_context_select_msg";
 "menu.translate" = "lng_context_translate";
 "menu.translate_selected" = "lng_context_translate_selected";
+"menu.unpin" = "lng_context_unpin_msg";
 
 "miniapp.phone" = "lng_bot_share_phone";
 "miniapp.phone_share" = "lng_bot_share_phone_confirm";
@@ -779,6 +780,7 @@
 "pinned.hide" = "lng_pinned_hide_all";
 "pinned.previous" = "lng_pinned_previous";
 "pinned.title" = "lng_pinned_message";
+"pinned.unpin_all" = "lng_pinned_unpin_all";
 
 "poll.admin_back" = "lng_polls_admin_back_vote";
 "poll.admin_votes" = "lng_polls_admin_votes";
@@ -1204,16 +1206,23 @@
 "translate.title" = "lng_context_translate";
 
 "undo.action" = "lng_undo_action";
+"undo.all_unpinned" = "lng_undo_unpinned_all";
 "undo.archived" = "lng_undo_archived_many";
 "undo.ban" = "lng_undo_ban";
 "undo.channel_deleted" = "lng_undo_channel_deleted";
 "undo.chats_deleted" = "lng_undo_chats_deleted";
+"undo.file_removed" = "lng_undo_file_removed";
+"undo.folder_removed" = "lng_undo_folder_removed";
 "undo.group_deleted" = "lng_undo_group_deleted";
 "undo.histories_cleared" = "lng_undo_histories_cleared";
+"undo.message_unpinned" = "lng_undo_unpinned";
 "undo.messages_deleted" = "lng_undo_messages_deleted";
+"undo.messages_unpinned" = "lng_undo_unpinned_many";
+"undo.photo_removed" = "lng_undo_photo_removed";
 "undo.pinned_hidden" = "lng_undo_pinned_hidden";
 "undo.restrictions" = "lng_undo_restrictions";
 "undo.restrictions_changed" = "lng_undo_restrictions_changed";
+"undo.video_removed" = "lng_undo_video_removed";
 
 "viewer.avatar_delete" = "lng_mediaview_delete";
 "viewer.avatar_delete_confirm" = "lng_box_delete";
