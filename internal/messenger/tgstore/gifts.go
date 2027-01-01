@@ -15,8 +15,17 @@ import (
 )
 
 func giftRarity(raw tg.StarGiftAttributeRarityClass) int {
-	if r, ok := raw.(*tg.StarGiftAttributeRarity); ok {
+	switch r := raw.(type) {
+	case *tg.StarGiftAttributeRarity:
 		return r.Permille
+	case *tg.StarGiftAttributeRarityUncommon:
+		return model.RarityUncommon
+	case *tg.StarGiftAttributeRarityRare:
+		return model.RarityRare
+	case *tg.StarGiftAttributeRarityEpic:
+		return model.RarityEpic
+	case *tg.StarGiftAttributeRarityLegendary:
+		return model.RarityLegendary
 	}
 	return 0
 }

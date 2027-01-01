@@ -320,6 +320,9 @@ func (d *giftDialog) layoutManage(gtx layout.Context, l localization.Catalog) la
 // layoutAction draws the dialog's action, of a gift the account manages:
 // the button that shows it on the profile, or hides it from there.
 func (d *giftDialog) layoutAction(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if d.offer != nil {
+		return d.offer.layout(gtx, l)
+	}
 	if d.manage == nil || d.message.Gift == nil {
 		return layout.Dimensions{}
 	}

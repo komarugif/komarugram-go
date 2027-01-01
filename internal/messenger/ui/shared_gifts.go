@@ -70,6 +70,8 @@ type giftDialog struct {
 	convert giftConvert
 	peers   map[int64]*surface
 	fields  []infoRow
+	// offer sells the gift, one of the market (gift_market_listing.go).
+	offer *giftOffer
 }
 
 // newGiftDialog opens the dialog of the gift of m.
@@ -223,6 +225,60 @@ func (p *chatInfo) layoutGiftTarget(gtx layout.Context, target *widget.Clickable
 	})
 }
 
+// drawGiftCard draws the card of the gift of m over all of gtx, whose corners
+// the caller rounds: its backdrop with the pattern, its picture, lift above
+// the middle, and the ribbon with a unique one's number.
+func (p *chatPage) drawGiftCard(gtx layout.Context, r *giftRow, m model.Message, hovered bool, lift int, animate bool) {
+	g, size := m.Gift, gtx.Constraints.Max
+	fg := scheme(gtx).Surface.OnColor
+	if g.HasBackdrop {
+		if r.background == nil {
+			r.background = giftGradient(g)
+		}
+		widget.Image{Src: p.images.Op(r.background), Fit: widget.Fill}.Layout(gtx)
+		fg = token.NewMatColorFromHexRGB(g.TextColor)
+	} else {
+		fillRounded(gtx, scheme(gtx).Surface.Color, size, gtx.Dp(12))
+	}
+	if g.Pattern != nil && g.HasBackdrop {
+		pattern := model.Message{Key: m.Key, Kind: model.MessageSticker, Media: g.Pattern}
+		st := p.media.StatusFit(pattern, false, image.Pt(64, 64), false)
+		if st.Frame != nil {
+			if r.patternSource != st.Frame {
+				r.patternSource = st.Frame
+				r.patternTint = tintGiftPattern(st.Frame, g.PatternColor)
+			}
+			for _, at := range [][2]float32{{.05, .08}, {.62, .02}, {.76, .38}, {.06, .56}, {.60, .74}} {
+				box := gtx
+				box.Constraints = layout.Exact(image.Pt(gtx.Dp(34), gtx.Dp(34)))
+				offset(box, image.Pt(int(at[0]*float32(size.X)), int(at[1]*float32(size.Y))), func(gtx layout.Context) layout.Dimensions {
+					return widget.Image{Src: p.images.Op(r.patternTint), Fit: widget.Contain}.Layout(gtx)
+				})
+			}
+		}
+	}
+
+	art := max(1, min(size.X, size.Y)*65/100)
+	box := gtx
+	box.Constraints = layout.Exact(image.Pt(art, art))
+	offset(box, image.Pt((size.X-art)/2, (size.Y-art)/2+gtx.Dp(4)-lift), func(gtx layout.Context) layout.Dimensions {
+		p.drawGiftArt(gtx, m, r, animate, hovered)
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	})
+	if g.Unique {
+		ribbon := image.Pt(gtx.Dp(76), gtx.Dp(18))
+		rgtx := gtx
+		rgtx.Constraints = layout.Exact(ribbon)
+		offset(rgtx, image.Pt(size.X-gtx.Dp(51), -gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
+			defer op.Affine(f32.Affine2D{}.Rotate(f32.Point{}, math.Pi/4)).Push(gtx.Ops).Pop()
+			fillRect(gtx, fg.SetOpacity(.15), ribbon)
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, "#"+strconv.Itoa(g.Number), token.TypestyleLabelSmall, fg, 1)
+			})
+		})
+	}
+}
+
 func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.Catalog, animate bool) layout.Dimensions {
 	g := m.Gift
 	if g == nil {
@@ -244,53 +300,7 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 		semantic.LabelOp(g.Title).Add(gtx.Ops)
 		// The card is recorded, for its marks to blur what is under them.
 		card := op.Record(gtx.Ops)
-		fg := scheme(gtx).Surface.OnColor
-		if g.HasBackdrop {
-			if r.background == nil {
-				r.background = giftGradient(g)
-			}
-			widget.Image{Src: p.renderer.images.Op(r.background), Fit: widget.Fill}.Layout(gtx)
-			fg = token.NewMatColorFromHexRGB(g.TextColor)
-		} else {
-			fillRounded(gtx, scheme(gtx).Surface.Color, size, gtx.Dp(12))
-		}
-		if g.Pattern != nil && g.HasBackdrop {
-			pattern := model.Message{Key: m.Key, Kind: model.MessageSticker, Media: g.Pattern}
-			st := p.renderer.media.StatusFit(pattern, false, image.Pt(64, 64), false)
-			if st.Frame != nil {
-				if r.patternSource != st.Frame {
-					r.patternSource = st.Frame
-					r.patternTint = tintGiftPattern(st.Frame, g.PatternColor)
-				}
-				for _, at := range [][2]float32{{.05, .08}, {.62, .02}, {.76, .38}, {.06, .56}, {.60, .74}} {
-					box := gtx
-					box.Constraints = layout.Exact(image.Pt(gtx.Dp(34), gtx.Dp(34)))
-					offset(box, image.Pt(int(at[0]*float32(size.X)), int(at[1]*float32(size.Y))), func(gtx layout.Context) layout.Dimensions {
-						return widget.Image{Src: p.renderer.images.Op(r.patternTint), Fit: widget.Contain}.Layout(gtx)
-					})
-				}
-			}
-		}
-
-		art := max(1, min(size.X, size.Y)*65/100)
-		box := gtx
-		box.Constraints = layout.Exact(image.Pt(art, art))
-		offset(box, image.Pt((size.X-art)/2, (size.Y-art)/2+gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			p.renderer.drawGiftArt(gtx, m, r, animate, r.click.Hovered())
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})
-		if g.Unique {
-			ribbon := image.Pt(gtx.Dp(76), gtx.Dp(18))
-			rgtx := gtx
-			rgtx.Constraints = layout.Exact(ribbon)
-			offset(rgtx, image.Pt(size.X-gtx.Dp(51), -gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
-				defer op.Affine(f32.Affine2D{}.Rotate(f32.Point{}, math.Pi/4)).Push(gtx.Ops).Pop()
-				fillRect(gtx, fg.SetOpacity(.15), ribbon)
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, "#"+strconv.Itoa(g.Number), token.TypestyleLabelSmall, fg, 1)
-				})
-			})
-		}
+		p.renderer.drawGiftCard(gtx, r, m, r.click.Hovered(), 0, animate)
 
 		// The sender's avatar sits above the art and background, inside the
 		// top left corner, of a gift that is not unique: a unique one is its
@@ -624,6 +634,9 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 			}))
 		}
 		fields := giftFields(m, d.manage != nil, d.to, l)
+		if d.offer != nil {
+			fields = append(d.offer.fields(l), fields...)
+		}
 		d.linkPeers(p, fields)
 		d.offerConvert(gtx, fields, l)
 		d.fields = fields
@@ -694,22 +707,34 @@ func giftFields(m model.Message, own bool, to giftPeer, l localization.Catalog) 
 			fields = append(fields, infoRow{label: l.T("gift.to"), value: to.name, peer: to})
 		}
 	}
-	fields = append(fields, infoRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
+	if !m.Date.IsZero() {
+		fields = append(fields, infoRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
+	}
 	if !g.Unique {
 		fields = append(fields, infoRow{label: l.T("gift.value"), value: l.Count("gift.stars", int(g.Stars), nil)})
 		return fields
 	}
 	return append(fields,
-		infoRow{label: l.T("gift.model"), value: g.Model, badge: giftRarityText(g.ModelRarity)},
-		infoRow{label: l.T("gift.symbol"), value: g.Symbol, badge: giftRarityText(g.SymbolRarity)},
-		infoRow{label: l.T("gift.backdrop"), value: g.Backdrop, badge: giftRarityText(g.BackdropRarity)},
+		infoRow{label: l.T("gift.model"), value: g.Model, badge: giftRarityText(g.ModelRarity, l)},
+		infoRow{label: l.T("gift.symbol"), value: g.Symbol, badge: giftRarityText(g.SymbolRarity, l)},
+		infoRow{label: l.T("gift.backdrop"), value: g.Backdrop, badge: giftRarityText(g.BackdropRarity, l)},
 		infoRow{label: l.T("gift.quantity"), value: l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})},
 	)
 }
 
-// giftRarityText is a rarity in permille as the percent its badge shows,
-// empty for none.
-func giftRarityText(permille int) string {
+// giftRarityText is a rarity in permille as the percent its badge shows, or
+// the name of one that has a name; empty for none.
+func giftRarityText(permille int, l localization.Catalog) string {
+	switch permille {
+	case model.RarityUncommon:
+		return l.T("gift.rarity_uncommon")
+	case model.RarityRare:
+		return l.T("gift.rarity_rare")
+	case model.RarityEpic:
+		return l.T("gift.rarity_epic")
+	case model.RarityLegendary:
+		return l.T("gift.rarity_legendary")
+	}
 	switch {
 	case permille <= 0:
 		return ""

@@ -155,6 +155,13 @@ func (a *App) giftStep(d *giftDialog) (infoStep, bool) {
 			show:  func(d *giftDialog) { page.gift = d },
 		}}, true
 	}
+	if m := a.market; m != nil && m.listing == d {
+		m.listing = nil
+		return infoStep{gift: d, host: giftHost{
+			valid: func() bool { return a.section.kind == sectionMarket },
+			show:  func(d *giftDialog) { m.listing = d },
+		}}, true
+	}
 	if own := a.profile.info; own != nil && own.gift == d {
 		own.gift = nil
 		return infoStep{gift: d, host: giftHost{

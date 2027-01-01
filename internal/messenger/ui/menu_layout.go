@@ -65,6 +65,8 @@ func navigationID(e drawerEntry) string {
 		return "news"
 	case sectionMoney:
 		return "wallet"
+	case sectionMarket:
+		return "gift_market"
 	case sectionJournal:
 		return "journal"
 	case sectionDownloads:

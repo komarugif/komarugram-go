@@ -230,7 +230,9 @@ type App struct {
 	// gifts sends gifts, in dialogs over the window; nil where the store
 	// cannot.
 	gifts *giftSend
-	stats *channelStats
+	// market is the Gift Market section, nil where the store has none.
+	market *giftMarketPage
+	stats  *channelStats
 	// boosts are the dialogs about the boosts of a chat.
 	boosts *boostDialogs
 	// giftPeers brings the chat of a peer of a gift's table, one at a time.
@@ -1030,6 +1032,22 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			a.wallet.avatar = a.layoutAvatar
 			a.wallet.invalidate = w.Invalidate
 		}
+		if market, ok := store.(model.GiftMarket); ok {
+			a.market = newGiftMarketPage(source, market, store.Me, &a.images, w.Invalidate)
+			a.market.avatar, a.market.chats = a.layoutAvatar, store.Chats
+			if sender, ok := store.(model.GiftSender); ok {
+				a.market.taker = sender.GiftTaker
+				a.market.askTaker = func(ctx context.Context, chat int64) (model.GiftTaker, error) {
+					offer, err := sender.GiftOffer(ctx, chat)
+					return offer.Taker, err
+				}
+			}
+			if a.walletConfig().Available {
+				a.market.openWallet = a.openWallet
+			}
+			a.market.page.openGiftPeer, a.market.page.avatar = a.openGiftPeer, a.layoutAvatar
+			a.market.page.openSite, a.market.page.trustSite, a.market.page.siteBrowser = a.openTrustedSite, a.trustSite, a.siteBrowser
+		}
 		a.downloadMessages = make(chan downloadMessage, 1)
 		a.playlists = make(chan model.Chat, 1)
 		a.downloads.openMessage = a.openDownloaded
@@ -1515,6 +1533,10 @@ func (a *App) Close() {
 		a.gifts.dismiss()
 		a.gifts.page.media.Close()
 	}
+	if a.market != nil {
+		a.market.leave()
+		a.market.page.media.Close()
+	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
 	}
@@ -1966,6 +1988,9 @@ func (a *App) Update(gtx layout.Context) {
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
+	if a.market != nil && a.section.kind == sectionMarket {
+		a.market.Update(gtx, a.catalog())
+	}
 	if a.wallet != nil {
 		if a.section.kind == sectionMoney {
 			a.wallet.Update(gtx, a.catalog(), a.private())
@@ -2062,6 +2087,9 @@ func (a *App) navigationSlots() []drawerEntry {
 	if !a.visibility().Journal.Sidebar {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionJournal })
 	}
+	if a.market == nil || !a.market.store.GiftMarketTerms().Available {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionMarket })
+	}
 	if !a.newsAvailable() {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
 	} else if source, ok := a.store.(model.NewsSource); ok {
@@ -2141,6 +2169,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	if sec.kind != sectionMoney && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
+	if a.section.kind == sectionMarket && sec.kind != sectionMarket {
+		a.market.leave()
+	}
 	if a.section.kind == sectionNews && sec.kind != sectionNews {
 		a.news.preview = holdPreview{}
 		a.news.menuOpen = false
@@ -2161,6 +2192,10 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	case sectionDownloads:
 		if a.downloads != nil {
 			a.downloads.open()
+		}
+	case sectionMarket:
+		if a.market != nil {
+			a.market.open()
 		}
 	}
 }
@@ -2459,6 +2494,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.gifts.shown() {
 		configureMedia(a.gifts.page.media)
 		defer mediaFrame(gtx, a.gifts.page.media)()
+	}
+	if a.market != nil && a.section.kind == sectionMarket {
+		configureMedia(a.market.page.media)
+		defer mediaFrame(gtx, a.market.page.media)()
 	}
 	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
 		if a.news.panelOpen {
@@ -2893,6 +2932,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
+	a.market.layoutDialogs(inlineGtx, a.catalog(), animate)
 	a.stats.layout(inlineGtx, a.catalog())
 	a.boosts.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
@@ -3030,6 +3070,8 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 			return layoutEmptyPage(gtx, l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
+		case a.section.kind == sectionMarket && a.market != nil:
+			return a.market.Layout(gtx, l, a.private(), a.window.Motion.AnimationsEnabled() && !a.market.dialogShown())
 		case a.section.kind == sectionMoney && a.wallet != nil:
 			return a.wallet.Layout(gtx, l, a.private())
 		case chat && c.Kind == model.KindCommunity:
@@ -3187,6 +3229,9 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.gifts != nil {
 		a.gifts.page.media.Release()
 	}
+	if a.market != nil {
+		a.market.page.media.Release()
+	}
 	if a.stats != nil {
 		a.stats.host.previews.media.Release()
 	}
@@ -3308,6 +3353,7 @@ func (a *App) SetFocused(focused bool) {
 	if focused {
 		a.autoRead.retry()
 		a.gifts.returned()
+		a.market.returned()
 	}
 	a.tellGhost()
 	// A frame drawn now pauses the animations, or plays them again.
@@ -3543,7 +3589,9 @@ func (a *App) takeUsername(r usernameResult) {
 
 // dialogOver tells whether a dialog drawn over the whole window, with input of
 // its own, is shown.
-func (a *App) dialogOver() bool { return a.gifts.shown() || a.stats.shown() || a.boosts.shown() }
+func (a *App) dialogOver() bool {
+	return a.gifts.shown() || a.market.dialogShown() || a.stats.shown() || a.boosts.shown()
+}
 
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
 

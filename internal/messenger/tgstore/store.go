@@ -101,6 +101,7 @@ type Store struct {
 	fullChannels fullChannels
 	// giftSending is what may be sent as gifts, and to whom.
 	giftSending giftSending
+	giftMarket  giftMarket
 	// money is the on-demand wallet section, guarded by history.mu.
 	money walletSection
 	// walletStaking is set for an account Telegram gives Gram staking to.
@@ -168,7 +169,8 @@ type Store struct {
 	privacyCapabilities model.PrivacyCapabilities
 	giftConvertPeriod   time.Duration // How long a gift may be converted (stargifts_convert_period_max); 0 before the configuration.
 	pinnedGifts         int           // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
-	giftMessageLimit    int           // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
+	giftMarketTerms     model.GiftMarketTerms
+	giftMessageLimit    int // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
 	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu

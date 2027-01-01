@@ -37,6 +37,7 @@ type Store struct {
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts
 	giftSales     demoGiftShop // What the demo sells as gifts (gift_send.go).
+	giftResale    demoMarket   // What others sell (gift_market.go).
 	newsInterests []int
 	newsRead      model.NewsPosition
 	newsHeld      map[uint64]model.Message

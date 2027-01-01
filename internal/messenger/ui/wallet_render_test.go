@@ -90,9 +90,9 @@ func walletRender(t *testing.T) {
 			}
 		}
 		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "news")
-		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme", "ghost")
+		checkOrder(a.sidebar.overflow, "saved", "wallet", "gift_market", "downloads", "settings", "theme", "ghost")
 		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = true })
-		checkOrder(a.navigationSlots()[6:], "downloads", "journal", "settings", "theme", "ghost")
+		checkOrder(a.navigationSlots()[6:], "gift_market", "downloads", "journal", "settings", "theme", "ghost")
 		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = false })
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
@@ -123,7 +123,7 @@ func walletRender(t *testing.T) {
 		h.render(out("nav-custom"), draw)
 		checkOrder(a.sidebar.shown[:2], "settings", preferences.FolderMenuItem)
 		checkOrder(a.sidebar.shown[1+len(folders):], "wallet", "profile")
-		checkOrder(a.sidebar.overflow, "search", "news", "saved", "theme", "ghost")
+		checkOrder(a.sidebar.overflow, "search", "news", "saved", "gift_market", "theme", "ghost")
 
 		h.size.X = 780
 		a.openSection(h.context(), folderSection(0, false))

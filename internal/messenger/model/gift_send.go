@@ -193,13 +193,19 @@ const (
 	// Telegram has the same payment already: the gift may have been sent,
 	// and paying again may pay twice.
 	GiftUnknown
+	// GiftNotForSale: a listing of the market was sold or taken off it.
+	GiftNotForSale
+	// GiftSaleUnsupported: the sale asks the wallet for a transfer this
+	// client cannot make; nothing was paid.
+	GiftSaleUnsupported
 )
 
 // GiftError is why a gift was not sent.
 type GiftError struct {
 	Problem GiftProblem
-	// Price is the new price of GiftPriceChanged; Missing, the Stars
-	// GiftNoStars misses, 0 when Telegram did not tell how many.
+	// Price is the new price of GiftPriceChanged; Missing, what GiftNoStars
+	// misses, 0 when Telegram did not tell how much. Both are Stars, or
+	// nanograms of a listing bought for Grams.
 	Price, Missing int64
 	Err            error
 }

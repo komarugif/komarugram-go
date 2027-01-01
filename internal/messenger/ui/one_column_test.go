@@ -488,7 +488,7 @@ func TestOneColumnSectionsBack(t *testing.T) {
 	}
 	all := section{kind: sectionAll}
 	for _, sec := range []section{
-		{kind: sectionSettings}, {kind: sectionDownloads}, {kind: sectionProfile}, {kind: sectionMoney},
+		{kind: sectionSettings}, {kind: sectionDownloads}, {kind: sectionProfile}, {kind: sectionMoney}, {kind: sectionMarket},
 		{kind: sectionNews}, {kind: sectionArchive}, {kind: sectionFolder, folder: 2},
 	} {
 		a.openSection(h.context(), sec)

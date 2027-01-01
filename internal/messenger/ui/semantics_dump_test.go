@@ -62,7 +62,7 @@ func TestDumpSemantics(t *testing.T) {
 		sec  section
 	}{
 		{"chats", folderSection(0, false)}, {"archive", folderSection(0, true)},
-		{"money", section{kind: sectionMoney}}, {"downloads", section{kind: sectionDownloads}},
+		{"money", section{kind: sectionMoney}}, {"gift-market", section{kind: sectionMarket}}, {"downloads", section{kind: sectionDownloads}},
 		{"news", section{kind: sectionNews}}, {"search", section{kind: sectionSearch}},
 		{"saved", section{kind: sectionSaved}}, {"profile", section{kind: sectionProfile}},
 	} {

@@ -31,6 +31,10 @@ func (a *App) RecoverFrame() bool {
 		a.chats.toast.Show(a.catalog().T("window.recovered"))
 		return true
 	}
+	if a.market.recoverFrame() {
+		a.market.toast.Show(a.catalog().T("window.recovered"))
+		return true
+	}
 	if a.viewer != nil && a.viewer.recoverFrame() {
 		a.chats.toast.Show(a.catalog().T("viewer.recovered"))
 		return true

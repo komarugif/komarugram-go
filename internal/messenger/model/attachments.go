@@ -37,14 +37,15 @@ type InstantViewStore interface {
 // Gift is a gift: of a profile's (savedStarGift), or of a service message of
 // the history that tells it was sent (messageActionStarGift, …Unique).
 type Gift struct {
-	ID, Title, Slug                                 string
-	Number                                          int
-	Unique, SenderHidden                            bool
-	SenderID                                        int64
-	SenderName                                      string
-	Stars                                           int64
-	Issued, Total                                   int
-	Model, Symbol, Backdrop                         string
+	ID, Title, Slug         string
+	Number                  int
+	Unique, SenderHidden    bool
+	SenderID                int64
+	SenderName              string
+	Stars                   int64
+	Issued, Total           int
+	Model, Symbol, Backdrop string
+	// A rarity is in permille, or one of Rarity… below.
 	ModelRarity, SymbolRarity, BackdropRarity       int
 	CenterColor, EdgeColor, PatternColor, TextColor uint32
 	HasBackdrop                                     bool
@@ -87,6 +88,14 @@ type Gift struct {
 	Unsaved     bool  `json:",omitempty"`
 	PinnedToTop bool  `json:",omitempty"`
 }
+
+// The rarities Telegram gives a name in place of a number.
+const (
+	RarityUncommon  = -1
+	RarityRare      = -2
+	RarityEpic      = -3
+	RarityLegendary = -4
+)
 
 // CanManage tells a profile's gift Telegram knows by an id of its saved
 // gifts, which may be shown, hidden or pinned by whom it is (Telegram
