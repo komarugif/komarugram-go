@@ -185,14 +185,15 @@ func New(now time.Time, extra int) *Store {
 	s := &Store{recentInline: []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot}, chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
 		// A chat of the demo has a theme set for all in it, as from Telegram.
 		chatThemes: map[int64]string{2: "🌷"}, me: model.Profile{
-			ID:        5000000001,
-			DC:        2,
-			FirstName: "Алексей",
-			LastName:  "Петров",
-			Username:  "alexey_petrov",
-			Phone:     "+7 900 000-00-00",
-			Bio:       "Пишу интерфейсы на Go и Gio.",
-			Badges:    model.Badges{Premium: true},
+			ID:               5000000001,
+			DC:               2,
+			FirstName:        "Алексей",
+			LastName:         "Петров",
+			Username:         "alexey_petrov",
+			EditableUsername: "alexey_petrov",
+			Phone:            "+7 900 000-00-00",
+			Bio:              "Пишу интерфейсы на Go и Gio.",
+			Badges:           model.Badges{Premium: true},
 		}}
 	s.markDemo()
 	return s
@@ -239,7 +240,8 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 		return model.ErrUsernameTaken
 	}
 	s.mu.Lock()
-	s.me.FirstName, s.me.LastName, s.me.Username, s.me.Bio = e.FirstName, e.LastName, e.Username, e.Bio
+	s.me.FirstName, s.me.LastName, s.me.Bio = e.FirstName, e.LastName, e.Bio
+	s.editUsername(e.Username)
 	s.mu.Unlock()
 	return nil
 }

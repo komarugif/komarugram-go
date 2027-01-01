@@ -126,6 +126,10 @@ type walletPage struct {
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
+	// names is what shows the card of a collectible username, named, over
+	// the page; without it the row of one opens nothing.
+	names func() collectibleHost
+	named *collectibleDialog
 	// card is the balance card, drawn by layoutCard.
 	card walletCard
 	// Links belong to the activity rows laid out in the last frame.
@@ -215,12 +219,27 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private 
 		}
 		return
 	}
+	if p.named != nil {
+		if page := p.named.host.page; page.link != "" {
+			page.linkModal.Update(gtx, false)
+		}
+		p.named.update(gtx, l)
+		return
+	}
 	recovery, _ := p.source.(model.WalletRecovery)
 	if p.recovery.Shown() {
 		p.recovery.update(gtx, account, recovery, p.invalidate)
 		return
 	}
 	if p.screen == walletScreenHome {
+		if p.active == walletTabCollectibles && p.names != nil {
+			for _, c := range p.source.WalletCollectibles() {
+				if name := walletUsername(c); name != "" && p.tile(c.Address).row.Clicked(gtx) {
+					p.named = newCollectibleDialog(p.names(), name)
+					return
+				}
+			}
+		}
 		if p.staking.update(gtx, account.Staking) {
 			p.explorer.dismiss()
 			return
@@ -312,7 +331,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.staking.dialog.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.staking.dialog.Shown() || p.explorer.guide.Shown() || p.named != nil {
 		page = page.Disabled()
 	}
 	// The covered page can still animate the card back to rest.
@@ -365,6 +384,13 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	p.send.layout(gtx, l, p.peer)
 	if p.mainnetSend.Shown() {
 		p.mainnetSend.layout(gtx, l)
+	}
+	if d := p.named; d != nil {
+		if !d.layout(gtx, l, wdk.AnimationEnabled(gtx, wdk.AnimationGift)) {
+			p.dismissName()
+		} else if d.host.page.link != "" {
+			d.host.page.linkDialog(gtx, l)
+		}
 	}
 	return dims
 }
@@ -588,6 +614,24 @@ func (b walletAddressBlock) Layout(gtx layout.Context) layout.Dimensions {
 }
 
 func (p *walletPage) dismissOverlays() bool {
+	named := p.dismissName()
+	return p.dismissMoney() || named
+}
+
+// dismissName drops the card of a username.
+func (p *walletPage) dismissName() bool {
+	if p.named == nil {
+		return false
+	}
+	p.named.cancel()
+	p.named.host.page.link = ""
+	p.named = nil
+	return true
+}
+
+// dismissMoney drops the dialogs that move money or tell secrets, which do
+// not outlive the window's focus.
+func (p *walletPage) dismissMoney() bool {
 	send := p.send.dismiss()
 	if p.mainnetSend.Shown() {
 		p.mainnetSend.close()
@@ -1018,6 +1062,24 @@ func walletCollectibleKind(c model.WalletCollectible) int {
 		}
 	}
 	return walletCollectibleGift
+}
+
+// walletUsername is the name of a collectible username, without "@" or its
+// domain, as the provider writes it in either way; empty for anything else.
+func walletUsername(c model.WalletCollectible) string {
+	if walletCollectibleKind(c) != walletCollectibleUsername {
+		return ""
+	}
+	name := strings.TrimPrefix(strings.TrimSpace(c.Name), "@")
+	if at := len(name) - len(".t.me"); at > 0 && strings.EqualFold(name[at:], ".t.me") {
+		name = name[:at]
+	}
+	for _, r := range name {
+		if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return ""
+		}
+	}
+	return name
 }
 
 // walletCollectibleChip is the row's chip: what kind of a collectible it is

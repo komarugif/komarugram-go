@@ -550,7 +550,7 @@ func (s *Store) publish(update func()) {
 }
 
 func profile(u *tg.User, about string) model.Profile {
-	p := model.Profile{ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: u.Username, Bio: about,
+	p := model.Profile{ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: userUsername(u), EditableUsername: editableUsername(u), Bio: about,
 		Badges: userBadges(u, time.Now())}
 	if u.Phone != "" {
 		p.Phone = "+" + u.Phone

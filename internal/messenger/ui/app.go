@@ -22,6 +22,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/widget/button"
+	"gio-mw/widget/checkbox"
 	"gio-mw/widget/overlay"
 
 	"gioui.org/app"
@@ -1031,6 +1032,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}, chatmedia.New(source, w.Invalidate), &a.images)
 			a.wallet.avatar = a.layoutAvatar
 			a.wallet.invalidate = w.Invalidate
+			if profiles, ok := source.(model.PeerProfileSource); ok {
+				page := &chatPage{source: source, images: &a.images, invalidate: w.Invalidate, linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil),
+					openSite: a.openTrustedSite, trustSite: a.trustSite, siteBrowser: a.siteBrowser}
+				linker, _ := source.(model.UsernameLinker)
+				a.wallet.names = func() collectibleHost {
+					return collectibleHost{profiles: profiles, store: store, linker: linker, page: page, avatar: a.layoutAvatar, private: a.private,
+						openPeer: func(c model.Chat) { a.openLinked(nil, c) }, invalidate: w.Invalidate}
+				}
+			}
 		}
 		if market, ok := store.(model.GiftMarket); ok {
 			a.market = newGiftMarketPage(source, market, store.Me, &a.images, w.Invalidate)
@@ -3338,7 +3348,7 @@ func (a *App) SetFocused(focused bool) {
 		}
 	}
 	if !focused && a.wallet != nil {
-		a.wallet.dismissOverlays()
+		a.wallet.dismissMoney()
 	}
 	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil {
 		if a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
@@ -3651,6 +3661,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.renderer.avatar = a.layoutAvatar
 	p.renderer.tileViewer = a.viewer
 	p.renderer.openGiftPeer = a.openGiftPeer
+	p.openLinked = a.openLinked
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
 	p.renderer.undo, p.renderer.restricted = &a.undo, a.restrictionsGiven

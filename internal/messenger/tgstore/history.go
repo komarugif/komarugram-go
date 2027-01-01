@@ -2300,6 +2300,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setTopicReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.TopMsgID, u.ReadMaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
+		case *tg.UpdateUserName:
+			s.setOwnUsernames(&tg.User{ID: u.UserID, Usernames: u.Usernames})
 		case *tg.UpdatePrivacy:
 			s.notePrivacyChanges(updatedPrivacyKey(u.Key))
 		// The picker's catalogues are asked for again, with their hashes.

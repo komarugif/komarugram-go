@@ -52,6 +52,12 @@ func (c Card) Name() string {
 // userCard is the card of u without its photo.
 func userCard(u *tg.User) Card {
 	c := Card{FirstName: u.FirstName, LastName: u.LastName, Username: u.Username}
+	// An account with collectible usernames has them in a list alone.
+	for _, name := range u.Usernames {
+		if c.Username == "" && name.Active {
+			c.Username = name.Username
+		}
+	}
 	if u.Phone != "" {
 		c.Phone = "+" + u.Phone
 	}

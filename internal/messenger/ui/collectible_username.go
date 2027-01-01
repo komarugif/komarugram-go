@@ -26,10 +26,34 @@ import (
 	"gioui.org/op/clip"
 )
 
-// collectibleDialog is the public card opened from a profile. Only Fragment
-// knows which wallet owns the name and which colors to use for its cover.
+// collectibleHost is what shows the card of a collectible username: an info,
+// or the wallet.
+type collectibleHost struct {
+	profiles model.PeerProfileSource
+	// store sends the name's link to a chat, and linker links the name;
+	// each nil where the client cannot.
+	store  model.Store
+	linker model.UsernameLinker
+	// page opens the links to sites.
+	page   *chatPage
+	avatar avatarLayout
+	// private tells whether the account's own address is not to be shown.
+	private func() bool
+	// openPeer opens the info of the chat the name leads to, in place of
+	// the card; changed is called after the name was linked.
+	openPeer   func(model.Chat)
+	changed    func()
+	invalidate func()
+}
+
+// collectibleDialog is the public card opened from a profile or the wallet.
+// Only Fragment knows which wallet owns the name and which colors to use for
+// its cover.
 type collectibleDialog struct {
+	host                               collectibleHost
 	name                               string
+	peer, link                         surface
+	linking                            usernameLinking
 	modal                              modal
 	header, close, more, copy, address surface
 	menu                               manageMenu
@@ -54,17 +78,40 @@ type collectibleResult struct {
 	err           error
 }
 
+// collectibleHost is the info as what shows the card.
+func (p *chatInfo) collectibleHost() collectibleHost {
+	store, _ := p.source.(model.Store)
+	linker, _ := p.source.(model.UsernameLinker)
+	h := collectibleHost{profiles: p.profiles, store: store, linker: linker, page: p.renderer, avatar: p.drawAvatar,
+		private: p.hideWalletBalance, changed: p.loadProfile, invalidate: p.invalidate}
+	h.openPeer = func(c model.Chat) {
+		if p.openLinked != nil && c.ID != p.chat.ID {
+			p.openLinked(p, c)
+			return
+		}
+		p.collectible.modal.Close()
+	}
+	return h
+}
+
 func (p *chatInfo) openCollectible(name string) {
 	if p.profiles == nil {
 		return
 	}
 	p.closeCollectible()
-	d := &collectibleDialog{name: name, result: make(chan collectibleResult, 2)}
+	p.collectible = newCollectibleDialog(p.collectibleHost(), name)
+}
+
+func newCollectibleDialog(h collectibleHost, name string) *collectibleDialog {
+	if h.avatar == nil {
+		h.avatar = avatar
+	}
+	d := &collectibleDialog{host: h, name: name, result: make(chan collectibleResult, 2)}
 	d.list.Axis = layout.Vertical
 	d.modal.Open()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	d.cancel = cancel
-	source, invalidate, result := p.profiles, p.invalidate, d.result
+	source, invalidate, result := h.profiles, h.invalidate, d.result
 	go func() {
 		defer cancel()
 		defer crash.Recover("collectible username", func(e *crash.Panic) {
@@ -78,10 +125,10 @@ func (p *chatInfo) openCollectible(name string) {
 		result <- collectibleResult{info: info, err: err}
 		invalidate()
 	}()
-	p.collectible = d
+	return d
 }
 
-func (p *chatInfo) updateCollectible(gtx layout.Context, d *collectibleDialog, l localization.Catalog) {
+func (d *collectibleDialog) update(gtx layout.Context, l localization.Catalog) {
 	// Both answers may arrive before the first frame. Never draw the
 	// default palette in the meantime, even when the cache is slow.
 	for len(d.result) > 0 {
@@ -110,10 +157,14 @@ func (p *chatInfo) updateCollectible(gtx layout.Context, d *collectibleDialog, l
 		d.share.modal.Update(gtx, d.share.results != nil)
 		return
 	}
-	if p.renderer.link != "" {
+	if d.linking.modal.Shown() {
+		d.linking.update(gtx, d, l)
 		return
 	}
-	store, _ := p.source.(model.Store)
+	if d.host.page.link != "" {
+		return
+	}
+	store := d.host.store
 	if !d.menu.update(gtx) {
 		d.modal.Update(gtx, false)
 	}
@@ -126,7 +177,7 @@ func (p *chatInfo) updateCollectible(gtx layout.Context, d *collectibleDialog, l
 			items = append(items, manageAction{iconForward, l.T("rich.share"), func() { d.shareNext = true }})
 		}
 		if d.info != nil && d.info.URL != "" {
-			items = append(items, manageAction{iconOpenInNew, l.T("info.collectible_fragment"), func() { p.renderer.askLink(d.info.URL) }})
+			items = append(items, manageAction{iconOpenInNew, l.T("info.collectible_fragment"), func() { d.host.page.askLink(d.info.URL) }})
 		}
 		d.menu.show(items...)
 	}
@@ -148,20 +199,31 @@ func (p *chatInfo) updateCollectible(gtx layout.Context, d *collectibleDialog, l
 	if d.address.Clicked(gtx) && d.info != nil {
 		copyText(d.info.OwnerAddress, "info.copied")
 	}
+	if d.link.Clicked(gtx) && d.linkable() {
+		d.linking.open(d)
+	}
+	if d.peer.Clicked(gtx) && d.info != nil && d.info.LinkedTo != nil && d.host.openPeer != nil {
+		d.host.openPeer(*d.info.LinkedTo)
+	}
+}
+
+// linkable tells whether the account may link the name.
+func (d *collectibleDialog) linkable() bool {
+	return d.host.linker != nil && d.info != nil && d.info.Mine && !d.modal.closing
 }
 
 func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog, animate bool) {
-	d := p.collectible
-	if d == nil {
-		return
+	if p.collectible != nil && !p.collectible.layout(gtx, l, animate) {
+		p.closeCollectible()
 	}
+}
+
+// layout draws the card, and reports whether it is still there.
+func (d *collectibleDialog) layout(gtx layout.Context, l localization.Catalog, animate bool) bool {
 	if !d.ready {
-		if d.modal.closing {
-			p.closeCollectible()
-		}
-		return
+		return !d.modal.closing
 	}
-	covered := p.renderer.link != "" || d.menu.open || d.share.modal.Shown()
+	covered := d.host.page.link != "" || d.menu.open || d.share.modal.Shown() || d.linking.modal.Shown()
 	d.modal.confirms(&d.copy.click)
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(364))
@@ -179,21 +241,43 @@ func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog,
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: 22, Right: 22, Bottom: 22}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return filledButton(gtx, &d.copy, l.T("info.collectible_copy"))
+					inset := layout.Inset{Left: 22, Right: 22, Bottom: 22}
+					if d.linkable() {
+						inset.Bottom = 12
+					}
+					return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return d.buttons(gtx, l)
 					})
 				}),
 			)
 		}, 0)
 	})
 	if !shown {
-		p.closeCollectible()
-		return
+		return false
 	}
 	d.menu.layout(gtx)
 	if d.share.modal.Shown() {
-		d.share.draw(gtx, l, p.drawAvatar, d.modal.Toast, p.invalidate)
+		d.share.draw(gtx, l, d.host.avatar, d.modal.Toast, d.host.invalidate)
 	}
+	d.linking.layout(gtx, d, l)
+	return true
+}
+
+// buttons copy the name's link, and link a name of the account's.
+func (d *collectibleDialog) buttons(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return filledButton(gtx, &d.copy, l.T("info.collectible_copy"))
+	})}
+	if d.linkable() {
+		children = append(children, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Point{}
+				return textButton(gtx, &d.link, l.T("info.name_link"))
+			})
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
 func (d *collectibleDialog) details(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -207,7 +291,16 @@ func (d *collectibleDialog) details(gtx layout.Context, l localization.Catalog) 
 	}
 	info := d.info
 	var rows []infoRow
-	if owner := info.OwnerAddress; owner != "" {
+	if to := info.LinkedTo; to != nil {
+		rows = append(rows, infoRow{label: l.T("info.name_linked"), value: linkedName(*to, d.host, l),
+			peer: giftPeer{to.ID, to.Title}, open: &d.peer, avatar: d.host.avatar})
+	} else if info.Mine && !info.LinkedToWallet {
+		rows = append(rows, infoRow{label: l.T("info.name_linked"), value: l.T("info.name_not_linked")})
+	}
+	if info.LinkedToWallet {
+		rows = append(rows, infoRow{label: "TON DNS", value: l.T("info.name_wallet")})
+	}
+	if owner := info.OwnerAddress; owner != "" && !(info.Mine && d.host.private != nil && d.host.private()) {
 		row := infoRow{label: l.T("gift.owner"), value: owner}
 		if d.validAddress {
 			row.cell = func(gtx layout.Context) layout.Dimensions {

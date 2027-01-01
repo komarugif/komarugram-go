@@ -202,7 +202,7 @@ from a post translated.
 | Undo | Telegram Desktop also undoes deleting topics, contacts and chat links, which the client cannot delete yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
-| Other protocol changes | Review collectible usernames and agent bot settings. The Gift Market is in (`tgstore/gift_market.go`): browsing and buying; selling and offers are not (`docs/TECH_DEBT.md`). |
+| Other protocol changes | Review agent bot settings. Collectible usernames are linked to a profile, a channel or a group (`ui/collectible_link.go`); the wallet and the bots, which take a payment, are not done (`docs/TECH_DEBT.md`). The Gift Market is in (`tgstore/gift_market.go`): browsing and buying; selling and offers are not (`docs/TECH_DEBT.md`). |
 | History and dialogs | Selecting several chats in the list was in before (`ui/chatlist_selection.go`). Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
 
 For a live check, receive a voice and a video message with attached text,

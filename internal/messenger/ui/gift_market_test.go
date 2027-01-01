@@ -40,9 +40,12 @@ func (g *marketGate) GiftMarketTerms() model.GiftMarketTerms {
 }
 
 func (g *marketGate) GiftListings(ctx context.Context, f model.GiftMarketFilter, offset string) (model.GiftMarketPage, error) {
-	g.mu.Lock()
-	g.filters = append(g.filters, f)
-	g.mu.Unlock()
+	if offset == "" {
+		// The pages after come with the grid's own scrolling.
+		g.mu.Lock()
+		g.filters = append(g.filters, f)
+		g.mu.Unlock()
+	}
 	return g.Store.GiftListings(ctx, f, offset)
 }
 

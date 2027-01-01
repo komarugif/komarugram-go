@@ -244,9 +244,13 @@ type Profile struct {
 	DC        int
 	FirstName string
 	LastName  string
-	Username  string
-	Phone     string
-	Bio       string
+	// Username is the one the account is shown by: its first active one.
+	Username string
+	// EditableUsername is the one the account itself chose and may change,
+	// empty without one: Username may be a collectible one in its stead.
+	EditableUsername string
+	Phone            string
+	Bio              string
 	// Badges are the marks beside the account's name.
 	Badges
 }

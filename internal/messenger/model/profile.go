@@ -30,7 +30,8 @@ var (
 // ProfileEdit is what the owner of an account can change about its profile.
 type ProfileEdit struct {
 	FirstName, LastName string
-	// Username is without the "@"; empty removes it.
+	// Username is the account's EditableUsername, without the "@"; empty
+	// removes it.
 	Username string
 	Bio      string
 }

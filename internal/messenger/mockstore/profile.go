@@ -71,6 +71,12 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 		}
 		s.mu.Unlock()
 	}
+	if chat == s.Me().ID {
+		out.ManageUsernames = true
+		s.mu.Lock()
+		out.Usernames = slices.Clone(s.channelUsernames(chat))
+		s.mu.Unlock()
+	}
 	if songs := s.playlist(chat); len(songs) > 0 {
 		out.Music = &songs[0]
 	}
@@ -216,6 +222,11 @@ func (s *Store) CollectibleUsername(_ context.Context, username string) (model.C
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if key == demoOwnName {
+		info.OwnerAddress, info.Mine = demoWallet.Address, true
+		info.Backdrop = &model.CollectibleBackdrop{CenterColor: 0x7c5ac2, EdgeColor: 0x43307a, PatternColor: 0x2c1d57, TextColor: 0xd9c9ff}
+	}
+	info.LinkedTo = s.demoNameChat(s.demoNameHolder(key))
 	if s.collectibleBackdrops == nil {
 		s.collectibleBackdrops = make(map[string]*model.CollectibleBackdrop)
 	}

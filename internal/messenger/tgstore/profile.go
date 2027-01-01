@@ -124,7 +124,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 				status, color, usernames, username = u.EmojiStatus, u.ProfileColor, u.Usernames, u.Username
 				out.Badges, out.BadgesKnown = userBadges(u, time.Now()), true
 				out.Phone = u.Phone
-				out.ManageUsernames = u.Self
+				out.ManageUsernames = u.Self || u.Bot && u.BotCanEdit
 			}
 		}
 		channelID, channelMsg = full.FullUser.PersonalChannelID, full.FullUser.PersonalChannelMessage
@@ -392,6 +392,17 @@ func (s *Store) CollectibleUsername(ctx context.Context, username string) (model
 	out.Currency, out.Amount = info.Currency, info.Amount
 	out.CryptoCurrency, out.CryptoAmount = info.CryptoCurrency, info.CryptoAmount
 	out.URL = info.URL
+	out.LinkedToWallet, out.BotsAllowed = info.IsAssignedToMyWallet, info.BotAllowed
+	s.rememberPeers(info.Users, info.Chats)
+	if to, ok := info.GetAssignedTo(); ok {
+		if c := s.usernameChat(peerID(to)); c.Title != "" {
+			out.LinkedTo = &c
+		}
+	}
+	if _, owner := model.WalletAddressForms(out.OwnerAddress); owner != "" {
+		_, own := model.WalletAddressForms(s.ownWalletAddress(ctx, api))
+		out.Mine = own == owner
+	}
 	// Keep only the colors. The owner and purchase may change hands.
 	if cache := s.historyCache(); cache != nil {
 		_ = cache.Put(ctx, collectibleBackdropKey(username), out.Backdrop)

@@ -115,6 +115,20 @@ func userUsername(u *tg.User) string {
 	return ""
 }
 
+// editableUsername is the username u chose, not one bought on Fragment: of
+// several, the list tells which; a lone one comes without a list.
+func editableUsername(u *tg.User) string {
+	if len(u.Usernames) == 0 {
+		return u.Username
+	}
+	for _, name := range u.Usernames {
+		if name.Editable {
+			return name.Username
+		}
+	}
+	return ""
+}
+
 // Username implements model.UsernameSource.
 func (s *Store) Username(chat int64) string {
 	s.history.mu.Lock()

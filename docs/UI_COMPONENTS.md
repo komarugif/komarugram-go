@@ -1540,8 +1540,16 @@ settings with it off are read with the three off
   address when supplied, the purchase date and the price. A click on a
   grouped address copies it without spaces. The name copies the mention,
   the `filledButton` copies the link and the menu also offers sharing and
-  opening the Fragment page. `PROFILE_PNG_DIR` saves the card and its
-  hover states as `profile-username-*`.
+  opening the Fragment page. The table begins with what the name leads to, a
+  peer whose info a click opens in the card's place (`App.openLinked`). The
+  card does not belong to the info: a `collectibleHost` tells it where it is
+  shown, and the wallet's list of collectibles shows it too. For a name in the
+  account's own wallet, "Link to…" opens `usernameLinking`
+  (`collectible_link.go`) over the card: rows of `chatPickerList` under the
+  kinds of chats, then a question of what the name leaves; it is locked while
+  Telegram is asked, and makes no payment. `PROFILE_PNG_DIR` saves the card and
+  its hover states as `profile-username-*`, the linking as
+  `profile-username-link-*`.
   `model.PeerProfileSource` gives the profile; `SHARED_PNG` saves it.
   On the account's own profile page, the cover background and its fade
   span the page's full width while the avatar and cards stay in their

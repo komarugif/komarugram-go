@@ -94,7 +94,10 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int, compact bool)
 	pad, align := unit.Dp(10), layout.Middle
 	caption, value := token.TypestyleLabelLarge, token.TypestyleBodyMedium
 	if compact {
-		pad, align = 9, layout.Start
+		pad = 9
+		if row.open == nil {
+			align = layout.Start
+		}
 		caption, value = token.TypestyleLabelMedium, token.TypestyleBodySmall
 	}
 	return layout.Inset{Top: pad, Bottom: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

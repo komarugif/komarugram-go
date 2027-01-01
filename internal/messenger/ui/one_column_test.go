@@ -104,9 +104,12 @@ func (h *columnHarness) frames(n int) {
 // idle lets d pass with the frames that are asked for alone, as a window with
 // nothing moving over it does.
 func (h *columnHarness) idle(d time.Duration) {
+	// The router tells the time asked for once: it is kept till it comes.
+	at, asked := h.router.WakeupTime()
 	for end := h.now.Add(d); h.now.Before(end); {
-		if at, ok := h.router.WakeupTime(); ok && !at.After(h.now) {
+		if asked && !at.After(h.now) {
 			h.frame()
+			at, asked = h.router.WakeupTime()
 			continue
 		}
 		h.now = h.now.Add(time.Second / 60)

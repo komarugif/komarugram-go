@@ -173,6 +173,9 @@ type chatInfo struct {
 	chips       map[string]*folderChip
 	plainNames  map[string]*widget.Clickable
 	collectible *collectibleDialog
+	// openLinked opens the info of the chat a collectible username leads
+	// to, in place of this one.
+	openLinked func(from *chatInfo, to model.Chat)
 	// links is the edit of the usernames' chips: the order of the links,
 	// which of them are active, for a channel the account may edit.
 	links linksEditor
@@ -732,7 +735,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.giftMenuUpdate(gtx)
 	p.updateGiftDialog(gtx)
 	if d := p.collectible; d != nil {
-		p.updateCollectible(gtx, d, l)
+		d.update(gtx, l)
 	}
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
@@ -1465,6 +1468,11 @@ func channelLine(ch model.PersonalChannel, l localization.Catalog) []model.TextR
 // of the links — the order and which of them are active — follows the
 // chips, of a channel whose info the account may change.
 func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if mine := p.mine(); mine != nil && mine.private && !mine.handle.shown {
+		// The account's other usernames tell as much as the one covered
+		// in the card above.
+		return layout.Dimensions{}
+	}
 	if p.links.editing {
 		return p.layoutLinks(gtx, l)
 	}

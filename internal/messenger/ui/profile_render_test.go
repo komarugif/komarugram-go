@@ -72,6 +72,7 @@ func profilesRender(t *testing.T) {
 		renderProfileQR(t, filepath.Join(dir, name), cases[0].chat, localization.For("ru"), dark)
 	}
 	renderCollectible(t, dir)
+	renderUsernameLinking(t, dir)
 	// The account's own, as its page: as it is, in a dark theme, covered by
 	// visual privacy, being edited, and its playlist, in a window as wide as
 	// the page right of the chat list.
@@ -134,6 +135,56 @@ func renderCollectible(t *testing.T, dir string) {
 			h.frames(12)
 			hover("menu", l.T("rich.share"))
 		}
+		win.Release()
+	}
+}
+
+// renderUsernameLinking draws a name of the account's own: its card, the chats
+// it may lead to, and the question of what it leaves.
+func renderUsernameLinking(t *testing.T, dir string) {
+	t.Helper()
+	for _, c := range []struct {
+		name, lang string
+		dark       bool
+		size       image.Point
+	}{
+		{"light", "en", false, image.Pt(720, 680)},
+		{"dark", "ru", true, image.Pt(720, 680)},
+		{"narrow", "ru", false, image.Pt(360, 640)},
+	} {
+		h := newColumnHarnessLanguage(t, c.size, c.lang)
+		h.dark = c.dark
+		p, l := h.a.info, h.a.catalog()
+		chat, _ := chatByID(h.a.store.Chats(), mockstore.LandmarkChat)
+		p.Open(chat)
+		h.frames(2)
+		p.openCollectible("komo")
+		waitFor(t, "the username card", h.frame, func() bool { return p.collectible.info != nil })
+		win, err := headless.NewWindow(h.size.X, h.size.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shoot := func(name string) {
+			t.Helper()
+			h.frames(30)
+			saveInfoFrame(t, win, &h.ops, h.size, filepath.Join(dir, "profile-username-link-"+c.name+"-"+name+".png"))
+		}
+		hover := func(label string) {
+			t.Helper()
+			h.router.Queue(pointer.Event{Source: pointer.Mouse, Kind: pointer.Move, Position: h.middle(label, -1)})
+		}
+		shoot("card")
+		hover(l.T("info.name_link"))
+		shoot("card-hover")
+		hover(l.T("info.name_profile"))
+		shoot("card-hover-peer")
+		h.click(l.T("info.name_link"), -1)
+		waitFor(t, "the chats", h.frame, func() bool { return p.collectible.linking.targets != nil })
+		h.frames(20)
+		hover("Material Design")
+		shoot("targets")
+		h.click("Material Design", -1)
+		shoot("question")
 		win.Release()
 	}
 }
