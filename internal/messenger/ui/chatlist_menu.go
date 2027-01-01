@@ -92,6 +92,7 @@ type chatRowMenu struct {
 	archiveOn    func() bool
 	archiveSave  chan error
 	archiveMove  chatRowAction
+	archivePins  pinsKept
 	section      section
 	// remover tells what of a chat can be taken away, and remove asks before
 	// it is; blocker and block are the same of blocking its user.
@@ -114,6 +115,10 @@ type chatRowMenu struct {
 	premium model.PremiumSource
 	// invalidate redraws the window when a pin is answered.
 	invalidate func()
+	// pinnedOrder is the pinned chats now; unpinned and archived are told of
+	// the chats changed, to offer to undo it. nil in a list without a window.
+	pinnedOrder        func() []int64
+	unpinned, archived func(pinsKept)
 	// ungroup shows a community apart, openCommunity opens one; nil for a
 	// store without communities.
 	ungroup       func(community int64)
@@ -155,6 +160,9 @@ type chatRowMenu struct {
 	// failed is what the last pin came to, for the list's toast, until it
 	// is told.
 	failed error
+	// loose are the chats the last unpin took, for the list to offer to
+	// undo it.
+	loose *pinsKept
 	// unread is what reading the mentions or the reactions came to, likewise.
 	unread error
 }
@@ -586,7 +594,7 @@ func (m *chatRowMenu) readMarks(c model.Chat, kind model.UnreadMark) {
 
 func (m *chatRowMenu) moveArchive(chat int64, action chatRowAction) {
 	result := make(chan error, 1)
-	m.archiveSave, m.archiveMove = result, action
+	m.archiveSave, m.archiveMove, m.archivePins = result, action, m.keepPins([]int64{chat})
 	store, invalidate := m.archiveStore, m.invalidate
 	go func() {
 		if invalidate != nil {
@@ -608,6 +616,9 @@ func (m *chatRowMenu) archiveResult(toast *toast, l localization.Catalog) {
 			key = "chat_row.archive_failed"
 		} else if m.archiveMove == chatRowUnarchive {
 			key = "chat_row.unarchived"
+		} else if m.archived != nil {
+			m.archived(m.archivePins)
+			return
 		}
 		toast.Show(l.T(key))
 	default:
@@ -637,6 +648,7 @@ func (m *chatRowMenu) pin(c model.Chat, pin bool, chats []model.Chat, toast *toa
 			return
 		}
 	}
+	kept := m.keepPins([]int64{c.ID})
 	go func() {
 		defer crash.Recover("pin chat", func(e *crash.Panic) {
 			m.mu.Lock()
@@ -651,11 +663,24 @@ func (m *chatRowMenu) pin(c model.Chat, pin bool, chats []model.Chat, toast *toa
 		err := m.store.PinChat(ctx, c.ID, pin)
 		m.mu.Lock()
 		m.failed = err
+		if err == nil && !pin {
+			m.loose = &kept
+		}
 		m.mu.Unlock()
 		if m.invalidate != nil {
 			m.invalidate()
 		}
 	}()
+}
+
+// keepPins is the order of the pinned chats before the chats of ids are
+// unpinned or archived.
+func (m *chatRowMenu) keepPins(ids []int64) pinsKept {
+	k := pinsKept{back: ids}
+	if m.pinnedOrder != nil {
+		k.order = m.pinnedOrder()
+	}
+	return k
 }
 
 // pinLimitText tells the limit of pins, and what Premium would make it.
@@ -673,9 +698,12 @@ func pinLimitText(p model.Premium, limit int, l localization.Catalog) string {
 // tell shows in the toast what the last pin came to, if it failed.
 func (m *chatRowMenu) tell(toast *toast, l localization.Catalog) {
 	m.mu.Lock()
-	err, unread := m.failed, m.unread
-	m.failed, m.unread = nil, nil
+	err, unread, loose := m.failed, m.unread, m.loose
+	m.failed, m.unread, m.loose = nil, nil, nil
 	m.mu.Unlock()
+	if loose != nil && m.unpinned != nil {
+		m.unpinned(*loose)
+	}
 	if unread != nil {
 		toast.Show(l.T("marks.read_failed") + ": " + mediaErrorText(unread))
 	}

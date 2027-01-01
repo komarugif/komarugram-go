@@ -458,7 +458,6 @@
 "chat_selection.bots" = "Stop and block selected bots";
 "chat_selection.clear_sure#other" = "Clear the history of {count} selected chats? This cannot be undone.";
 "chat_selection.delete_sure#other" = "Delete {count} selected chats? This cannot be undone.";
-"chat_selection.done#other" = "Updated {count} chats";
 "chat_selection.failed" = "Could not complete the action for all chats. {error}";
 "chat_selection.leave_sure#other" = "Delete {count} selected chats and leave the selected groups and channels? This cannot be undone.";
 "chat_selection.selected#one" = "{count} chat selected";
@@ -3284,6 +3283,26 @@
 
 "tray.open" = "Open";
 "tray.quit" = "Quit";
+
+"undo.action" = "Undo";
+"undo.archived#one" = "{count} chat archived";
+"undo.archived#other" = "{count} chats archived";
+"undo.ban" = "Ban applied";
+"undo.ban_lifted" = "The ban is lifted. To be a member again, they have to join.";
+"undo.channel_deleted" = "Channel deleted";
+"undo.chats_deleted#one" = "{count} chat deleted";
+"undo.chats_deleted#other" = "{count} chats deleted";
+"undo.failed" = "Could not undo it: {error}";
+"undo.group_deleted" = "Group deleted";
+"undo.histories_cleared#one" = "History cleared in {count} chat";
+"undo.histories_cleared#other" = "History cleared in {count} chats";
+"undo.messages_deleted#one" = "{count} message deleted";
+"undo.messages_deleted#other" = "{count} messages deleted";
+"undo.pinned_hidden" = "Pinned messages hidden";
+"undo.restrictions" = "Member permissions restricted";
+"undo.restrictions_changed" = "Permissions have changed and could not be restored.";
+"undo.unpinned#one" = "{count} chat unpinned";
+"undo.unpinned#other" = "{count} chats unpinned";
 
 "uninstall.body" = "The program in %s, its shortcuts and its entry in the list of programs will be removed.";
 "uninstall.body_linux" = "The program in %s, its launcher and its applications menu entry will be removed.";

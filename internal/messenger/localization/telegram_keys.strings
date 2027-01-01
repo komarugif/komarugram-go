@@ -1195,6 +1195,18 @@
 "translate.failed" = "lng_translate_box_error";
 "translate.title" = "lng_context_translate";
 
+"undo.action" = "lng_undo_action";
+"undo.archived" = "lng_undo_archived_many";
+"undo.ban" = "lng_undo_ban";
+"undo.channel_deleted" = "lng_undo_channel_deleted";
+"undo.chats_deleted" = "lng_undo_chats_deleted";
+"undo.group_deleted" = "lng_undo_group_deleted";
+"undo.histories_cleared" = "lng_undo_histories_cleared";
+"undo.messages_deleted" = "lng_undo_messages_deleted";
+"undo.pinned_hidden" = "lng_undo_pinned_hidden";
+"undo.restrictions" = "lng_undo_restrictions";
+"undo.restrictions_changed" = "lng_undo_restrictions_changed";
+
 "viewer.avatar_delete" = "lng_mediaview_delete";
 "viewer.avatar_delete_confirm" = "lng_box_delete";
 "viewer.avatar_delete_sure" = "lng_delete_photo_sure";

@@ -680,6 +680,8 @@ type PinnedSource interface {
 	// as of any other.
 	PinnedMessages(chat int64) []MessageID
 	// HidePinned hides chat's pinned messages until another one is pinned,
-	// as Telegram Desktop does for a member who may not unpin them.
-	HidePinned(chat int64)
+	// as Telegram Desktop does for a member who may not unpin them. What it
+	// returns shows them again, unless they were hidden anew since; nil when
+	// there was nothing to hide.
+	HidePinned(chat int64) (undo func())
 }

@@ -67,19 +67,39 @@ func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 			s.loadPinned(ctx, chat)
 		})
 	}
-	return slices.Clone(p.shown())
+	return slices.DeleteFunc(slices.Clone(p.shown()), func(id model.MessageID) bool {
+		return c.withheld.Hides(model.MessageKey{ChatID: chat, MessageID: id})
+	})
 }
 
 // HidePinned hides chat's pinned messages until a newer one is pinned.
-func (s *Store) HidePinned(chat int64) {
+func (s *Store) HidePinned(chat int64) (undo func()) {
 	c := s.history
 	c.mu.Lock()
 	p := c.pinned[chat]
 	if p == nil || len(p.IDs) == 0 {
 		c.mu.Unlock()
-		return
+		return nil
 	}
-	p.Hidden = p.IDs[len(p.IDs)-1]
+	before, hidden := p.Hidden, p.IDs[len(p.IDs)-1]
+	c.mu.Unlock()
+	if !s.setPinnedHidden(chat, before, hidden) {
+		return nil
+	}
+	return func() { s.setPinnedHidden(chat, hidden, before) }
+}
+
+// setPinnedHidden hides chat's pinned messages up to one, 0 for none, where
+// they were hidden up to was: hidden anew since, they stay so.
+func (s *Store) setPinnedHidden(chat int64, was, hidden model.MessageID) bool {
+	c := s.history
+	c.mu.Lock()
+	p := c.pinned[chat]
+	if p == nil || p.Hidden != was {
+		c.mu.Unlock()
+		return false
+	}
+	p.Hidden = hidden
 	saved := pinned{IDs: slices.Clone(p.IDs), Hidden: p.Hidden}
 	cache := c.cache
 	c.mu.Unlock()
@@ -87,6 +107,7 @@ func (s *Store) HidePinned(chat int64) {
 		_ = cache.Put(context.Background(), pinnedKey(chat), saved)
 	}
 	s.changed()
+	return true
 }
 
 // loadPinned reads chat's pinned messages from the cache, then asks

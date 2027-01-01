@@ -40,6 +40,9 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 
 // MessageErased implements model.ErasedMessages.
 func (s *Store) MessageErased(key model.MessageKey) bool {
+	if s.withheld.Hides(key) {
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.erased[key]

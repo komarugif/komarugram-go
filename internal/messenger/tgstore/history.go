@@ -163,6 +163,8 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	// withheld is what was deleted and may still be undone: see withhold.go.
+	withheld   model.Withholding
 	ephemeral  ephemeralState
 	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
@@ -923,7 +925,7 @@ func (s *Store) OpenChat(chat int64) {
 func (s *Store) unreadView(chat int64, ask bool) (model.Viewport, bool) {
 	var read model.MessageID
 	unread := false
-	for _, ch := range s.FolderDialogs() {
+	for _, ch := range s.allDialogs() {
 		if ch.ID == chat && ch.Unread > 0 {
 			read, unread = ch.ReadInbox, true
 		}
@@ -1074,6 +1076,7 @@ func (s *Store) History(chat int64) model.History {
 	if h := c.histories[chat]; h != nil {
 		out := *h
 		out.Messages = c.shownMessages(chat, h)
+		c.withhold(chat, &out)
 		return out
 	}
 	return model.History{LoadingOlder: true}
@@ -3035,12 +3038,13 @@ func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) 
 		return model.History{LoadingOlder: true}, false
 	}
 	out := *h
-	changed := revision == 0 || revision != h.Revision
+	changed := revision == 0 || revision != c.withheld.Revision(h.Revision)
 	if changed {
 		out.Messages = append(c.shownMessages(chat, h), c.draftMessages(chat)...)
 	} else {
 		out.Messages = nil
 	}
+	c.withhold(chat, &out)
 	return out, changed
 }
 

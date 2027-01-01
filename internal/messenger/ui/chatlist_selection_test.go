@@ -204,9 +204,11 @@ func TestChatSelectionDelete(t *testing.T) {
 			t.Fatal("chat still here", id)
 		}
 	}
-	if c.app.selected != 0 || !c.app.blocking.store.Blocked(6) {
-		t.Fatal("removed chat still open or bot not blocked")
+	if c.app.selected != 0 {
+		t.Fatal("removed chat still open")
 	}
+	c.commit()
+	c.wait("the bot to be blocked", func() bool { return c.app.blocking.store.Blocked(6) })
 }
 
 func TestRenderChatSelection(t *testing.T) {

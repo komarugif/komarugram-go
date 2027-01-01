@@ -50,8 +50,10 @@ type messageModeration struct {
 	partial     bool
 	switchKind  surface
 	list        scroll.List
-	// done are the steps Telegram took, which a retry does not repeat.
-	done map[string]bool
+	// done are the steps Telegram took, which a retry does not repeat, and
+	// given the bans and restrictions among them.
+	done  map[string]bool
+	given []restrictionGiven
 }
 
 type moderatedSender struct {
@@ -291,7 +293,11 @@ func (d *messageModeration) steps(remove func(context.Context) error) []moderati
 			if next == person.Restrictions {
 				return nil
 			}
-			return store.RestrictSender(ctx, chat, person, next)
+			if err := store.RestrictSender(ctx, chat, person, next); err != nil {
+				return err
+			}
+			d.given = append(d.given, restrictionGiven{person: person, applied: next})
+			return nil
 		})
 		add(&after, d.reactions, "reactions", id, func(ctx context.Context) error { return store.DeleteReactionsFrom(ctx, chat, id) })
 		add(&after, d.messages, "messages", id, func(ctx context.Context) error { return store.DeleteMessagesFrom(ctx, chat, id) })
@@ -325,7 +331,7 @@ func (p *chatPage) moderationDialog(gtx layout.Context, l localization.Catalog) 
 			d.modal.Close()
 		}
 		if d.all.Clicked(gtx) {
-			p.deleteSelected(true)
+			p.deleteSelected(true, l)
 		}
 	}
 	if !m.any() {

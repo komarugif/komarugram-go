@@ -150,3 +150,39 @@ func (s *Store) RestrictSender(ctx context.Context, chat int64, a model.ChannelP
 	}
 	return s.SetMemberRestrictions(ctx, id, a, r)
 }
+
+var _ model.RestrictionRestorer = (*Store)(nil)
+
+func (s *Store) RestoreRestrictions(ctx context.Context, chat int64, before model.ChannelPerson, applied model.GroupRestrictions) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer s.tellChanged()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.managed[moderatedGroup(chat)]
+	if state == nil || !state.Can(model.AdminBlock) {
+		return model.ErrChatInaccessible
+	}
+	for i := range state.roster {
+		p := &state.roster[i]
+		if p.Chat.ID != before.Chat.ID {
+			continue
+		}
+		if banned := applied.Flags&model.RestrictView != 0; p.Banned != banned || !banned && !p.Restrictions.Same(applied) {
+			return model.ErrRestrictionsChanged
+		}
+		if p.Banned {
+			state.Kicked--
+		}
+		if p.Restricted {
+			state.Restricted--
+		}
+		p.Banned, p.Restrictions, p.Restricted, p.By = false, before.Restrictions, before.Restricted, before.By
+		if p.Restricted {
+			state.Restricted++
+		}
+		return nil
+	}
+	return model.ErrRestrictionsChanged
+}

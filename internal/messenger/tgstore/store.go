@@ -204,6 +204,11 @@ func (s *Store) Chats() []model.Chat {
 }
 
 func (s *Store) FolderDialogs() []model.Chat {
+	return s.history.withheld.Chats(s.allDialogs(), s.lastNotWithheld)
+}
+
+// allDialogs are the dialogs with those withheld, whose state goes on.
+func (s *Store) allDialogs() []model.Chat {
 	s.mu.Lock()
 	chats := s.localInbox.dialogs(s.chats)
 	s.mu.Unlock()

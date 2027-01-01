@@ -5,8 +5,10 @@ package tgstore
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/messenger/model"
 )
@@ -243,4 +245,58 @@ func (s *Store) RestrictSender(ctx context.Context, chat int64, a model.ChannelP
 		s.bumpManagement(chat)
 		return nil
 	})
+}
+
+var _ model.RestrictionRestorer = (*Store)(nil)
+
+// RestoreRestrictions implements model.RestrictionRestorer, as Telegram
+// Desktop's RestorePermissions: only over what this account gave, asked for
+// just before.
+func (s *Store) RestoreRestrictions(ctx context.Context, chat int64, before model.ChannelPerson, applied model.GroupRestrictions) error {
+	chat = s.realChat(chat)
+	from := s.managePeer(before.Chat.ID)
+	m, ok := s.managePeer(chat).management()
+	if !ok || m.Kind == model.BasicGroup || !m.Can(model.AdminBlock) || from.ID == 0 || from.Rights.Self || !before.Restorable(applied) {
+		return model.ErrChatInaccessible
+	}
+	banned := applied.Flags&model.RestrictView != 0
+	if !banned {
+		// What was asked for went with what the switches do not show.
+		if applied, ok = m.MergePermissions(before.Restrictions, applied, true); !ok {
+			return model.ErrChatInaccessible
+		}
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	group := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
+	var now model.GroupRestrictions
+	own := false
+	res, err := api.ChannelsGetParticipant(ctx, &tg.ChannelsGetParticipantRequest{Channel: group, Participant: from.input()})
+	switch {
+	case tgerr.Is(err, "USER_NOT_PARTICIPANT"):
+	case err != nil:
+		return err
+	default:
+		s.rememberPeers(res.Users, res.Chats)
+		if x, ok := res.Participant.(*tg.ChannelParticipantBanned); ok {
+			now, own = groupRestrictions(x.BannedRights), x.KickedBy == s.Me().ID
+		}
+	}
+	// A ban is told back with all that it forbids.
+	if !own || banned != (now.Flags&model.RestrictView != 0) || !banned && !now.Same(applied) {
+		return model.ErrRestrictionsChanged
+	}
+	r := before.Restrictions
+	if r.Until != 0 && int64(r.Until) <= time.Now().Unix() {
+		r = model.GroupRestrictions{}
+	}
+	updates, err := api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: group, Participant: from.input(), BannedRights: telegramRestrictions(r)})
+	if err = s.channelChanged(ctx, chat, updates, err); err != nil {
+		return err
+	}
+	s.bumpManagement(chat)
+	return nil
 }

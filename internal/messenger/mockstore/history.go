@@ -50,6 +50,13 @@ func (s *Store) Reveal(chat int64, id model.MessageID) {
 }
 func (s *Store) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
 func (s *Store) History(chat int64) model.History {
+	h := s.history(chat)
+	s.withheld.History(chat, &h)
+	return h
+}
+
+// history is the history of chat with what is withheld.
+func (s *Store) history(chat int64) model.History {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if h, ok := s.histories[chat]; ok {

@@ -2,7 +2,11 @@
 
 package mockstore
 
-import "komarugram/internal/messenger/model"
+import (
+	"slices"
+
+	"komarugram/internal/messenger/model"
+)
 
 // demoPinned are the messages pinned in each demo chat: a few along its
 // history, and the one its pin service message names.
@@ -17,16 +21,22 @@ func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 	if s.pinnedHidden[chat] || chat == DemoDirChat || chat == DemoUpgradedGroup || chat == DemoEphemeral {
 		return nil
 	}
-	return demoPinned
+	return slices.DeleteFunc(slices.Clone(demoPinned), func(id model.MessageID) bool {
+		return s.withheld.Hides(model.MessageKey{ChatID: chat, MessageID: id})
+	})
 }
 
-func (s *Store) HidePinned(chat int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.pinnedHidden == nil {
-		s.pinnedHidden = map[int64]bool{}
+func (s *Store) HidePinned(chat int64) (undo func()) {
+	set := func(hidden bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.pinnedHidden == nil {
+			s.pinnedHidden = map[int64]bool{}
+		}
+		s.pinnedHidden[chat] = hidden
 	}
-	s.pinnedHidden[chat] = true
+	set(true)
+	return func() { set(false) }
 }
 
 // LookupMessage finds a message of the demo chat's history.

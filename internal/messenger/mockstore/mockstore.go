@@ -17,7 +17,9 @@ import (
 )
 
 type Store struct {
-	communities     map[int64]*demoCommunity
+	communities map[int64]*demoCommunity
+	// withheld is what was deleted and may still be undone: see withhold.go.
+	withheld        model.Withholding
 	nextCommunityID int64
 	privateRows     []model.Message
 	privateSeq      model.MessageID
@@ -396,8 +398,9 @@ func (s *Store) Chats() []model.Chat {
 
 func (s *Store) FolderDialogs() []model.Chat {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.chats
+	chats := s.chats
+	s.mu.Unlock()
+	return s.withheld.Chats(chats, s.lastNotWithheld)
 }
 
 func (s *Store) SetChatArchived(ctx context.Context, chat int64, archived bool) error {

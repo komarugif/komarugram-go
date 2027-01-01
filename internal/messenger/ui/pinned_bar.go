@@ -142,7 +142,9 @@ func (p *chatPage) layoutPinned(gtx layout.Context, chat int64, l localization.C
 	shown, index := pinnedShown(ids, b.bottom, b.clicked)
 	if b.hide.Clicked(gtx) {
 		if s, ok := p.source.(model.PinnedSource); ok {
-			s.HidePinned(chat)
+			if undo := s.HidePinned(chat); undo != nil && p.undo != nil {
+				p.undo.offer(undoAction{text: l.T("undo.pinned_hidden"), undo: undo}, l)
+			}
 		}
 		return
 	}

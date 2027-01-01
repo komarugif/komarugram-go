@@ -53,6 +53,36 @@ type memberEditor struct {
 	permissionEditor
 	page   *peoplePage
 	person model.ChannelPerson
+	// dismissed: an admin until now, which no undo makes them again.
+	dismissed bool
+}
+
+// offerRestore offers to take back what was given to a, a person of the list.
+func (p *peoplePage) offerRestore(a model.ChannelPerson, applied model.GroupRestrictions) {
+	m := p.m
+	if m.info.renderer == nil || m.info.renderer.restricted == nil {
+		return
+	}
+	given := restrictionGiven{person: a, applied: applied}
+	m.info.renderer.restricted(m.id, []restrictionGiven{given}, func() {
+		if m.info.manage != m {
+			return
+		}
+		b := &m.draft
+		switch {
+		case given.ban():
+			b.Kicked = max(0, b.Kicked-1)
+			if a.Restricted {
+				b.Restricted++
+			}
+		case !a.Restricted:
+			b.Restricted = max(0, b.Restricted-1)
+		}
+		m.original.Kicked, m.original.Restricted = b.Kicked, b.Restricted
+		if m.top() == p.manageSection && !m.busy() {
+			p.reload()
+		}
+	})
 }
 
 func (p *peoplePage) restrict(a model.ChannelPerson) *memberEditor {
@@ -86,6 +116,7 @@ func (e *memberEditor) applyMember() {
 		m.ask(p.personText(e.catalog, "restrictAdmin", a), m.text(e.catalog, "restrict"), func() {
 			p.change(a, model.RemoveAdmin, 0, func() {
 				e.person.Admin, e.person.Rank, e.person.Rights = false, "", 0
+				e.dismissed = true
 				e.applyMember()
 			})
 		})
@@ -111,6 +142,9 @@ func (e *memberEditor) applyMember() {
 			m.original.Restricted = m.draft.Restricted
 		}
 		p.returnToList()
+		if !e.dismissed {
+			p.offerRestore(a, next)
+		}
 	})
 }
 

@@ -5,6 +5,7 @@ package model
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 )
 
@@ -157,4 +158,19 @@ func setPinOrder(out []Chat, order []int64) []Chat {
 		out[i].Pinned, out[i].PinRank = r > 0, r
 	}
 	return Renumbered(out)
+}
+
+// PinsRestored is the order of the pinned chats, pinned, once those of back
+// that were pinned before, in the order before, are again: each in its place
+// of then, as Telegram Desktop's undo of archiving puts them (RestorePins).
+// Past limit, 0 for none, a chat stays unpinned.
+func PinsRestored(pinned, before, back []int64, limit int) []int64 {
+	out := slices.Clone(pinned)
+	for i, id := range before {
+		if !slices.Contains(back, id) || slices.Contains(out, id) || limit > 0 && len(out) >= limit {
+			continue
+		}
+		out = slices.Insert(out, min(i, len(out)), id)
+	}
+	return out
 }

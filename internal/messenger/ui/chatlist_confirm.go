@@ -197,15 +197,12 @@ func (s *chatSelection) submit(m *chatRowMenu) {
 		})
 		return
 	}
-	store, plans := m.remover, d.plans
 	all, bots := checked(d.all), checked(d.bots)
-	s.start(m, func(ctx context.Context, r *chatBatchResult) {
-		for _, p := range plans {
-			choice := model.RemovalChoice{ForAll: all && p.Kind == model.KindUser && p.ForAll, Block: bots && p.Bot && !p.Clear}
-			if r.err = store.RemoveChat(ctx, p, choice); r.err != nil {
-				return
-			}
-			r.removed = append(r.removed, p)
-		}
-	})
+	var taken []chatTaken
+	for i, p := range d.plans {
+		choice := model.RemovalChoice{ForAll: all && p.Kind == model.KindUser && p.ForAll, Block: bots && p.Bot && !p.Clear}
+		taken = append(taken, chatTaken{chat: d.chats[i], plan: p, choice: choice})
+	}
+	s.clear()
+	s.take(taken)
 }

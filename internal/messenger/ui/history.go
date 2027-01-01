@@ -665,7 +665,15 @@ type chatPage struct {
 	shot                   shotDialog
 	// deleted is told the messages the page deleted, for a list of them
 	// that is not the history, as a chat's shared files.
-	deleted func([]model.MessageID)
+	// It returns what brings them back, once their deletion is undone.
+	deleted func([]model.MessageID) (restore func())
+	// undo offers to undo what the page does, nil where it is done for good;
+	// restricted, to take back what was given to people of a chat.
+	undo       *undoBar
+	restricted func(chat int64, given []restrictionGiven, restored func())
+	// toastLift is how far the page's toasts are from its bottom, over the
+	// message field.
+	toastLift int
 	// stickerVideo saves a Lottie sticker as a video.
 	stickerVideo stickerVideoDialog
 	// albumSave asks what of an album to save.
@@ -1495,6 +1503,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.botUpdate(l)
 	p.toast.bd = p.toastBackdrop()
 	p.toast.Layout(gtx, image.Rect(0, top, size.X, end))
+	p.toastLift = size.Y - end
 	// Audio of a format no decoder here takes goes to the external player.
 	if m, at := p.audio.takeExternal(); m != nil {
 		p.playFrom(gtx, *m, at, p.reportMedia, l)

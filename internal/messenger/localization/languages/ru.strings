@@ -507,9 +507,6 @@
 "chat_selection.delete_sure#few" = "Удалить {count} выбранных чата? Это действие нельзя отменить.";
 "chat_selection.delete_sure#one" = "Удалить {count} выбранный чат? Это действие нельзя отменить.";
 "chat_selection.delete_sure#other" = "Удалить {count} выбранных чатов? Это действие нельзя отменить.";
-"chat_selection.done#few" = "Обновлено {count} чата";
-"chat_selection.done#one" = "Обновлён {count} чат";
-"chat_selection.done#other" = "Обновлено {count} чатов";
 "chat_selection.failed" = "Не удалось выполнить действие для всех чатов. {error}";
 "chat_selection.leave_sure#few" = "Удалить {count} выбранных чата и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
 "chat_selection.leave_sure#one" = "Удалить {count} выбранный чат и выйти из выбранных групп и каналов? Это действие нельзя отменить.";
@@ -3484,6 +3481,31 @@
 
 "tray.open" = "Открыть";
 "tray.quit" = "Выход";
+
+"undo.action" = "Отменить";
+"undo.archived#few" = "{count} чата перемещены в архив";
+"undo.archived#one" = "{count} чат перемещён в архив";
+"undo.archived#other" = "{count} чатов перемещены в архив";
+"undo.ban" = "Участник заблокирован";
+"undo.ban_lifted" = "Блокировка снята. Чтобы вернуться, нужно вступить заново.";
+"undo.channel_deleted" = "Канал удалён";
+"undo.chats_deleted#few" = "Удалено {count} чата";
+"undo.chats_deleted#one" = "Удалён {count} чат";
+"undo.chats_deleted#other" = "Удалено {count} чатов";
+"undo.failed" = "Не удалось отменить: {error}";
+"undo.group_deleted" = "Группа удалена";
+"undo.histories_cleared#few" = "История очищена в {count} чатах";
+"undo.histories_cleared#one" = "История очищена в {count} чате";
+"undo.histories_cleared#other" = "История очищена в {count} чатах";
+"undo.messages_deleted#few" = "Удалено {count} сообщения";
+"undo.messages_deleted#one" = "Удалено {count} сообщение";
+"undo.messages_deleted#other" = "Удалено {count} сообщений";
+"undo.pinned_hidden" = "Закреплённые сообщения скрыты";
+"undo.restrictions" = "Права участника ограничены";
+"undo.restrictions_changed" = "Права уже изменились, вернуть прежние не удалось.";
+"undo.unpinned#few" = "Откреплено {count} чата";
+"undo.unpinned#one" = "Откреплён {count} чат";
+"undo.unpinned#other" = "Откреплено {count} чатов";
 
 "uninstall.body" = "Будут удалены программа из папки %s, её ярлыки и запись в списке программ.";
 "uninstall.body_linux" = "Будут удалены программа из папки %s, её ярлык и пункт в меню приложений.";

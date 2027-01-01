@@ -112,6 +112,9 @@ func (s *Store) keptDeleted(ctx context.Context, chat int64, id model.MessageID)
 // MessageErased implements model.ErasedMessages: the message was deleted
 // and is no longer in its history. One kept deleted is still there.
 func (s *Store) MessageErased(key model.MessageKey) bool {
+	if s.history.withheld.Hides(key) {
+		return true
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()

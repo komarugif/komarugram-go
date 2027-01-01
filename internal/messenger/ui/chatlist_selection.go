@@ -46,7 +46,8 @@ type chatSelection struct {
 
 	confirm chatBatchConfirm
 	result  chan chatBatchResult
-	removed func(model.Chat, model.RemovalPlan)
+	// take clears or deletes the chats answered about.
+	take func([]chatTaken)
 }
 
 func selectableChat(c model.Chat) bool {

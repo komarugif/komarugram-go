@@ -285,6 +285,8 @@ type App struct {
 	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
 	// store that cannot.
 	removal chatRemoval
+	// undo offers to undo the last action of the window.
+	undo undoBar
 	// secretRemoval is the same of the secret chats.
 	secretRemoval secretRemoval
 	blocking      *userBlocking
@@ -414,7 +416,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.profile = newProfilePage(editor)
 	a.profile.premium, _ = store.(model.PremiumSource)
 	a.removal.store, _ = store.(model.ChatRemover)
-	a.removal.invalidate, a.removal.avatar, a.removal.removed = w.Invalidate, a.layoutAvatar, a.chatRemoved
+	a.undo.invalidate, a.undo.tell = w.Invalidate, a.tellOver
+	a.removal.invalidate, a.removal.avatar, a.removal.take = w.Invalidate, a.layoutAvatar, a.takeChats
 	if blocker, ok := store.(model.Blocker); ok {
 		a.blocking = newUserBlocking(blocker, w.Invalidate)
 		a.chats.menu.blocker, a.chats.menu.block = blocker, a.askBlock
@@ -426,7 +429,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.selection = &a.chats.selection
-	a.chats.selection.removed = a.chatRemoved
+	a.chats.selection.take = a.takeChats
+	a.chats.menu.pinnedOrder, a.chats.menu.unpinned, a.chats.menu.archived = a.pinnedOrder, a.chatsUnpinned, a.chatsArchived
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
 	if a.chats.menu.folderStore != nil {
 		// The menu is updated as the list is laid out: the editor opens
@@ -1245,6 +1249,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openGiftPeer, p.me = a.openGiftPeer, store.Me
 	p.menus = a.menuPrefs
 	p.removeChat, p.blockUser = a.removal.open, a.askBlock
+	p.undo, p.restricted = &a.undo, a.restrictionsGiven
 	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
 	p.chats = a.folderDialogs
 	p.forwarding.folders = store.Folders
@@ -1420,6 +1425,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.undo.close()
 	if a.chats != nil {
 		a.chats.selection.reset()
 	}
@@ -2504,6 +2510,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// Leaving can remove the selected dialog before its history is laid out.
 	// Drain the completed operation even when the right pane is now empty.
 	a.history.updateMembership(a.selected, a.catalog())
+	a.undo.update(inlineGtx)
 	a.updateChatDialogs(gtx)
 	a.chats.selection.drain(&a.chats.toast, a.catalog())
 	a.history.filter = a.messageFilter()
@@ -2711,6 +2718,17 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 
 	// Before the page, which shows the chat list's toast in this frame.
 	a.relayListToast()
+	undoPage := a.toastPage()
+	if !pageShown {
+		undoPage = nil
+	}
+	a.toast.raise = 0
+	if undoPage != nil {
+		// The page's toasts show over the one that undoes.
+		undoPage.toast.raise = a.undo.height()
+	} else {
+		a.toast.raise = a.undo.height()
+	}
 	pageTop := 0
 	if a.compact && !hasList {
 		// Without the chat list, the menu button gets a bar over the page.
@@ -2862,6 +2880,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.toast.bd = newBackdrop(call, overlays.opacity)
 	}
 	a.toast.Layout(overlayGtx, image.Rectangle{Max: size})
+	undoArea := image.Rectangle{Max: size}
+	if undoPage != nil {
+		undoArea = image.Rect(a.pageOrigin.X, pageTop, size.X, size.Y-undoPage.toastLift)
+	}
+	a.undo.layout(inlineGtx, undoArea, a.toast.bd)
 	a.updateBackKey(gtx)
 }
 
@@ -2885,14 +2908,22 @@ func (a *App) relayListToast() {
 // pageToast is the toast of the chat page layoutPage draws, nil when it
 // draws none.
 func (a *App) pageToast() *toast {
+	if p := a.toastPage(); p != nil {
+		return &p.toast
+	}
+	return nil
+}
+
+// toastPage is the chat page layoutPage draws, nil when it draws none.
+func (a *App) toastPage() *chatPage {
 	if !a.section.showsChats() {
 		return nil
 	}
 	if a.thread != nil && a.comments != nil {
-		return &a.comments.top().toast
+		return a.comments.top()
 	}
 	if c, chat := a.selectedChat(); chat && !a.listPage(c) && a.history != nil {
-		return &a.history.top().toast
+		return a.history.top()
 	}
 	return nil
 }
@@ -3548,6 +3579,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.renderer.openGiftPeer = a.openGiftPeer
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
+	p.renderer.undo, p.renderer.restricted = &a.undo, a.restrictionsGiven
 	p.renderer.files = a.attachments
 	// A link to a site this client opens in the browser its Mini Apps run
 	// in, as a collectible username's page on Fragment, opens there too.

@@ -83,11 +83,48 @@ the original file without the Telegram mask.
 Run `go run ./cmd/render-all -only 'round-shapes' DIR` to see the four
 shapes, a transition, the floating player and the viewer strip.
 
+## Undo
+
+As in Desktop 7.6, a toast offers to undo an action for five seconds
+(`ui/undo.go`). Some actions wait and are asked of Telegram only then:
+
+- Deleting or leaving chats and clearing histories, one or several. The
+  chats leave the lists of every window at once and what was typed in
+  their fields is kept for the undo. A clearing asks for no message newer
+  than those hidden (`max_id`), but in a live check of a private chat what
+  came during the five seconds was deleted too, so Telegram does not seem
+  to keep to the bound there. Desktop sends 0 for private chats and basic
+  groups, and 7.6 deleted the new messages in the same check. This is left
+  as it is. Basic groups and supergroups were not checked.
+- Deleting messages for the account alone. Desktop leaves Saved Messages
+  out of this and KomaruGram does not. Deleting for everyone is not put
+  off, so that nobody reads the messages meanwhile.
+
+If Telegram refuses, they show again. Quitting before the time is up
+deletes nothing. Closing a window while the account stays connected
+does not cancel the deletion.
+
+Others are done at once and reversed:
+
+- Archiving and unpinning chats, one or several. They return to their
+  places among the pinned chats. Desktop does not undo unpinning chats.
+- Hiding the pinned messages of a chat.
+- Bans and restrictions, from the dialog that deletes messages and from
+  the member lists. Just before restoring, the client asks for the
+  participant again and leaves alone what another admin changed. Someone
+  banned can join again but is not brought back. There is no undo for an
+  admin dismissed by the ban, for several people banned from the member
+  list at once, or for a member removed from a basic group.
+
+For a live check, use a test group and a second account: ban, undo and
+look at the member's permissions. Clear a supergroup's history, have the
+other side write within five seconds and see whether the message stays.
+
 ## Remaining work from the 7.6 notes
 
 | Area | Next check or change |
 | --- | --- |
-| Undo | Start with hiding pins and archiving. Preserve pin order. Defer destructive calls until timeout and cover cancellation, replacement and shutdown. |
+| Undo | Telegram Desktop also undoes unpinning messages, deleting topics, contacts, folders, chat links and sticker packs, and answers Ctrl+Z. The client cannot unpin messages yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | News | The current path uses feed.translatePosts. Check the client paths that use messages.translateText before adding a news ref. Review non-Premium translation gates. |

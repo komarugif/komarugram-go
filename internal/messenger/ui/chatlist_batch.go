@@ -198,24 +198,27 @@ func (s *chatSelection) perform(action chatRowAction, m *chatRowMenu, t *toast, 
 		})
 	case chatRowArchive, chatRowUnarchive:
 		store, archive := m.archiveStore, action == chatRowArchive
-		if batch, ok := store.(model.ChatArchiveBatch); ok {
-			var ids []int64
-			for _, c := range chats {
-				if c.Archived != archive {
-					ids = append(ids, c.ID)
+		var ids []int64
+		for _, c := range chats {
+			if c.Archived != archive {
+				ids = append(ids, c.ID)
+			}
+		}
+		kept := m.keepPins(ids)
+		s.start(m, func(ctx context.Context, result *chatBatchResult) {
+			if archive && m.archived != nil {
+				result.tell = func() { m.archived(kept) }
+			}
+			if batch, ok := store.(model.ChatArchiveBatch); ok {
+				result.err = batch.SetChatsArchived(ctx, ids, archive)
+				return
+			}
+			for _, id := range ids {
+				if result.err = store.SetChatArchived(ctx, id, archive); result.err != nil {
+					return
 				}
 			}
-			s.start(m, func(ctx context.Context, result *chatBatchResult) {
-				result.err = batch.SetChatsArchived(ctx, ids, archive)
-			})
-		} else {
-			s.each(m, func(ctx context.Context, c model.Chat) error {
-				if c.Archived == archive {
-					return nil
-				}
-				return store.SetChatArchived(ctx, c.ID, archive)
-			})
-		}
+		})
 	case chatRowPin, chatRowUnpin:
 		pin := action == chatRowPin
 		local, _ := m.store.(model.LocalPremiumSource)
@@ -235,7 +238,17 @@ func (s *chatSelection) perform(action chatRowAction, m *chatRowMenu, t *toast, 
 		store := m.store
 		// Each newly pinned chat goes first. Walk backwards to preserve
 		// their order in the list.
+		var ids []int64
+		for _, c := range chats {
+			if c.Pinned != pin {
+				ids = append(ids, c.ID)
+			}
+		}
+		kept := m.keepPins(ids)
 		s.start(m, func(ctx context.Context, result *chatBatchResult) {
+			if !pin && m.unpinned != nil {
+				result.tell = func() { m.unpinned(kept) }
+			}
 			for _, c := range slices.Backward(chats) {
 				if c.Pinned == pin {
 					continue
@@ -274,8 +287,8 @@ func (s *chatSelection) changeFolder(m *chatRowMenu, base model.Folder, change m
 type chatBatchResult struct {
 	err     error
 	problem string
-	removed []model.RemovalPlan
-	chats   []model.Chat
+	// tell follows on the window's goroutine, where the change was made.
+	tell func()
 }
 
 // Run writes in order and stop on the first failure, including a flood wait.
@@ -297,7 +310,7 @@ func (s *chatSelection) start(m *chatRowMenu, work func(context.Context, *chatBa
 	}
 	ch := make(chan chatBatchResult, 1)
 	s.result = ch
-	result := chatBatchResult{chats: s.picked}
+	var result chatBatchResult
 	invalidate := m.invalidate
 	s.clear()
 	go func() {
@@ -316,11 +329,6 @@ func (s *chatSelection) drain(t *toast, l localization.Catalog) {
 	select {
 	case r := <-s.result:
 		s.result = nil
-		if s.removed != nil {
-			for i, plan := range r.removed {
-				s.removed(r.chats[i], plan)
-			}
-		}
 		switch {
 		case r.problem != "":
 			t.Show(l.T(r.problem))
@@ -328,8 +336,8 @@ func (s *chatSelection) drain(t *toast, l localization.Catalog) {
 			t.Show(l.T("chat_row.pin_failed"))
 		case r.err != nil:
 			t.Show(l.Format("chat_selection.failed", map[string]string{"error": mediaErrorText(r.err)}))
-		case len(r.removed) > 0:
-			t.Show(l.Count("chat_selection.done", len(r.removed), nil))
+		case r.tell != nil:
+			r.tell()
 		}
 	default:
 	}
