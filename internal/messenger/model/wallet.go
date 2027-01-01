@@ -73,6 +73,9 @@ type WalletAccount struct {
 	FreeTransfers  int
 	GaslessKnown   bool
 	GaslessResetAt time.Time
+	// Staking is what the wallet has in Gram staking, nil where there is
+	// none of it or Telegram did not say. It is not a part of Balance.
+	Staking *WalletStaking
 	// Provisioning and Unavailable describe the server's wallet, independent
 	// of the on-chain contract's status.
 	Provisioning bool
@@ -131,6 +134,9 @@ type WalletTransaction struct {
 	// KeyChange is whether the row is a signing-key rotation, not a
 	// transfer.
 	KeyChange bool
+	// Staking is what the row did with the staking pool, which is its
+	// other side then, and Peer is empty.
+	Staking WalletStakingAction
 	// Collectible is the NFT the row moved, when it moved one.
 	Collectible *WalletCollectible
 }

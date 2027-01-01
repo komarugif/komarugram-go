@@ -94,6 +94,8 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		s.boosts = boostConfigFrom(config)
 		s.speech.configure(config, time.Now())
 		s.newsAccess, _ = config["news_feed"].(string)
+		staking, _ := config["wallet_staking"].(bool)
+		s.walletStaking.Store(staking)
 		s.newsTranslation.posts, _ = config["feed_translations_mode_nopremium"].(bool)
 		s.newsTranslation.channels, _ = config["feed_translations_neighbors_nopremium"].(bool)
 		s.pinnedGifts = 0

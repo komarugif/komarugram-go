@@ -190,7 +190,7 @@ from a post translated.
 | Undo | Telegram Desktop also undoes unpinning messages, deleting topics, contacts, folders, chat links and sticker packs, and answers Ctrl+Z. The client cannot unpin messages yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
-| Other protocol changes | Review staked wallet balances, collectible usernames, agent bot settings and gift resale. |
+| Other protocol changes | Review collectible usernames, agent bot settings and gift resale. |
 | History and dialogs | Multi-selection in the list of chats. Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |
 
 For a live check, receive a voice and a video message with attached text,

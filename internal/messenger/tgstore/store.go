@@ -100,7 +100,9 @@ type Store struct {
 	// giftSending is what may be sent as gifts, and to whom.
 	giftSending giftSending
 	// money is the on-demand wallet section, guarded by history.mu.
-	money               walletSection
+	money walletSection
+	// walletStaking is set for an account Telegram gives Gram staking to.
+	walletStaking       atomic.Bool
 	walletChatMu        sync.Mutex
 	walletChatQuote     model.WalletChatQuote
 	walletChatQuoteTime time.Time

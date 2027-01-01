@@ -51,7 +51,7 @@ var phoneRenders = regexp.MustCompile(`^(composer-(` +
 	`main|data|data-auto|storage|network|network-reset|appearance|chats|wallpapers|menus|shortcuts|shortcut-record|` +
 	`folders|folder-edit|folder-peers|folder-icons|folder-links|folder-link-edit|folder-link-card|folder-save|folder-tag-colors|` +
 	`visibility|notify|power|premium|privacy|graphics|integrations)` +
-	`|wallet(-(receive|send|collectibles|explorers|keys|phrase))?` +
+	`|wallet(-(receive|send|collectibles|explorers|keys|phrase|staking))?` +
 	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|gift-send|stats|boosts|` +
 	`snapshot|profiles|shared|own-gifts|notify-permission|toasts)$`)
 
@@ -121,6 +121,8 @@ func screens() []render {
 		render{"wallet-keys", "TestRenderWallet", []string{"WALLET_SECTION=keys", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-phrase", "TestRenderWallet", []string{"WALLET_SECTION=phrase", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-phrase-failed", "TestRenderWallet", []string{"WALLET_SECTION=phrase-failed", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-staking", "TestRenderWallet", []string{"WALLET_SECTION=staking", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-staking-private", "TestRenderWallet", []string{"WALLET_SECTION=staking-private", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-skeleton", "TestRenderWallet", []string{"WALLET_SECTION=skeleton", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-failed", "TestRenderWallet", []string{"WALLET_SECTION=failed", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-private", "TestRenderWallet", []string{"WALLET_SECTION=private", "WALLET_PNG={out}/wallet.png"}},

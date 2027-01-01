@@ -51,10 +51,13 @@ type PeerProfile struct {
 const MaxCoverGifts = 6
 
 // WalletCard is a user's wallet card, as Telegram publishes it on their
-// profile: its balance is in nanograms.
+// profile: its amounts are in nanograms.
 type WalletCard struct {
 	Address string
 	Balance uint64
+	// Staked is what is in Gram staking beside the balance, and
+	// MonthlyProfit what a month adds to it; 0 when there is none.
+	Staked, MonthlyProfit uint64
 }
 
 // Username is one of a chat's usernames, without "@".

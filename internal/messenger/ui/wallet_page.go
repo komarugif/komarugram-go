@@ -120,6 +120,7 @@ type walletPage struct {
 	retryAccount, listAction           surface
 	showRecovery                       surface
 	recovery                           walletRecoveryDialog
+	staking                            walletStaking
 	invalidate                         func()
 	gaslessResetAt                     time.Time
 	// rows are the transactions' rows, tiles the collectibles'.
@@ -220,6 +221,10 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private 
 		return
 	}
 	if p.screen == walletScreenHome {
+		if p.staking.update(gtx, account.Staking) {
+			p.explorer.dismiss()
+			return
+		}
 		var links []walletTransactionLink
 		if p.active == walletTabActivity && p.activityAddress == account.Address {
 			links = p.transactionLinks
@@ -307,7 +312,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.staking.dialog.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
 	// The covered page can still animate the card back to rest.
@@ -353,6 +358,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea.Pop()
 	if p.screen == walletScreenHome {
 		p.explorer.layout(gtx, l)
+		p.staking.layout(gtx, l, p.source.WalletAccount().Staking, private)
 	}
 	p.recovery.layout(gtx, l)
 	p.receive.layout(gtx, l)
@@ -409,6 +415,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		}))
 	}
+	children = append(children, p.staking.rows(l, account.Staking, private)...)
 	if testnet == nil {
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			p.keys.label = l.T("wallet.keys_title")
@@ -588,7 +595,8 @@ func (p *walletPage) dismissOverlays() bool {
 	}
 	receive := p.receive.dismiss()
 	recovery := p.recovery.dismiss()
-	return p.explorer.dismiss() || recovery || receive || send
+	staking := p.staking.dismiss()
+	return p.explorer.dismiss() || staking || recovery || receive || send
 }
 
 func walletCardIconLayout(gtx layout.Context, icon wdk.IconWidget, col token.MatColor, side, iconSide int) layout.Dimensions {
@@ -600,6 +608,12 @@ func walletCardIconLayout(gtx layout.Context, icon wdk.IconWidget, col token.Mat
 	})
 }
 
+// walletRoundGrams is an amount as visual privacy tells it: whole Grams.
+func walletRoundGrams(nano uint64) string {
+	const gram = 1_000_000_000
+	return "≈" + strconv.FormatUint(nano/gram+(nano%gram+gram/2)/gram, 10)
+}
+
 func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.Dimensions {
 	// The Flex aligns its children by their baselines, which a minimum
 	// height taken from the caller's Exact constraints pushes apart, to
@@ -608,8 +622,7 @@ func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.D
 	gtx.Constraints.Min = image.Point{}
 	var major, minor string
 	if private {
-		const gram = 1_000_000_000
-		major = "≈" + strconv.FormatUint(nano/gram+(nano%gram+gram/2)/gram, 10)
+		major = walletRoundGrams(nano)
 	} else {
 		major, minor = walletGrams(nano)
 	}
@@ -784,7 +797,7 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layo
 	switch {
 	case c.keyChange:
 		col = sc.SurfaceVariant.OnColor
-	case c.collectible:
+	case c.collectible, c.staking:
 		col = sc.Primary.Color
 	case c.incoming:
 		col = onlineColor
@@ -798,6 +811,8 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layo
 				return iconWalletKey(gtx, col)
 			case c.collectible:
 				return iconWalletGift(gtx, col)
+			case c.staking:
+				return iconWalletStaking(gtx, col)
 			default:
 				return walletArrow(gtx, col, c.incoming)
 			}
@@ -1271,6 +1286,7 @@ type walletRowContent struct {
 	chat                     *model.Chat
 	incoming, failed         bool
 	keyChange, collectible   bool
+	staking                  bool
 	progress                 bool
 	amount, date             string
 }
@@ -1294,6 +1310,22 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 		}
 		c.title = l.T("wallet.row_key_change")
 		c.amount = walletAmount(nano, false)
+		return c
+	case t.Staking != model.WalletStakingNone:
+		c.staking = true
+		c.title, c.amount = l.T("wallet.staking_title"), walletAmount(nano, t.Incoming)
+		switch t.Staking {
+		case model.WalletStakingDeposit:
+			c.subtitle = l.T("wallet.row_staking_deposit")
+		case model.WalletStakingWithdrawal:
+			c.subtitle = l.T("wallet.row_staking_withdrawal")
+		case model.WalletStakingRequest:
+			// The Grams have not moved, and "−0.00" would say they went.
+			c.subtitle, c.amount = l.T("wallet.row_staking_request"), ""
+		}
+		if c.failed {
+			c.subtitle = l.T("wallet.row_failed")
+		}
 		return c
 	case t.Collectible != nil:
 		// The collectible's name stands in the amount's place, as Telegram

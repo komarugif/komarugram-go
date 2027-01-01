@@ -371,6 +371,8 @@ func (p *chatInfo) openWalletCardView(gtx layout.Context) {
 		data: walletCardData{
 			address: p.profile.WalletCard.Address,
 			balance: p.profile.WalletCard.Balance,
+			staked:  p.profile.WalletCard.Staked,
+			monthly: p.profile.WalletCard.MonthlyProfit,
 			name:    p.chat.Title,
 			status:  model.WalletActive,
 			ready:   true,
