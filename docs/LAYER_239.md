@@ -120,6 +120,18 @@ For a live check, use a test group and a second account: ban, undo and
 look at the member's permissions. Clear a supergroup's history, have the
 other side write within five seconds and see whether the message stays.
 
+## News
+
+- Desktop's New posts button and the `refresh` flag of `feed.getForYou` were
+  tried and taken out: they brought posts already seen
+  ([NEWSFEED.md](NEWSFEED.md)).
+- A channel opened from For You goes on translated, and the translation
+  without Premium follows the server's two keys
+  ([TRANSLATION.md](TRANSLATION.md)).
+
+For a live check, turn on the translation of For You and open a channel
+from a post translated.
+
 ## Remaining work from the 7.6 notes
 
 | Area | Next check or change |
@@ -127,7 +139,6 @@ other side write within five seconds and see whether the message stays.
 | Undo | Telegram Desktop also undoes unpinning messages, deleting topics, contacts, folders, chat links and sticker packs, and answers Ctrl+Z. The client cannot unpin messages yet. |
 | Speech | Choose a runtime and models for on-device recognition while recording. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
-| News | The current path uses feed.translatePosts. Check the client paths that use messages.translateText before adding a news ref. Review non-Premium translation gates. |
 | Account | Exercise the restricted SIM state with a fake server, including reconnect and notification suppression. |
 | Other protocol changes | Review staked wallet balances, channel top-message hints, collectible usernames, agent bot settings and gift resale. |
 | History and dialogs | Plan plain mode and multi-selection separately from the protocol upgrade. |

@@ -98,11 +98,12 @@ func (c *languageChips) Layout(gtx layout.Context, l localization.Catalog, codes
 	return layout.Dimensions{Size: image.Pt(width, y+rowHeight)}
 }
 
-// offerAllowed tells whether For You may offer its translation: off on
-// Telegram, never answered, not closed now.
+// offerAllowed tells whether For You may offer its translation: the
+// account may have it, it is off on Telegram, never answered, not closed
+// now.
 func (p *newsPage) offerAllowed(a *App, s model.NewsSettings) bool {
 	o := &p.auto.offer
-	if o.closed || s.TranslateTo != "" || p.searching || a.preferences == nil {
+	if !newsTranslationAllowed(a) || o.closed || s.TranslateTo != "" || p.searching || a.preferences == nil {
 		return false
 	}
 	if _, ok := a.store.(model.NewsSettingsSource); !ok {

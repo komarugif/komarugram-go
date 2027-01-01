@@ -131,9 +131,11 @@ type Store struct {
 	channelLimits *model.ChannelLimits
 	boosts        *boostConfig
 	newsAccess    string
-	newsRead      newsReadState
-	newsHeld      newsHeld
-	newsSettings  newsSettingsState
+	// newsTranslation is what the server gives without Telegram Premium.
+	newsTranslation struct{ posts, channels bool }
+	newsRead        newsReadState
+	newsHeld        newsHeld
+	newsSettings    newsSettingsState
 	// chatTranslations keeps the chats' translation bars hidden, as read.
 	chatTranslations chatTranslations
 	newsEvents       newsEvents

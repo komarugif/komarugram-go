@@ -142,9 +142,9 @@ func (post *newsPost) text() string {
 }
 
 // translatable tells whether the post has text to translate, and the
-// store a translator.
+// account may have it translated.
 func (post *newsPost) translatable(a *App) bool {
-	if _, ok := a.store.(model.NewsTranslator); !ok {
+	if !newsTranslationAllowed(a) {
 		return false
 	}
 	for _, m := range post.messages {
@@ -447,7 +447,8 @@ func newsRules(s model.NewsSettings) string {
 }
 
 // applyRules hides what the settings no longer translate: a language
-// added to those not translated, or the feed's translation off.
+// added to those not translated, or the feed's translation off. What they
+// translate again shows again.
 func (p *newsPage) applyRules(s model.NewsSettings) {
 	rules := newsRules(s)
 	if rules == p.auto.rules {
@@ -457,11 +458,12 @@ func (p *newsPage) applyRules(s model.NewsSettings) {
 	for _, v := range []*newsList{&p.lists[model.NewsForYou], &p.lists[model.NewsAdded], &p.results} {
 		for _, post := range v.posts {
 			t := &post.translation
-			if !t.auto || !t.shown {
-				continue
-			}
-			if s.TranslateTo == "" || slices.Contains(s.DoNotTranslate, post.lang) {
+			switch {
+			case !t.auto:
+			case s.TranslateTo == "" || slices.Contains(s.DoNotTranslate, post.lang):
 				t.shown = false
+			case t.language == s.TranslateTo:
+				t.shown = !t.original
 			}
 		}
 	}
@@ -475,11 +477,11 @@ func (p *newsPage) autoTranslate(gtx layout.Context, a *App) {
 	if !ok {
 		return
 	}
+	if !newsTranslationAllowed(a) {
+		s = model.NewsSettings{}
+	}
 	p.applyRules(s)
 	if p.searching || p.tab != model.NewsForYou {
-		return
-	}
-	if _, ok := a.store.(model.NewsTranslator); !ok {
 		return
 	}
 	v := &p.lists[model.NewsForYou]

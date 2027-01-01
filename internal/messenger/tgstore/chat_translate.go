@@ -125,7 +125,7 @@ func (s *Store) SetChatTranslationHidden(ctx context.Context, chat int64, hidden
 
 // TranslateMessages implements model.ChatTranslator with
 // messages.translateText by the messages' ids.
-func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string) ([]model.TranslatedText, error) {
+func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string, fromNews bool) ([]model.TranslatedText, error) {
 	api, peer, _ := s.chatPeer(chat)
 	if api == nil {
 		return nil, errNotConnected
@@ -140,6 +140,9 @@ func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.M
 		list[i] = int(id)
 	}
 	req.SetID(list)
+	if fromNews {
+		req.SetRef("news")
+	}
 	res, err := api.MessagesTranslateText(ctx, req)
 	if err != nil {
 		return nil, err

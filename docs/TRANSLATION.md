@@ -20,6 +20,12 @@ the account's, kept by Telegram (`feed.setForYouSettings`); translation
 is on while the target is set. Both send `feed.translatePosts` in batches
 of 20 posts and 32000 characters.
 
+Since Desktop 7.6 and Android 13.5 two keys of the app config give the
+translation without Premium: `feed_translations_mode_nopremium` for the
+posts, and `feed_translations_neighbors_nopremium` for the channels opened
+from them. News itself needs Premium still (`news_feed` = `premium`), so
+neither could be checked.
+
 ### The offer
 
 | | Telegram Desktop | Telegram for Android |
@@ -69,6 +75,22 @@ The News settings have Translate Posts (the switch), the target
 language and Don't translate posts in (the chips), in both clients. Off
 clears the target on the server. Desktop: `settings/sections/settings_news.cpp`;
 Android: `ui/NewsSettingsActivity.java`.
+
+### A channel opened from For You
+
+Desktop 7.6 and Android 13.5 go on translating the channel, into the
+feed's language.
+
+- **Desktop** (`History::startNewsTranslation`) does so for any post opened
+  while the feed's translation is on. It skips the feed's list of languages,
+  not the chats', starts with the first message in another language, and
+  ends when the user hides the bar. A translation the user chose for the
+  channel stands.
+- **Android** (`TranslateController.openedNewsTranslation`) does so for a
+  post shown translated, if Translate Entire Chats is on.
+- Both show the feed's translation of the post without asking again, and
+  send `ref` = `news` with `messages.translateText`. Android's code says it
+  is for statistics only.
 
 ## Chats
 
@@ -229,6 +251,13 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
   settings close.
 - **A refusal** with `QUOTA`, `PREMIUM` or `FLOOD` stops the feed's
   translation for the session, as on Android.
+- **Without Premium** everything of the above, a post's Translate button
+  too, shows only with `feed_translations_mode_nopremium`.
+- **A channel opened from For You** goes on translated, by Desktop's rules
+  but for two: Translate Entire Chats turned off stops it, as on Android,
+  and so does Show Original on the post. It lasts for the session, and
+  nothing is asked for before the channel is known not to have its
+  translation hidden. The code is in `ui/news_translate_chat.go`.
 
 ### Chats
 
@@ -236,7 +265,7 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
 `tgstore/chat_translate.go`:
 
 - **Who.** Every kind of chat but Saved Messages. It needs Premium, or a
-  channel with `autotranslation`, and Translate Entire Chats on. The
+  channel with `autotranslation` or opened from For You, and Translate Entire Chats on. The
   switch is in Settings, Chat Settings, above how messages look. It is
   locked without Premium.
 - **When the bar is offered.** By Android's rule, over every message

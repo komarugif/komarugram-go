@@ -34,7 +34,8 @@ import (
 // The bar's menu picks the language, skips the language detected, or
 // hides the bar, which Telegram keeps (messages.togglePeerTranslations).
 // It needs Telegram Premium, or a channel whose owner turned
-// autotranslation on, and Translate Entire Chats in the settings.
+// autotranslation on, or one opened from News (news_translate_chat.go), and
+// Translate Entire Chats in the settings.
 
 // Limits of a request, as Telegram Desktop's TranslateTracker.
 const (
@@ -113,6 +114,8 @@ type chatTranslation struct {
 	results      chan chatTranslated
 	// shownOn is whether the history shows translations, as last built.
 	shownOn bool
+	// news is the translation from the feed taken up (takeNewsChat).
+	news *newsChat
 	// The bar and its menu.
 	bar      surface
 	settings *button.Button
@@ -183,7 +186,7 @@ func (p *chatPage) translationAvailable() bool {
 	if p.kind == model.KindSaved || p.threadRoot != 0 && p.kind != model.KindGroup {
 		return false
 	}
-	return p.premium() || p.chatAuto()
+	return p.premium() || p.chatAuto() || p.newsChat() != nil
 }
 
 // chatChoice is what the user chose for the chat, ok when they did.
@@ -195,7 +198,8 @@ func (p *chatPage) chatChoice() (preferences.ChatTranslation, bool) {
 }
 
 // translateOn tells whether the chat is shown translated: the user's
-// choice, or a channel that translates itself once its language is told.
+// choice, or a channel that translates itself, or was opened from News, once
+// its language is told.
 func (p *chatPage) translateOn() bool {
 	t := &p.chatTr
 	if !p.translationAvailable() || t.offered == "" && len(t.texts) == 0 {
@@ -204,14 +208,18 @@ func (p *chatPage) translateOn() bool {
 	if c, ok := p.chatChoice(); ok {
 		return c.On
 	}
-	return p.chatAuto()
+	return p.newsChat() != nil || p.chatAuto()
 }
 
 // translateTo is the language the chat is translated into: the chat's
-// own choice, the settings', or the interface's.
+// own choice, the feed's it was opened from, the settings', or the
+// interface's.
 func (p *chatPage) translateTo(l localization.Catalog) string {
 	if c, ok := p.chatChoice(); ok && c.To != "" {
 		return c.To
+	}
+	if n := p.newsChat(); n != nil {
+		return n.to
 	}
 	if to := p.translationPrefs().To; to != "" && to != p.chatTr.offered {
 		return to
@@ -288,6 +296,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		t.reset(p.chat)
 	}
 	p.takeTranslationAnswers(gtx, l)
+	p.takeNewsChat(l)
 	if !p.translationAvailable() {
 		if t.shownOn {
 			p.revision = 0
@@ -340,10 +349,12 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		t.to, t.texts, t.failed = to, nil, nil
 		p.revision = 0
 	}
-	if t.busy || t.paused {
+	if t.busy || t.paused || t.news != nil && !t.hiddenKnown {
+		// A channel of the feed is translated unasked: not before it is
+		// known that the user does not have that hidden.
 		return
 	}
-	skip := translateSkip(p.translationPrefs(), l)
+	skip := p.chatSkip(l)
 	var batch []model.MessageID
 	length := 0
 	for _, id := range ids {
@@ -373,7 +384,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	if t.results == nil {
 		t.results = make(chan chatTranslated, 4)
 	}
-	chat, done, invalidate := p.chat, t.results, p.invalidate
+	chat, done, invalidate, fromNews := p.chat, t.results, p.invalidate, t.news != nil
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -382,7 +393,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 			invalidate()
 		}
 		defer crash.Recover("translate chat", func(err *crash.Panic) { finish(nil, err) })
-		texts, err := tr.TranslateMessages(ctx, chat, batch, to)
+		texts, err := tr.TranslateMessages(ctx, chat, batch, to, fromNews)
 		finish(texts, err)
 	}()
 }
@@ -544,12 +555,13 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 // decideOffer offers a language as Telegram for Android decides it, over
 // every message told while the chat is open: six at least, three in five
 // of those known in languages not skipped, and fewer than two in three of
-// no language told; two of two in a channel that translates itself. An
+// no language told; two of two in a channel that translates itself, and one
+// in a channel opened from News. An
 // offer stays until the chat is opened again, as in both clients, unless
 // its language is now one not translated.
 func (p *chatPage) decideOffer(l localization.Catalog) {
 	t := &p.chatTr
-	skip := translateSkip(p.translationPrefs(), l)
+	skip := p.chatSkip(l)
 	if t.offered != "" && !slices.Contains(skip, t.offered) {
 		return
 	}
@@ -573,10 +585,13 @@ func (p *chatPage) decideOffer(l localization.Catalog) {
 	if auto {
 		need, unknownShare = 2, 0.8
 	}
-	if total < need || float32(unknown)/float32(total) >= unknownShare {
+	news := p.newsChat() != nil
+	if !news && (total < need || float32(unknown)/float32(total) >= unknownShare) {
 		return
 	}
-	if auto {
+	if news {
+		// The first one starts it: the channel was opened to read on.
+	} else if auto {
 		if translatable < 2 {
 			return
 		}

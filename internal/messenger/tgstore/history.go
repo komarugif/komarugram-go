@@ -33,7 +33,9 @@ import (
 )
 
 type peerRecord struct {
-	Migrated   bool `json:",omitempty"`
+	Migrated bool `json:",omitempty"`
+	// Forbidden: a channel the account lost.
+	Forbidden  bool `json:",omitempty"`
 	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
 	ID, Hash   int64
 	Kind       string
@@ -204,6 +206,8 @@ type conversation struct {
 	// epochs count the times a chat's history was started again at another
 	// message (see Reveal); a page asked for in an earlier epoch is dropped.
 	epochs map[int64]uint64
+	// forbidden counts the channels lost (peerRecord.Forbidden).
+	forbidden uint64
 	// reveals are the messages the next history of a chat opens at.
 	reveals map[int64]model.MessageID
 	views   map[int64]model.Viewport
@@ -748,7 +752,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Migrated: c.peers[key].Migrated, Metadata: c.peers[key].Metadata})
 		case *tg.ChannelForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
-			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
+			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Forbidden: true, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
 		case *tg.Channel:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			p, ok := c.peers[key]
@@ -1400,6 +1404,9 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 	}
 	if e != nil {
 		trace.note("messages.getHistory offset=%d add=%d failed: %v; %d from the cache instead", req.OffsetID, req.AddOffset, e, len(cached))
+		if tgerr.Is(e, "CHANNEL_PRIVATE") {
+			c.channelLost(chat)
+		}
 		if len(cached) > 0 {
 			s.finishPageAt(epoch, chat, dir, cached, true, nil, start)
 		} else if left := s.keptOfGone(ctx, epoch, chat, dir, e); len(left) > 0 {

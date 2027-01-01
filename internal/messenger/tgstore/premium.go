@@ -94,6 +94,8 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		s.boosts = boostConfigFrom(config)
 		s.speech.configure(config, time.Now())
 		s.newsAccess, _ = config["news_feed"].(string)
+		s.newsTranslation.posts, _ = config["feed_translations_mode_nopremium"].(bool)
+		s.newsTranslation.channels, _ = config["feed_translations_neighbors_nopremium"].(bool)
 		s.pinnedGifts = 0
 		if limit, ok := config["stargifts_pinned_to_top_limit"].(float64); ok && limit >= 1 && limit <= 100 {
 			s.pinnedGifts = int(limit)

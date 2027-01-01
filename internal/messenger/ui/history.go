@@ -287,9 +287,11 @@ type chatPage struct {
 	// chatTr is the chat's translation as a whole (chat_translate.go);
 	// prefs keeps its settings, and account names the account they are
 	// kept under.
-	chatTr  chatTranslation
-	prefs   *preferences.Store
-	account func() string
+	chatTr chatTranslation
+	// fromNews are the channels opened from News that go on translated.
+	fromNews map[int64]*newsChat
+	prefs    *preferences.Store
+	account  func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
 	chatSearch   chatSearch
 	chatMenu     chatMenu

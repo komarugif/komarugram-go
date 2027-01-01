@@ -287,8 +287,8 @@ func (p *newsPage) releaseFoldedNews(gtx layout.Context, a *App) {
 	if count <= 0 || !p.ratable() {
 		return
 	}
-	first := v.list.Position.First
 	for i := 0; i < len(v.posts); i++ {
+		first := v.list.Position.First // It moves with those removed above.
 		if post := v.posts[i]; post.held != 0 && (i < first || i >= first+count) {
 			v.remove(post)
 			if store, ok := a.store.(model.NewsRater); ok {
