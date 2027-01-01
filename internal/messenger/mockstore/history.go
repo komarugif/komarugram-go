@@ -67,6 +67,9 @@ func (s *Store) History(chat int64) model.History {
 	return h
 }
 
+// demoHistoryStart is when the demo's chats begin.
+var demoHistoryStart = time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+
 // history is the history of chat with what is withheld.
 func (s *Store) history(chat int64) model.History {
 	s.mu.Lock()
@@ -84,7 +87,7 @@ func (s *Store) history(chat int64) model.History {
 		s.histories[chat] = h
 		return h
 	}
-	start := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+	start := demoHistoryStart
 	messages := make([]model.Message, 0, 328)
 	for i := 1; i <= 320; i++ {
 		m := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(i)}, Date: start.Add(time.Duration(i/80)*24*time.Hour + time.Duration(i)*time.Minute), SenderID: 42, SenderName: "Анна", SenderBoosts: demoSenderBoosts(chat, i), Text: fmt.Sprintf("Сообщение %d. История сохраняет положение при переключении чатов. 👋", i), ContentRevision: 1, Outgoing: i%4 == 0}
@@ -238,6 +241,9 @@ func (s *Store) history(chat int64) model.History {
 			add("", model.MessageService, nil, nil, nil)
 			m := &messages[len(messages)-1]
 			g.Sticker = sticker
+			if g.ConvertStars > 0 && !outgoing {
+				g.MsgID = int(m.Key.MessageID)
+			}
 			m.Service, m.Gift, m.Outgoing = &model.ServiceAction{Kind: model.ServiceStarGift, Count: stars}, &g, outgoing
 		}
 		gift(model.Gift{ID: "1", Title: "Мишка", Stars: 15, ConvertStars: 13, SenderID: 42, SenderName: "Демонстрация"}, 15, false)

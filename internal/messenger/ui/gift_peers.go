@@ -60,6 +60,7 @@ func (p *chatPage) openGift(m model.Message) {
 	}
 	p.gift = newGiftDialog(shown)
 	p.gift.to = to
+	p.gift.convert.manage = p.giftManager(shown.Gift)
 }
 
 // linkPeers makes the rows of a table that name a peer open its info.

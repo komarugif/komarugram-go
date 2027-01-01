@@ -20,6 +20,9 @@ import (
 type infoRow struct {
 	label, value, badge string
 	accent              bool
+	// action, when set, is what a click on the badge does: a pill with
+	// more weight than one that only tells.
+	action *surface
 	// cell draws a formatted value in place of the plain text.
 	cell layout.Widget
 	// peer is who the value names, none for another; open, when set, takes
@@ -119,6 +122,9 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int, compact bool)
 					if row.badge == "" {
 						return label(gtx, row.value, value, color, 3)
 					}
+					if row.action != nil {
+						return infoAction(gtx, row, color)
+					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return label(gtx, row.value, token.TypestyleBodyMedium, color, 2)
@@ -132,6 +138,44 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int, compact bool)
 			}),
 		)
 	})
+}
+
+// infoAction draws a row's value and the pill of its action after it, or
+// under it where there is no room for both in a line.
+func infoAction(gtx layout.Context, row infoRow, color token.MatColor) layout.Dimensions {
+	gtx.Constraints.Min = image.Point{}
+	macro := op.Record(gtx.Ops)
+	value := label(gtx, row.value, token.TypestyleBodyMedium, color, 2)
+	valueCall := macro.Stop()
+	col := scheme(gtx).Primary.Color
+	macro = op.Record(gtx.Ops)
+	text := gtx
+	text.Constraints.Max.X = max(0, gtx.Constraints.Max.X-2*gtx.Dp(10))
+	words := label(text, row.badge, token.TypestyleLabelMedium, col, 1)
+	wordsCall := macro.Stop()
+	pill := image.Pt(words.Size.X+2*gtx.Dp(10), max(words.Size.Y+gtx.Dp(6), gtx.Dp(24)))
+	gap := gtx.Dp(8)
+	size := image.Pt(value.Size.X+gap+pill.X, max(value.Size.Y, pill.Y))
+	valueAt, pillAt := image.Pt(0, (size.Y-value.Size.Y)/2), image.Pt(value.Size.X+gap, (size.Y-pill.Y)/2)
+	if size.X > gtx.Constraints.Max.X {
+		size = image.Pt(max(value.Size.X, pill.X), value.Size.Y+gtx.Dp(6)+pill.Y)
+		valueAt, pillAt = image.Point{}, image.Pt(0, size.Y-pill.Y)
+	}
+	offset(gtx, valueAt, func(gtx layout.Context) layout.Dimensions {
+		valueCall.Add(gtx.Ops)
+		return value
+	})
+	offset(gtx, pillAt, func(gtx layout.Context) layout.Dimensions {
+		style := surfaceStyle{radius: pill.Y / 2, background: col.SetOpacity(.16), content: col, button: row.badge}
+		return row.action.Layout(gtx, pill, style, func(gtx layout.Context) layout.Dimensions {
+			offset(gtx, pill.Sub(words.Size).Div(2), func(gtx layout.Context) layout.Dimensions {
+				wordsCall.Add(gtx.Ops)
+				return words
+			})
+			return layout.Dimensions{Size: pill}
+		})
+	})
+	return layout.Dimensions{Size: size}
 }
 
 // infoBadge is the pill after a value of an infoTable.

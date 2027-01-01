@@ -98,6 +98,10 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		s.walletStaking.Store(staking)
 		s.newsTranslation.posts, _ = config["feed_translations_mode_nopremium"].(bool)
 		s.newsTranslation.channels, _ = config["feed_translations_neighbors_nopremium"].(bool)
+		s.giftConvertPeriod = 0
+		if seconds, ok := config["stargifts_convert_period_max"].(float64); ok && seconds >= 1 && seconds <= 1<<31-1 {
+			s.giftConvertPeriod = time.Duration(seconds) * time.Second
+		}
 		s.pinnedGifts = 0
 		if limit, ok := config["stargifts_pinned_to_top_limit"].(float64); ok && limit >= 1 && limit <= 100 {
 			s.pinnedGifts = int(limit)

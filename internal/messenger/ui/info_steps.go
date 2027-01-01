@@ -123,6 +123,7 @@ func (p *chatInfo) stepBack() bool {
 	if s.gift != nil {
 		p.gift = s.gift
 		p.gift.manage = p.giftManager(s.gift.message.Gift)
+		p.gift.convert.manage = p.gift.manage
 		p.gift.modal.Open()
 	}
 	p.invalidate()

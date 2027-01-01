@@ -1395,6 +1395,18 @@
 "gift.backdrop" = "Backdrop";
 "gift.blockchain" = "This gift is in TON blockchain. {link}";
 "gift.blockchain_link" = "View {arrow}";
+"gift.convert" = "Convert";
+"gift.convert_caution" = "This action cannot be undone. This will permanently destroy the gift.";
+"gift.convert_days" = "You can convert it for the next {count} days.";
+"gift.convert_days#one" = "You can convert it for the next {count} day.";
+"gift.convert_failed" = "The gift was not converted: {error}";
+"gift.convert_sure" = "Convert this gift to {count} Stars?";
+"gift.convert_sure#one" = "Convert this gift to {count} Star?";
+"gift.convert_sure_from" = "Convert this gift from {user} to {count} Stars?";
+"gift.convert_sure_from#one" = "Convert this gift from {user} to {count} Star?";
+"gift.convert_title" = "Convert Gift to Stars";
+"gift.converted_channel" = "The channel got {count} Stars for this gift.";
+"gift.converted_channel#one" = "The channel got {count} Star for this gift.";
 "gift.date" = "Date";
 "gift.display_done" = "The gift is now shown on your profile page.";
 "gift.display_done_channel" = "The gift is now shown in channel's Gifts.";
@@ -1431,6 +1443,8 @@
 "gift.pin" = "Pin";
 "gift.pinned" = "The gift will always be shown on top.";
 "gift.quantity" = "Quantity";
+"gift.sell" = "sell for {count} Stars";
+"gift.sell#one" = "sell for {count} Star";
 "gift.show_on_channel" = "Display in channel's Gifts";
 "gift.show_on_page" = "Display on my Page";
 "gift.stars" = "{count} Stars";

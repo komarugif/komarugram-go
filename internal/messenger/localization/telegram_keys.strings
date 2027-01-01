@@ -553,6 +553,9 @@
 "gift.backdrop" = "lng_gift_unique_backdrop";
 "gift.blockchain" = "lng_gift_in_blockchain";
 "gift.blockchain_link" = "lng_gift_in_blockchain_link_arrow";
+"gift.convert" = "lng_gift_convert_sure";
+"gift.convert_caution" = "lng_gift_convert_sure_caution";
+"gift.convert_title" = "lng_gift_convert_sure_title";
 "gift.date" = "lng_gift_link_label_date";
 "gift.display_done" = "lng_gift_display_done";
 "gift.display_done_channel" = "lng_gift_display_done_channel";
@@ -582,6 +585,7 @@
 "gift.pin" = "lng_context_pin_to_top";
 "gift.pinned" = "lng_gift_pinned_done";
 "gift.quantity" = "lng_gift_unique_availability_label";
+"gift.sell" = "lng_gift_sell_small";
 "gift.show_on_channel" = "lng_gift_show_on_channel";
 "gift.show_on_page" = "lng_gift_show_on_page";
 "gift.stars" = "lng_gift_stars_title";

@@ -279,6 +279,8 @@ type chatPage struct {
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
 	gift *giftDialog
+	// giftOps converts a gift of the history to Stars.
+	giftOps *giftManage
 	// openGiftPeer opens the info of a peer the gift's dialog names; nil
 	// where there is none to open. me is the account, who sent the gifts
 	// outgoing.
@@ -1620,6 +1622,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.stickers.layout(gtx, p, l)
 	p.reacted.layout(gtx, p, l)
 	p.pollVotes.layout(gtx, p, l)
+	p.updateGiftConvert(l)
 	if d := p.gift; d != nil && (d.update(gtx, p) || !d.layout(gtx, p, l, p.animated)) && p.gift == d {
 		p.gift = nil
 	}

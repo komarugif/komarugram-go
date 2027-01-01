@@ -236,6 +236,16 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		// A gift: what the history draws of it, its picture animated.
 		if g, doc, pattern := actionGift(m.Action, names); g != nil {
 			out.Gift = g.Gift
+			// Named to Telegram by its message, where it is the account's to
+			// convert: one it got, or gave itself.
+			self := m.FromID != nil && peerID(m.FromID) == out.Key.ChatID
+			if g.own && (!m.Out || self) {
+				if g.MsgID == 0 {
+					g.MsgID = m.ID
+				}
+			} else {
+				g.MsgID = 0
+			}
 			if d, ok := doc.(*tg.Document); ok {
 				_, g.Sticker, loc = documentMedia(d)
 			}

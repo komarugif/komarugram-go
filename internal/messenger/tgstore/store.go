@@ -164,8 +164,9 @@ type Store struct {
 	archiveWrite        sync.Mutex
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
-	pinnedGifts         int // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
-	giftMessageLimit    int // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
+	giftConvertPeriod   time.Duration // How long a gift may be converted (stargifts_convert_period_max); 0 before the configuration.
+	pinnedGifts         int           // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
+	giftMessageLimit    int           // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
 	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu

@@ -65,9 +65,11 @@ type giftDialog struct {
 	// to is who got a gift the account sent, or the channel it is in, of
 	// the history; peers, the clicks on the peers of the table, whose rows
 	// drawn last are fields.
-	to     giftPeer
-	peers  map[int64]*surface
-	fields []infoRow
+	to giftPeer
+	// convert gives the gift back for its Stars (gift_convert.go).
+	convert giftConvert
+	peers   map[int64]*surface
+	fields  []infoRow
 }
 
 // newGiftDialog opens the dialog of the gift of m.
@@ -82,6 +84,7 @@ func newGiftDialog(m model.Message) *giftDialog {
 func (p *chatInfo) openGift(m model.Message) {
 	p.gift = newGiftDialog(m)
 	p.gift.manage = p.giftManager(m.Gift)
+	p.gift.convert.manage = p.gift.manage
 }
 
 // giftChanged puts what became of g in the gifts shown: the gift itself,
@@ -448,7 +451,8 @@ func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 	}
 	d.updateManage(gtx, page)
 	d.updatePeers(gtx, page, d.fields)
-	d.modal.Update(gtx, page.link != "")
+	d.updateConvert(gtx, page)
+	d.modal.Update(gtx, page.link != "" || d.convert.modal.Shown())
 	if d.modal.closing {
 		d.modal.advanceVisibility(gtx)
 		return !d.modal.Shown()
@@ -514,7 +518,7 @@ func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, 
 
 // layout draws the dialog over page; false once it is gone.
 func (d *giftDialog) layout(gtx layout.Context, page *chatPage, l localization.Catalog, animate bool) bool {
-	covered := page.link != ""
+	covered := page.link != "" || d.convert.modal.Shown()
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		viewport := gtx.Constraints.Max
 		size := giftDialogMax(gtx, viewport)
@@ -527,6 +531,7 @@ func (d *giftDialog) layout(gtx layout.Context, page *chatPage, l localization.C
 		}
 		return dims
 	})
+	d.layoutConvert(gtx, l)
 	return shown
 }
 
@@ -620,6 +625,7 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 		}
 		fields := giftFields(m, d.manage != nil, d.to, l)
 		d.linkPeers(p, fields)
+		d.offerConvert(gtx, fields, l)
 		d.fields = fields
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return infoTable(gtx, fields, false)
