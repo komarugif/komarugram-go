@@ -142,6 +142,8 @@ func (p *chatPage) articleLayout(gtx layout.Context, r *messageRow, m model.Mess
 		// A view's height before and after it is near.
 		a.lazy, a.lo, a.hi = true, -r.viewTop-p.viewHeight, -r.viewTop+2*p.viewHeight
 	}
+	r.flows = flowView{on: a.lazy && r.viewExact, lo: a.lo, hi: a.hi}
+	defer func() { r.flows = flowView{} }()
 	// Controls are recorded with the blocks and laid out after the text's
 	// area, so that a press on one starts no selection.
 	macro := op.Record(gtx.Ops)
@@ -330,6 +332,7 @@ func (a *articleDraw) list(gtx layout.Context, b *articleBlock, origin image.Poi
 			return layout.Dimensions{}
 		})
 		switch {
+		case !a.r.flows.sees(origin.Y+y, line):
 		case it.checkbox:
 			box := gtx.Dp(16)
 			at := image.Pt(marker-box-gtx.Dp(2), y+(line-box)/2)
