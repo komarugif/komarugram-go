@@ -16,204 +16,363 @@ import (
 	"komarugram/internal/messenger/model"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
+	"gio-mw/widget/scroll"
 
 	"gioui.org/io/clipboard"
-	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/text"
-	"gioui.org/widget"
 )
 
-// collectibleDialog tells how a collectible username of the chat whose
-// info is open was bought, as Telegram Desktop's CollectibleInfoBox: on
-// Fragment, when and for how much, with its page there and its link.
+// collectibleHost is what shows the card of a collectible username: an info,
+// or the wallet.
+type collectibleHost struct {
+	profiles model.PeerProfileSource
+	// store sends the name's link to a chat, and linker links the name;
+	// each nil where the client cannot.
+	store  model.Store
+	linker model.UsernameLinker
+	// page opens the links to sites.
+	page   *chatPage
+	avatar avatarLayout
+	// private tells whether the account's own address is not to be shown.
+	private func() bool
+	// openPeer opens the info of the chat the name leads to, in place of
+	// the card; changed is called after the name was linked.
+	openPeer   func(model.Chat)
+	changed    func()
+	invalidate func()
+}
+
+// collectibleDialog is the public card opened from a profile or the wallet.
+// Only Fragment knows which wallet owns the name and which colors to use for
+// its cover.
 type collectibleDialog struct {
-	name   string
-	owner  model.Chat
-	modal  modal
-	header widget.Clickable
-	close  surface
-	more   surface
-	copy   surface
-	loader loadingIndicator
-	result chan collectibleResult
-	cancel context.CancelFunc
-	info   *model.CollectibleUsername
-	err    error
+	host                               collectibleHost
+	name                               string
+	peer, link                         surface
+	linking                            usernameLinking
+	modal                              modal
+	header, close, more, copy, address surface
+	menu                               manageMenu
+	share                              linkShare
+	shareNext                          bool
+	validAddress                       bool
+	list                               scroll.List
+	ready                              bool
+	background, next                   *collectibleBackground
+	fade                               wdk.FloatTween
+	loader                             loadingIndicator
+	result                             chan collectibleResult
+	cancel                             context.CancelFunc
+	info                               *model.CollectibleUsername
+	err                                error
 }
 
 type collectibleResult struct {
-	info model.CollectibleUsername
-	err  error
+	// The cache answers before Fragment, even when it has no colors.
+	cached, found bool
+	info          model.CollectibleUsername
+	err           error
 }
 
-// openCollectible opens the dialog of the username name of the open chat.
+// collectibleHost is the info as what shows the card.
+func (p *chatInfo) collectibleHost() collectibleHost {
+	store, _ := p.source.(model.Store)
+	linker, _ := p.source.(model.UsernameLinker)
+	h := collectibleHost{profiles: p.profiles, store: store, linker: linker, page: p.renderer, avatar: p.drawAvatar,
+		private: p.hideWalletBalance, changed: p.loadProfile, invalidate: p.invalidate}
+	h.openPeer = func(c model.Chat) {
+		if p.openLinked != nil && c.ID != p.chat.ID {
+			p.openLinked(p, c)
+			return
+		}
+		p.collectible.modal.Close()
+	}
+	return h
+}
+
 func (p *chatInfo) openCollectible(name string) {
 	if p.profiles == nil {
 		return
 	}
-	d := &collectibleDialog{name: name, owner: p.chat, result: make(chan collectibleResult, 1)}
+	p.closeCollectible()
+	p.collectible = newCollectibleDialog(p.collectibleHost(), name)
+}
+
+func newCollectibleDialog(h collectibleHost, name string) *collectibleDialog {
+	if h.avatar == nil {
+		h.avatar = avatar
+	}
+	d := &collectibleDialog{host: h, name: name, result: make(chan collectibleResult, 2)}
+	d.list.Axis = layout.Vertical
 	d.modal.Open()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	d.cancel = cancel
-	source, invalidate := p.profiles, p.invalidate
+	source, invalidate, result := h.profiles, h.invalidate, d.result
 	go func() {
 		defer cancel()
-		defer crash.Recover("collectible username", func(e *crash.Panic) { d.result <- collectibleResult{err: e} })
+		defer crash.Recover("collectible username", func(e *crash.Panic) {
+			result <- collectibleResult{err: e}
+			invalidate()
+		})
+		backdrop, found := source.CachedCollectibleBackdrop(ctx, name)
+		result <- collectibleResult{cached: true, found: found, info: model.CollectibleUsername{Backdrop: backdrop}}
+		invalidate()
 		info, err := source.CollectibleUsername(ctx, name)
-		d.result <- collectibleResult{info: info, err: err}
+		result <- collectibleResult{info: info, err: err}
 		invalidate()
 	}()
-	p.collectible = d
+	return d
 }
 
-// layoutCollectible draws the dialog over the info, when it is open.
-func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog) {
-	d := p.collectible
-	if d == nil {
-		return
-	}
-	select {
-	case r := <-d.result:
+func (d *collectibleDialog) update(gtx layout.Context, l localization.Catalog) {
+	// Both answers may arrive before the first frame. Never draw the
+	// default palette in the meantime, even when the cache is slow.
+	for len(d.result) > 0 {
+		r := <-d.result
+		d.ready = true
+		if r.cached {
+			if r.found {
+				d.background = newCollectibleBackground(r.info.Backdrop)
+			}
+			continue
+		}
 		d.err = r.err
 		if r.err == nil {
 			d.info = &r.info
+			_, raw := model.WalletAddressForms(d.info.OwnerAddress)
+			d.validAddress = raw != ""
+			next := newCollectibleBackground(d.info.Backdrop)
+			if d.background == nil || d.background.colors != next.colors {
+				d.next = next
+				d.fade.Duration = token.DurationMedium2
+				d.fade.AnimateFor(gtx, wdk.AnimationDialog, 0)
+			}
 		}
-	default:
 	}
-	mention, link := "@"+d.name, "https://t.me/"+d.name
+	if d.share.modal.Shown() {
+		d.share.modal.Update(gtx, d.share.results != nil)
+		return
+	}
+	if d.linking.modal.Shown() {
+		d.linking.update(gtx, d, l)
+		return
+	}
+	if d.host.page.link != "" {
+		return
+	}
+	store := d.host.store
+	if !d.menu.update(gtx) {
+		d.modal.Update(gtx, false)
+	}
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
+	if d.more.Clicked(gtx) {
+		items := []manageAction{{iconLink, l.T("info.copy_link"), d.copy.click.Click}}
+		if store != nil {
+			items = append(items, manageAction{iconForward, l.T("rich.share"), func() { d.shareNext = true }})
+		}
+		if d.info != nil && d.info.URL != "" {
+			items = append(items, manageAction{iconOpenInNew, l.T("info.collectible_fragment"), func() { d.host.page.askLink(d.info.URL) }})
+		}
+		d.menu.show(items...)
+	}
+	link := "https://t.me/" + d.name
+	if d.shareNext {
+		d.shareNext = false
+		d.share.begin(gtx, store, link)
+	}
+	copyText := func(text, key string) {
+		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(text))})
+		d.modal.Toast(l.T(key))
+	}
 	if d.header.Clicked(gtx) {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(mention))})
-		d.modal.Toast(l.T("info.username_copied"))
+		copyText("@"+d.name, "info.username_copied")
 	}
 	if d.copy.Clicked(gtx) {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(link))})
-		d.modal.Toast(l.T("info.link_copied"))
+		copyText(link, "info.link_copied")
 	}
-	if d.more.Clicked(gtx) && d.info != nil && d.info.URL != "" {
-		p.renderer.askLink(d.info.URL)
+	if d.address.Clicked(gtx) && d.info != nil {
+		copyText(d.info.OwnerAddress, "info.copied")
 	}
-	covered := p.renderer.link != ""
-	d.modal.confirms(&d.more.click)
+	if d.link.Clicked(gtx) && d.linkable() {
+		d.linking.open(d)
+	}
+	if d.peer.Clicked(gtx) && d.info != nil && d.info.LinkedTo != nil && d.host.openPeer != nil {
+		d.host.openPeer(*d.info.LinkedTo)
+	}
+}
+
+// linkable tells whether the account may link the name.
+func (d *collectibleDialog) linkable() bool {
+	return d.host.linker != nil && d.info != nil && d.info.Mine && !d.modal.closing
+}
+
+func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog, animate bool) {
+	if p.collectible != nil && !p.collectible.layout(gtx, l, animate) {
+		p.closeCollectible()
+	}
+}
+
+// layout draws the card, and reports whether it is still there.
+func (d *collectibleDialog) layout(gtx layout.Context, l localization.Catalog, animate bool) bool {
+	if !d.ready {
+		return !d.modal.closing
+	}
+	covered := d.host.page.link != "" || d.menu.open || d.share.modal.Shown() || d.linking.modal.Shown()
+	d.modal.confirms(&d.copy.click)
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
-		width := min(gtx.Constraints.Max.X, gtx.Dp(380))
-		gtx.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, gtx.Constraints.Max.Y)}
-		macro := op.Record(gtx.Ops)
-		dims := p.collectibleContent(gtx, d, l, mention)
-		content := macro.Stop()
-		// What Telegram tells takes more room than the ring it replaces.
-		dims.Size.Y = d.modal.height.Value(gtx, dims.Size.Y, true)
-		defer clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(20)).Push(gtx.Ops).Pop()
-		fillRect(gtx, scheme(gtx).Surface.Color, dims.Size)
-		content.Add(gtx.Ops)
-		offset(gtx, image.Pt(dims.Size.X-gtx.Dp(52), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			return navigationButton(gtx, &d.close, iconClear, l.T("viewer.close"))
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(364))
+		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return d.cover(gtx, l, animate && !covered && d.modal.Entered())
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.Y = 0
+					return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+						return layout.Inset{Top: 16, Right: 24, Left: 24, Bottom: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return d.details(gtx, l)
+						})
+					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					inset := layout.Inset{Left: 22, Right: 22, Bottom: 22}
+					if d.linkable() {
+						inset.Bottom = 12
+					}
+					return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return d.buttons(gtx, l)
+					})
+				}),
+			)
+		}, 0)
+	})
+	if !shown {
+		return false
+	}
+	d.menu.layout(gtx)
+	if d.share.modal.Shown() {
+		d.share.draw(gtx, l, d.host.avatar, d.modal.Toast, d.host.invalidate)
+	}
+	d.linking.layout(gtx, d, l)
+	return true
+}
+
+// buttons copy the name's link, and link a name of the account's.
+func (d *collectibleDialog) buttons(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return filledButton(gtx, &d.copy, l.T("info.collectible_copy"))
+	})}
+	if d.linkable() {
+		children = append(children, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Point{}
+				return textButton(gtx, &d.link, l.T("info.name_link"))
+			})
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+func (d *collectibleDialog) details(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if d.err != nil {
+		return centeredLabel(gtx, mediaErrorText(d.err), token.TypestyleBodyMedium, scheme(gtx).Error.Color, 0)
+	}
+	if d.info == nil {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return d.loader.sized(gtx, l, 32)
 		})
+	}
+	info := d.info
+	var rows []infoRow
+	if to := info.LinkedTo; to != nil {
+		rows = append(rows, infoRow{label: l.T("info.name_linked"), value: linkedName(*to, d.host, l),
+			peer: giftPeer{to.ID, to.Title}, open: &d.peer, avatar: d.host.avatar})
+	} else if info.Mine && !info.LinkedToWallet {
+		rows = append(rows, infoRow{label: l.T("info.name_linked"), value: l.T("info.name_not_linked")})
+	}
+	if info.LinkedToWallet {
+		rows = append(rows, infoRow{label: "TON DNS", value: l.T("info.name_wallet")})
+	}
+	if owner := info.OwnerAddress; owner != "" && !(info.Mine && d.host.private != nil && d.host.private()) {
+		row := infoRow{label: l.T("gift.owner"), value: owner}
+		if d.validAddress {
+			row.cell = func(gtx layout.Context) layout.Dimensions {
+				return d.ownerAddress(gtx, owner, l)
+			}
+		}
+		rows = append(rows, row)
+	}
+	rows = append(rows,
+		infoRow{label: l.T("info.collectible_date"), value: dayOfMonth(l, info.Bought.Local(), gtx.Now, true)},
+		infoRow{label: l.T("info.collectible_price"), cell: func(gtx layout.Context) layout.Dimensions {
+			return collectiblePriceCell(gtx, *info, l)
+		}},
+	)
+	return infoTable(gtx, rows, true)
+}
+
+// Four groups fit across the desktop card. Allow roughly three em per
+// group including the space, and wrap sooner on a phone or at larger type.
+func (d *collectibleDialog) ownerAddress(gtx layout.Context, owner string, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	col := sc.Surface.OnColor
+	muted := token.LerpColor(sc.SurfaceVariant.OnColor, sc.Primary.Color, .45)
+	perLine := max(1, min(4, gtx.Constraints.Max.X/max(1, gtx.Sp(39))))
+	block := groupedWalletAddress(gtx, owner, col, muted, 13.0/12, perLine)
+	macro := op.Record(gtx.Ops)
+	dims := block.Layout(gtx)
+	call := macro.Stop()
+	style := surfaceStyle{radius: gtx.Dp(4), content: col, button: l.T("wallet.receive_copy_address")}
+	return d.address.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
+		call.Add(gtx.Ops)
 		return dims
 	})
-	if !shown && p.collectible == d {
-		d.cancel()
-		p.collectible = nil
+}
+
+// The blue gem replaces the unit on screen. Keep it in the spoken price.
+func collectiblePriceCell(gtx layout.Context, info model.CollectibleUsername, l localization.Catalog) layout.Dimensions {
+	crypto, fiat := collectibleAmounts(info, l)
+	price := richLabel{style: token.TypestyleBodySmall, color: scheme(gtx).Surface.OnColor,
+		runs: []model.TextRun{{Text: crypto, Bold: true}, {Text: fiat}}}
+	if info.CryptoCurrency != "TON" {
+		return price.Layout(gtx)
 	}
+	dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			px := gtx.Sp(18)
+			return walletGem(withSize(gtx, image.Pt(px, px)), token.NewMatColorFromHexRGB(0x0098ea))
+		}),
+		layout.Flexed(1, price.layout),
+	)
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	semantic.LabelOp(crypto + " TON" + fiat).Add(gtx.Ops)
+	return dims
 }
 
-func (p *chatInfo) collectibleContent(gtx layout.Context, d *collectibleDialog, l localization.Catalog, mention string) layout.Dimensions {
-	sc := scheme(gtx)
-	return layout.Inset{Top: 32, Bottom: 16, Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				n := gtx.Dp(72)
-				size := image.Pt(n, n)
-				fillRounded(gtx, sc.Primary.Color, size, n/2)
-				return exact(gtx, size, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, "@", token.TypestyleDisplaySmall, sc.Primary.OnColor, 1)
-					})
-				})
-			}), vspace(16),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return clickTarget(gtx, &d.header, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
-					pointer.CursorPointer.Add(gtx.Ops)
-					title := l.Format("info.collectible_title", map[string]string{"username": mention})
-					return centeredLabel(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
-				})
-			}), vspace(12),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.collectibleOwner(gtx, d.owner, l) }), vspace(16),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				switch {
-				case d.info != nil:
-					bought := d.info.Bought.Local()
-					args := map[string]string{
-						"date":  l.Format("audio.date", map[string]string{"date": bought.Format("02.01.2006"), "time": bought.Format("15:04")}),
-						"price": "**" + collectiblePrice(*d.info, l) + "**",
-					}
-					text := richLabel{runs: markedRuns(l.Format("info.collectible_info", args)), style: token.TypestyleBodyMedium, color: sc.Surface.OnColor, align: text.Middle}
-					return text.Layout(gtx)
-				case d.err != nil:
-					return centeredLabel(gtx, mediaErrorText(d.err), token.TypestyleBodyMedium, sc.Error.Color, 0)
-				}
-				return d.loader.sized(gtx, l, 32)
-			}), vspace(20),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if d.info == nil || d.info.URL == "" {
-					return layout.Dimensions{}
-				}
-				return filledButton(gtx, &d.more, l.T("info.collectible_more"))
-			}), vspace(4),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return textButton(gtx, &d.copy, l.T("info.collectible_copy"))
-				})
-			}),
-		)
-	})
-}
-
-// collectibleOwner is the capsule of the owner: the avatar and the name.
-func (p *chatInfo) collectibleOwner(gtx layout.Context, owner model.Chat, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
-	height := gtx.Dp(28)
-	gtx.Constraints.Min = image.Point{}
-	macro := op.Record(gtx.Ops)
-	nameGtx := gtx
-	nameGtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-height-gtx.Dp(20))
-	nameDims := label(nameGtx, l.ChatTitle(owner), token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
-	name := macro.Stop()
-	size := image.Pt(height+gtx.Dp(8)+nameDims.Size.X+gtx.Dp(12), height)
-	fillRounded(gtx, sc.SurfaceContainerHigh, size, height/2)
-	if p.drawAvatar != nil {
-		p.drawAvatar(withSize(gtx, image.Pt(height, height)), owner.ID, owner.Kind, owner.Title, 28)
-	}
-	offset(gtx, image.Pt(height+gtx.Dp(8), (height-nameDims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-		name.Add(gtx.Ops)
-		return nameDims
-	})
-	return layout.Dimensions{Size: size}
-}
-
-// collectiblePrice words what the username cost, as Telegram Desktop:
-// the amount in TON, then in the currency.
-func collectiblePrice(info model.CollectibleUsername, l localization.Catalog) string {
+// collectibleAmounts returns the bold amount and its optional fiat equivalent.
+func collectibleAmounts(info model.CollectibleUsername, l localization.Catalog) (crypto, fiat string) {
 	decimal := l.T("number.decimal")
-	crypto := fmt.Sprintf("%s %s", info.CryptoCurrency, strconv.FormatInt(info.CryptoAmount, 10))
+	crypto = info.CryptoCurrency + " " + strconv.FormatInt(info.CryptoAmount, 10)
 	if info.CryptoCurrency == "TON" {
-		crypto = decimalAmount(info.CryptoAmount, 9, decimal) + " TON"
+		crypto = decimalAmount(info.CryptoAmount, 9, decimal)
 	}
 	if info.Currency == "" {
-		return crypto
+		return crypto, ""
 	}
-	fiat := decimalAmount(info.Amount, 2, decimal)
+	fiat = decimalAmount(info.Amount, 2, decimal)
 	if info.Currency == "USD" {
 		fiat = "$" + fiat
 	} else {
 		fiat += " " + info.Currency
 	}
-	return crypto + " (" + fiat + ")"
+	return crypto, " (" + fiat + ")"
 }
 
 // decimalAmount is amount of units with exp digits after the point, with

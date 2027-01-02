@@ -40,6 +40,9 @@ func (s *Store) NewsUnread() int {
 	return unread
 }
 
+// NewsTranslationAccess: the demo's account may all.
+func (s *Store) NewsTranslationAccess() (posts, channels bool) { return true, true }
+
 // The demo opens the same channel messages a click in its feed points to.
 func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPosition) (model.NewsBatch, error) {
 	channels := s.Chats()
@@ -233,6 +236,7 @@ func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	from = s.realChat(from)
 	s.History(from)
 	s.History(to)
 	if !options.Schedule.IsZero() {

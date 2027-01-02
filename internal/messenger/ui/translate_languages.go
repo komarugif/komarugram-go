@@ -39,6 +39,11 @@ func languageInText(l localization.Catalog, code string) string {
 	if name := langnames.Name(string(l.Language()), code); name != "" {
 		return name
 	}
+	switch code {
+	case "as", "ba", "yue":
+		// Of the models on the device, and not of Telegram's languages.
+		return l.T("speech.language_" + code)
+	}
 	return code
 }
 

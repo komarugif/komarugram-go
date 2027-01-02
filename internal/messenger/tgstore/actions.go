@@ -17,11 +17,13 @@ func channelRights(ch *tg.Channel) peerRights {
 	_, admin := ch.GetAdminRights()
 	r.Admin = ch.Creator || admin
 	r.Megagroup, r.Forum = ch.Megagroup, ch.Forum
+	r.BoostLevel = ch.Level
 	if ch.Megagroup {
 		r.HasGeo, r.ForumTabs, r.ForumSidebar = ch.HasGeo, ch.ForumTabs, ch.ForumSidebar
 		r.GroupDefaults = groupRestrictions(ch.DefaultBannedRights).Flags
 		r.GroupDefaultsUntil = ch.DefaultBannedRights.UntilDate
 		r.TagBlocked = ch.BannedRights.EditRank || ch.BannedRights.ViewMessages
+		r.PinBlocked = ch.BannedRights.PinMessages || ch.BannedRights.ViewMessages
 		r.InviteBlocked = ch.BannedRights.InviteUsers || ch.BannedRights.ViewMessages
 	}
 	r.InfoBlocked = ch.HasGeo || channelUsername(ch) != "" || ch.BannedRights.ChangeInfo || ch.BannedRights.ViewMessages
@@ -107,6 +109,20 @@ func userUsername(u *tg.User) string {
 	}
 	for _, name := range u.Usernames {
 		if name.Active {
+			return name.Username
+		}
+	}
+	return ""
+}
+
+// editableUsername is the username u chose, not one bought on Fragment: of
+// several, the list tells which; a lone one comes without a list.
+func editableUsername(u *tg.User) string {
+	if len(u.Usernames) == 0 {
+		return u.Username
+	}
+	for _, name := range u.Usernames {
+		if name.Editable {
 			return name.Username
 		}
 	}

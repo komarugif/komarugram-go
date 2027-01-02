@@ -34,6 +34,7 @@ type stickerSetResult struct {
 	authorID  int64
 	pack      *model.StickerSet
 	installed *bool
+	order     []int64
 	exported  bool
 	path      string
 	err       error
@@ -53,6 +54,10 @@ type stickerSetDialog struct {
 	// changing is set while the set shown is added or removed: it stays
 	// shown, as nothing is to be loaded, and the button waits.
 	changing bool
+	// order is the user's sets before the one shown was removed, and removed
+	// tells that it was, for the page to offer to undo it.
+	order   []int64
+	removed bool
 	// refreshing is set while a set shown from the cache is fetched again.
 	refreshing bool
 	// err is why the set did not load; it has no pack then.
@@ -152,13 +157,42 @@ func (d *stickerSetDialog) change(p *chatPage, installed bool) {
 	d.cancel = cancel
 	d.changing, d.err = true, nil
 	d.results = make(chan stickerSetResult, 1)
-	results, ref := d.results, d.pack.Ref
+	results, ref, emoji := d.results, d.pack.Ref, d.pack.Emoji
+	restorer, _ := source.(model.StickerSetRestorer)
 	go func() {
 		defer crash.Recover("install sticker set", func(e *crash.Panic) { results <- stickerSetResult{err: e}; p.invalidate() })
+		var order []int64
+		if restorer != nil && !installed {
+			order = restorer.StickerSetOrder(ctx, emoji)
+		}
 		err := source.SetStickerSetInstalled(ctx, ref, installed)
-		results <- stickerSetResult{installed: &installed, err: err}
+		results <- stickerSetResult{installed: &installed, order: order, err: err}
 		p.invalidate()
 	}()
+}
+
+// offerBack closes the dialog of a set removed, as Telegram Desktop's, and
+// offers to put it back in its place. Where the page has nowhere to, the
+// dialog stays, with the button that adds the set.
+func (d *stickerSetDialog) offerBack(p *chatPage, l localization.Catalog) {
+	restorer, ok := p.source.(model.StickerSetRestorer)
+	if !ok || p.undo == nil || d.pack == nil {
+		return
+	}
+	set, emoji, order, undo := d.pack.Ref, d.pack.Emoji, d.order, p.undo
+	d.modal.Close()
+	undo.offer(undoAction{
+		text: l.Format("undo.set_removed", map[string]string{"name": d.pack.Title}),
+		undo: func() {
+			undo.run("restore a sticker set", func(ctx context.Context) error {
+				return restorer.RestoreStickerSet(ctx, set, emoji, order)
+			}, func(err error) {
+				if err != nil {
+					undo.tell(l.Format("undo.failed", map[string]string{"error": mediaErrorText(err)}))
+				}
+			})
+		},
+	}, l)
 }
 
 func (d *stickerSetDialog) export(p *chatPage) {
@@ -250,6 +284,7 @@ func (d *stickerSetDialog) update(l localization.Catalog) {
 			}
 			if result.installed != nil && d.pack != nil {
 				d.pack.Installed = *result.installed
+				d.order, d.removed = result.order, !*result.installed
 			}
 		}
 	default:
@@ -281,6 +316,10 @@ func (d *stickerSetDialog) layout(gtx layout.Context, p *chatPage, l localizatio
 		return
 	}
 	d.update(l)
+	if d.removed {
+		d.removed = false
+		d.offerBack(p, l)
+	}
 	if result := d.authorResult; result != nil {
 		d.authorResult = nil
 		if result.author != nil && result.err == nil && p.openChat != nil {

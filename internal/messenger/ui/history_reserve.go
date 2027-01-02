@@ -37,6 +37,8 @@ type skeletonRow struct {
 	outgoing bool
 	service  bool
 	slot     int
+	// under is the space under a plain message, which has no bubble.
+	under int
 	// shape tells where its bubble came from, for the journal; profile is
 	// the row's profile, which tells what the bubble shows
 	// (skeleton_shape.go), nil when it is not known.
@@ -313,7 +315,8 @@ func reserveRows(rows []model.ReserveRow, env model.RenderEnvironment) []skeleto
 					s.height = h
 				}
 				s.bubble = image.Pt(w, max(0, h-prof.bubble.rest))
-				s.slot = prof.bubble.slot
+				s.slot, _ = prof.bubble.besideAt(metric, env.WidthPx)
+				s.under = prof.bubble.under
 				s.shape = shapeProfile
 				s.profile = r.Profile
 			}
@@ -332,7 +335,7 @@ func reserveRows(rows []model.ReserveRow, env model.RenderEnvironment) []skeleto
 // its bubble, or of a service message's plate.
 func (p *chatPage) skeleton(gtx layout.Context, s skeletonRow) layout.Dimensions {
 	size := image.Pt(gtx.Constraints.Max.X, s.height)
-	room := min(size.X-gtx.Dp(rowInsetLeft)-gtx.Dp(rowInsetRight), gtx.Dp(bubbleMaxWidth))
+	room := min(size.X-gtx.Dp(rowInsetLeft)-gtx.Dp(rowInsetRight), gtx.Dp(messageMaxWidth(p.plain && !s.outgoing && !s.service)))
 	bubble := s.bubble
 	if bubble.X <= 0 {
 		bubble.X = room * 2 / 3
@@ -358,6 +361,20 @@ func (p *chatPage) skeleton(gtx layout.Context, s skeletonRow) layout.Dimensions
 	surface := scheme(gtx).Surface
 	if s.outgoing {
 		surface = scheme(gtx).PrimaryContainer
+	}
+	if p.plain && !s.outgoing && !s.service {
+		// On the page with no bubble: what the row will show, or, where
+		// that is not known or not drawn, its place.
+		under := s.under
+		if under == 0 {
+			under = gtx.Dp(plainInset + plainSkip)
+		}
+		y = max(0, s.height-bubble.Y-under)
+		rect := image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x+bubble.X, min(s.height, y+bubble.Y))}
+		if !p.drawBars(gtx, s, rect, surface.OnColor) {
+			paint.FillShape(gtx.Ops, surface.OnColor.SetOpacity(.05).AsNRGBA(), clip.UniformRRect(rect, min(gtx.Dp(8), rect.Dy()/2)).Op(gtx.Ops))
+		}
+		return layout.Dimensions{Size: size}
 	}
 	rect := image.Rectangle{Min: image.Pt(x, max(0, y)), Max: image.Pt(x+bubble.X, max(0, y)+bubble.Y)}
 	paint.FillShape(gtx.Ops, surface.Color.SetOpacity(.5).AsNRGBA(), clip.UniformRRect(rect, radius).Op(gtx.Ops))

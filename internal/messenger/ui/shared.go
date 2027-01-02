@@ -173,6 +173,9 @@ type chatInfo struct {
 	chips       map[string]*folderChip
 	plainNames  map[string]*widget.Clickable
 	collectible *collectibleDialog
+	// openLinked opens the info of the chat a collectible username leads
+	// to, in place of this one.
+	openLinked func(from *chatInfo, to model.Chat)
 	// links is the edit of the usernames' chips: the order of the links,
 	// which of them are active, for a channel the account may edit.
 	links linksEditor
@@ -731,8 +734,8 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.updateGiftManage(l)
 	p.giftMenuUpdate(gtx)
 	p.updateGiftDialog(gtx)
-	if p.collectible != nil {
-		p.collectible.modal.Update(gtx, false)
+	if d := p.collectible; d != nil {
+		d.update(gtx, l)
 	}
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
@@ -964,7 +967,7 @@ func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, an
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutGiftMenu(gtx, l)
-	p.layoutCollectible(gtx, l)
+	p.layoutCollectible(gtx, l, animate)
 	p.layoutWalletCardView(gtx, l, animate)
 	p.walletToast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 	p.layoutArchive(gtx, l)
@@ -1465,6 +1468,11 @@ func channelLine(ch model.PersonalChannel, l localization.Catalog) []model.TextR
 // of the links — the order and which of them are active — follows the
 // chips, of a channel whose info the account may change.
 func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if mine := p.mine(); mine != nil && mine.private && !mine.handle.shown {
+		// The account's other usernames tell as much as the one covered
+		// in the card above.
+		return layout.Dimensions{}
+	}
 	if p.links.editing {
 		return p.layoutLinks(gtx, l)
 	}
@@ -1842,7 +1850,7 @@ var sharedIcons = map[model.SharedKind]wdk.IconWidget{
 	model.SharedFiles: wdk.RequireIconWidget(icons.EditorInsertDriveFile), model.SharedMusic: wdk.RequireIconWidget(icons.HardwareHeadset),
 	model.SharedLinks: wdk.RequireIconWidget(icons.ContentLink), model.SharedVoice: wdk.RequireIconWidget(icons.AVMic),
 	model.SharedPolls: wdk.RequireIconWidget(icons.SocialPoll), model.SharedGIFs: wdk.RequireIconWidget(icons.ActionGIF),
-	model.SharedSaved: iconSaved, model.SharedStories: wdk.RequireIconWidget(icons.AVPlayCircleOutline),
+	model.SharedSaved: iconSaved, model.SharedStories: iconPlayCircle,
 	model.SharedStoryArchive: wdk.RequireIconWidget(icons.ContentArchive),
 	model.SharedGifts:        wdk.RequireIconWidget(icons.ActionCardGiftcard), model.SharedGroups: iconGroups,
 }

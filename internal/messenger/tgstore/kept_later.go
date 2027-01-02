@@ -287,6 +287,9 @@ func (c *conversation) setPeer(id int64, p peerRecord) {
 	if known && reflect.DeepEqual(old, p) {
 		return
 	}
+	if p.Forbidden && !old.Forbidden {
+		c.forbidden++
+	}
 	if old.Name != p.Name || old.Username != p.Username {
 		c.names = nil
 	}

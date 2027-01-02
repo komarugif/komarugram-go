@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"komarugram/internal/messenger/model"
@@ -140,6 +141,46 @@ func (s *Store) SetStickerSetInstalled(ctx context.Context, ref model.StickerSet
 			s.cacheStickerSet(ctx, ref, set)
 		}
 	}
+	return err
+}
+
+// StickerSetOrder implements model.StickerSetRestorer, by the picker's
+// catalogue.
+func (s *Store) StickerSetOrder(ctx context.Context, emoji bool) []int64 {
+	tab := stickerTab(emoji)
+	s.picker.mu.Lock()
+	page, ok := s.picker.pages[tab]
+	s.picker.mu.Unlock()
+	if cache := s.Cache(); !ok && cache != nil {
+		var saved pickerSaved
+		if found, err := cache.Get(ctx, pickerKey(tab), &saved); err == nil && found {
+			page = saved.Page
+		}
+	}
+	var order []int64
+	for _, pack := range page.Packs {
+		order = append(order, pack.ID)
+	}
+	return order
+}
+
+// RestoreStickerSet implements model.StickerSetRestorer: Telegram puts a set
+// added first, so they are ordered anew.
+func (s *Store) RestoreStickerSet(ctx context.Context, ref model.StickerSetRef, emoji bool, order []int64) error {
+	if err := s.SetStickerSetInstalled(ctx, ref, true); err != nil {
+		return err
+	}
+	if !slices.Contains(order, ref.ID) || order[0] == ref.ID {
+		return nil
+	}
+	s.history.mu.Lock()
+	api := s.history.api
+	s.history.mu.Unlock()
+	if api == nil {
+		return errNotConnected
+	}
+	_, err := api.MessagesReorderStickerSets(ctx, &tg.MessagesReorderStickerSetsRequest{Emojis: emoji, Order: order})
+	s.picker.expire(stickerTab(emoji))
 	return err
 }
 

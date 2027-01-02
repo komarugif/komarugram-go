@@ -196,8 +196,9 @@ in it, and the widths on both sides of the limit.
 | `card(gtx, content, padding)` | A rounded surface container; `defaultCardPadding` for settings and profile cards. |
 | `pill(gtx, text)` | Text on a rounded plate, like service messages and the "Choose a chat" hint. |
 | `toast` (`toast.go`) | Every error and outcome of an action (sent, copied, saved, failed): a grey plate at the bottom of the list or dialog it is about, gone after four seconds, a new one replacing it. Never keep such a message as text on screen. The history's is `chatPage.toast`, over the composer, floating or classic; a dialog's is `modal.Toast`, under the dialog when there is room; the chat list, `scrollPage` (settings, profile), the picker and the media viewer have their own. A failure that repeats on every refresh is told once: compare with the one told last. A load that failed keeps a round retry button (icon only, `history_jump.go`, with the ones that scroll to the start and the end of the history), without the error text. The buttons that scroll are not there at the end of the history, nor within 480 dp of it, as in Telegram Desktop (`jumpReserve`), and the one to the start not within the same of the start; the retry stays. Errors of fields with room beside them (sign-in, passwords, profile, program paths) stay under the field. |
+| `undoBar` (`undo.go`) | The toast that undoes the window's last action, `App.undo`: `offer` shows it with Undo for five seconds, as Telegram Desktop's `UndoToast`, and the next one commits the one before. An action with a `commit` is put off till then, with the seconds left in a ring beside the button; one without is done already, and `undo` takes it back. What waits is hidden by the store (`model.Withholder`, `model.Withholding`), so that every window of the account shows the same; `commit` runs away from the window's goroutine and calls the release itself, for the window may be closed by then. A client that quits meanwhile has not done it. It is drawn over all the window, over the message field of the page open, and the other toasts show above it (`toast.raise`). Deleting chats and clearing histories go through `App.takeChats`, one or many, and folders through `App.removeFolder`. An action whose place may close gives `stands`, which takes the offer away with it. Ctrl+Z is the button's: `inField` takes it from the chat's field while that is as it was when the action was offered, and `shortcut`, after the window's content, where no field took it. `cmd/render-all -only '^undo-'` renders it. |
 | `tooltips` (`tooltip.go`) | What a button does, as Chromium's own tooltips show it (`ui/views/corewm`): half a second after the pointer came over the button, for ten seconds at most, gone on a press (and not again over that button until the pointer leaves it), a key or the pointer leaving; 10 dp right of and 15 dp below the pointer, slid back into the area and above the pointer where there is no room below; text of `TypestyleBodySmall`, wrapped at 800 dp or half the area, on Chromium's colors, white or #292A2D, in a 1 dp border of the text's color, padded 4, 8, 5, 8, without rounding or shadow. One shows at a time over an area: `begin` at the start of its frame, `target(gtx, clickable, text)` inside each button's own area, and `layout` at its end, over all of it. The media viewer's buttons have them (`viewerButton`, `sideZone`, `plateButton`, `layoutLike`), and the editor's icons (`editIcon`), which show theirs when they cannot be pressed too, as Chromium's buttons do; its text buttons say what they do already. Elsewhere a disabled button shows none. A `surface` shows its `button` label as its tooltip when its style has `tips`, as the buttons over the files of the box of files do (`filesBox.tips`, an area of its own over the box). `VIEWER_TIP` renders one, the editor's Undo with `VIEWER_EDIT`, and `COMPOSER_VIEW=files-spoiler` the box's spoiler button's. |
-| `infoTable(gtx, rows)` (`info_table.go`) | A table of what something is, as Telegram Desktop's `Ui::Table` of a gift: an `infoRow` is a label and a value, with a pill after the value (`badge`, a rarity) or the value in the primary color (`accent`, a peer, an address); rounded border, the labels' column tinted, lines between rows. Not clickable. The gift's dialog draws its details with it (`giftFields`); `SHARED_PNG` renders them (`gift-details…`). A row with `open` is a peer: its avatar and name on a plate that reacts to the pointer (`infoPeer`), which `giftDialog.linkPeers` makes of the peers of a gift, whose info a click opens in the gift's place (`App.openGiftPeer`). |
+| `infoTable(gtx, rows)` (`info_table.go`) | A table of what something is, as Telegram Desktop's `Ui::Table` of a gift: an `infoRow` is a label and a value, with a pill after the value (`badge`, a rarity) or the value in the primary color (`accent`, a peer, an address); rounded border, the labels' column tinted, lines between rows. Not clickable, but for a pill with an `action`, which goes under the value where there is no room beside it: `giftConvert` (`gift_convert.go`) gives a gift back for its Stars with it, after a dialog over the gift's asks. The gift's dialog draws its details with it (`giftFields`); `SHARED_PNG` renders them (`gift-details…`). A row with `open` is a peer: its avatar and name on a plate that reacts to the pointer (`infoPeer`), which `giftDialog.linkPeers` makes of the peers of a gift, whose info a click opens in the gift's place (`App.openGiftPeer`). |
 | `vspace(dp)` | Vertical gap in a `layout.Flex`. |
 | `fillRect`, `fillRounded` | Filling a size with a theme color. |
 | `offset`, `inRect`, `exact` | Placing a widget at a point, in a rectangle or at an exact size. |
@@ -231,10 +232,14 @@ in it, and the widths on both sides of the limit.
 | `shownMark`, `drawMarkBadge`, `markButtons` (`unread_marks.go`) | The unread mentions and reactions: the badge of a row (one, a mention before a reaction), and the buttons over the history that go from one to the next, with a menu that reads all. `seenMarks` tells the store which were on screen. The frame's calm hides them (`calmMentions`, `calmReactions`). `TestUnreadMarks` renders them, as above. |
 | `chatInfo` (`shared.go`, `profile_cover.go`) | A profile: the cover, the cards, the sections of media. Another's is a dialog (`Layout`); the account's own is the same info drawn as a page (`LayoutPage`, `profilePage` in `profile.go`), whose pencil puts the form of the name, username and bio in a card in place of the cards that show them, and whose sections are the archive of its stories and its gifts. Its phone number, username and ID are covered in visual privacy mode. The song a user put on the profile (`PeerProfile.Music`) is a card over their channel's, its cover as big as the channel's avatar (`cardAvatarSize`), which opens their playlist (`SharedSavedMusic`, `users.getSavedMusic`) as a section; its songs play in the window's player, and a click on the bar of one goes back to the playlist (`App.openPlaylist`), the songs being in no chat (`Message.Playlist`). A song in a chat goes on the account's profile from its menu, Save to Profile, while it is not there (`model.SavedMusicStore`, `account.saveMusic`). The account's own playlist is reordered by handles at the songs' right (`reorderRows`, the drag the settings' menus reorder with too); a song's menu has Forward, which sends it anew, and on the account's own Delete (`shared_music.go`). A profile opened from a gift takes the dialog's place rather than lying over it: `chatInfo.steps` (`info_steps.go`) keep the profile before it, its section, scroll and gift, or the gift of a chat, and the header has a back button before the QR code's, which Escape and Android's Back are too; the cross closes it whole. Every way the dialog closes or is opened anew drops the steps (`Open`, `Close`), and so does leaving what showed the gift (`trimSteps`): `TestInfoStepsAreLetGo` checks that they are collected. What opens a profile from within the info goes through `openStep`. |
 | `giftSend`, `giftOrderDialog` (`gift_send.go`, `gift_send_order.go`) | The dialogs over the window that send a gift, opened by `App.openGiftSend` from a chat's menu, its info, a channel's footer and the message field: the gifts the peer takes (three in a row, `giftRibbon` for what is limited, sold out or Premium's, `giftPrice`), and over it the one that sends a gift, with the message as the receiver will see it (`layoutGiftMessage`), its words, the switches and a button with all of the price. It is locked while it pays (`giftSend.paid`, one at a time), and tells a refusal over the button (`note`) rather than in a toast, which would lie on the button and its new price in a low window; after an outcome not known the button only opens the chat. With too few Stars it has a link to where they are sold (`buyStars`, by `askLink` as any link), and asks for the balance again once the window has the focus back (`returned`). `giftSend.shown` disables what is under it and hides the site beside the news. `GIFT_SEND_PNG_DIR` renders them, with the pointer over a gift, the button and each place they are opened from. |
+| `giftMarketPage`, `marketPicker`, `giftOffer`, `giftBuying` (`gift_market.go`, `gift_market_filter.go`, `gift_market_listing.go`) | The Gift Market, a section of its own (`sectionMarket`): a search, chips (the order, whose menu is `marketSortMenu`; the collection, models, backdrops and symbols, each opening `marketPicker`, a dialog with a search and ticks; the currency), and a grid of cards (`chatPage.drawGiftCard`, shared with a profile's gifts) with a price on each (`marketAmount`, `marketCost` in words). A card opens the `giftDialog` of a profile's gift, whose `offer` puts the prices in its table and the buttons that buy it under it. `giftBuying` is over it, step by step: how it is paid and the words with it, then all it costs, then the password where the wallet signs; it is locked while it pays (`paid`, one at a time), a new price goes on the button for another click, and after an outcome not known it has no button at all. The dialogs are drawn over the whole window (`layoutDialogs`), and a panic in one closes it. `GIFT_MARKET_PNG_DIR` renders all of it, with the pointer over a card, a chip, a row and the buttons. |
 | `contextMenu` (`contextmenu.go`) | A menu that grows from a corner of a rectangle, such as the attachment menu. Draws its own shadow. |
 | `submenu`, `menuCheckRow`, `submenuArrow` (`submenu.go`) | A menu beside a row of another, as Telegram Desktop's: the folders of a chat (`chatlist_folders.go`). See "Submenus". `TestChatFolderSubmenu` and `TestChatFolderSubmenuLast` render it, with the pointer over it, with `FOLDER_MENU_PNG_DIR`. |
 | `drawShadow` (`shadow.go`) | The soft shadow of a rounded rectangle, with `dialogShadow` and `menuShadow`: `modal` and `contextMenu` draw them, so a dialog or a menu built on those needs nothing more. Its intensity is a setting of the appearance section (`preferences.Overlays.Shadow`, in percent of the usual shadow, put in the frame by `withShadowIntensity`). Darker on dark themes; faint where the page is nearly black already. It is a picture made once per radius, blur and color and drawn in nine pieces: a shadow made of a fill per layer cost 20 times the frame without it on a rasterizer without a GPU (`BenchmarkDialogShadowFrame`). |
 | `scrollPage` (`pages.go`) | A centered scrollable column for a page, such as the profile. `fullWidth` lays a card of a list out from edge to edge in a page under 480 dp, over the page's margins, as the downloads and the wallet's transfers have it; wider pages keep the margins. |
+| `settingsPage.layoutUnderHeader` (`settings_header.go`) | A section of the settings under its header, which stays at the top as the section scrolls, as the info's does. It is laid out within the scrolled content, and the section is clipped under it: no click goes through it, and the wheel works over it. Checked live by the maintainer. `SETTINGS_SECTION=header-scrolled`, `header-scrolled-dark` and `header-two-lines` render it. |
+| `speechTools`, `speechSettings`, `spokenWords` (`speech.go`, `settings_speech.go`, `composer_words.go`) | Speech recognized on the device ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#speech-recognition)). `speechSettings` are two cards: the models, in the rows of the emoji packs (`settingsPackRow`), and what recognizes voice messages, locked without one. `chatPage.transcriber` tells who recognizes a recording, Telegram or the device (`deviceTranscriber`, a `model.Transcriber` too, so that the history draws both the same). `spokenWords` is a strip over the composer with the last lines of what is being recorded; a click takes the text in place of the recording. Tests have `speechtest`, a recognizer that hears a word in every half a second. `SPEECH_PNG_DIR` renders all of it. |
+| `translateTools`, `deviceTranslationSettings`, `languageDownload` (`translation_device.go`, `settings_translation.go`) | Translation on the device ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#translation-on-the-device)). `translateTools.device` tells whether texts are translated here; the translate box, a chat's translation and the feed's ask it, and then `translate`. An error `translateLacks` names the languages to be downloaded: `translateTools.get` is the dialog that offers them, drawn by the app over the window, and goes on with what it was given once they are there. `liveTranslations` (`translation_place.go`) are the translations on their way, which the history and the feed show in their messages. `deviceTranslationSettings` are two cards, as the speech's. Tests have `translationtest`, a translator that answers what it was told to. `DEVICE_TRANSLATE_PNG_DIR` renders all of it. |
 | `shortcutSettings` (`settings_shortcuts.go`) | Context-grouped command cards, physical-key recording and manual-entry dialog, local collision validation and asynchronous desktop collision checks. |
 | `menuSettings` (`settings_menus.go`) | One card per menu, stable action IDs, drag handles and hide/show controls. Applies user order only after host availability checks; unknown contributions keep their saved position. |
 | `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and optional subtitle. A title alone is vertically centered. With `alignValue`, a value fits on the right or moves below a long title. A `trailing` control after the chevron takes its own clicks. A choice card has a title, choices and a hint. |
@@ -244,6 +249,7 @@ in it, and the widths on both sides of the limit.
 | `iconGhost`, `iconGhostOn` (`icon_ghost.go`) | The ghost of Ghost Mode, off and on, which Material's icons lack: drawn on their grid of 24, outlined and filled. `GHOST_ICON_PNG` renders them beside Material's. |
 | `folderIcon`, `emojiIcon` (`icons.go`) | A folder's icon by the chats it holds, or its emoji. `emojiIcon` centers an emoji in the square an icon takes: a label by itself stands at the top of the room it is given. |
 | `walletPage` (`wallet_page.go`) | The Money section. The card displays its address in the configured monospace font, on two lines in groups of four characters, alternating between bold white and regular muted text. The balance and address copy their exact values when clicked. Visual privacy rounds the displayed balance to whole Grams and covers both address lines with one spoiler. Populated lists keep their rows during refresh. `WALLET_SECTION=private` renders the covered card, and `WALLET_SECTION=navigation` renders the sidebar before and after opening Money. |
+| `walletStaking` (`wallet_staking.go`) | The Grams in staking, for a wallet that has any: rows under the Money section's card with the stake and with what is on its way back, and the dialog both open. Visual privacy rounds the amounts and leaves out what they earn. `WALLET_SECTION=staking` and `staking-private` render the rows, the dialog and the transactions. |
 | `splitter` | The draggable edge between the chat list and the page, where both fit ("One column"). |
 | `spoiler` | Covering a value, such as a phone number in visual privacy mode, until it is clicked. |
 | `paintSpoiler`, `paintLineSpoiler` (`history_text.go`) | The cover of a text under a spoiler, in a message, a `richLabel` or the `spoiler` above: a rounded plate, the dust of `paintDust` drifting over it in the text's color, cut by the circle of the wave that uncovers it. The chat list's previews draw the same plate and dust. |
@@ -318,6 +324,30 @@ The history is drawn as materialgram draws it:
   bubble's less the inset (`tileCorners`). Files, stickers, round videos
   and a link preview's media keep the bubble's padding.
   `TestMediaInsetInBubble`; `MEDIA_INSET_PNG` renders them.
+- **Media narrower than their bubble** (`media_backdrop.go`) — a tall video
+  over a long caption, a photo over wide buttons or a comments bar, an album
+  of 500 dp in a bubble of 660 — are drawn in a tile as wide as the bubble
+  (`messageRow.fill`), the picture in the middle as large as before, over
+  itself stretched to cover the tile and blurred. `bubbleBody` measures them
+  (`edgeMediaSize`) with what takes its own width, and draws them last, once
+  the bubble's width is known. Only the tile's width follows the bubble: what
+  decides the row's height (`timeFits`, `captionWidth`) goes by the media's
+  own size, so heights kept of rows and their profiles stay right; keep it so.
+  The tiles of an album each take their share of the rest (`widenTile`): one
+  cropped at its sides shows more first. A tile barely wider than its picture
+  is filled by it (`tilePicture`). The same lies beside any picture of other
+  proportions than its tile, as a tall video of the feed's, and in a link
+  preview's video; a plain message has no bubble, and its media stay as they
+  are. A picture whose two sides are each of one color, give or take the noise
+  of compression and a few lines across, goes on in those colors instead
+  (`sideColors`): a caption in a black frame, a screenshot. Of a GIF each frame
+  is told so, until one that is not: it is then blurred for good
+  (`messageRow.blurSides`), not by turns. The blurred picture is 40 px across, made on the processor from 16
+  samples a pixel (`imageOps.Backdrop`), for each frame of a GIF that plays:
+  about 0.1 ms whatever the frame's size, a 25th of reading it whole
+  (`BenchmarkBackdropPicture`). In a browser, where the page plays GIFs, it is
+  of the GIF's still. `TestMediaFillTheirBubble`; `MEDIA_BACKDROP_PNG_DIR`
+  renders them.
 - Media that end a bubble carry its time (`timePlate`, `mediaFooter`) on
   a plate in their bottom right corner, the last tile's in an album, and
   the bubble ends `mediaInset` under them, as in Telegram for Android,
@@ -735,7 +765,7 @@ settings with it off are read with the three off
   album's opening, closing and interrupted transitions frame by frame.
   A picture anywhere else goes the same way: in the sections of an info, the
   news, a bot's results, the box of files about to go, an article's window, and
-  a video message, whose circle stays one. Such a place keeps a `viewerSource`
+  a video message, which keeps its outline. Such a place keeps a `viewerSource`
   of the picture: `update` before its click is taken, `track` after what takes
   the click is drawn, and `mediaViewer.travelFrom` once the viewer is open;
   `mediaTile` does all of it. `VIEWER_PLACES_PNG_DIR` renders each place.
@@ -1344,6 +1374,28 @@ settings with it off are read with the three off
   list's `toast` without asking the store, and a store's failure comes back to
   the toast on the next frame. A pinned chat with nothing unread draws
   `drawPin` where its counter would be.
+- **Queue panel** (`chatlist_queue.go`): in the place of the bar of the
+  chats selected, which it makes way for, how far went what the store does one
+  after another (`model.WorkQueue`: messages sent to several chats, pins and
+  unpins), for how long Telegram has it wait, and a button that calls the rest
+  off: a row for each kind. In the column of avatars it is a ring that opens a
+  menu. One alone is not told of until it waits. `cmd/render-all -only
+  '^queue-panel$'` renders it.
+- **Selecting chats** (`chatlist_selection.go`, `chatlist_batch.go`,
+  `chatlist_confirm.go`): choose Select chats from a row's menu or click
+  with Ctrl (Command on macOS) or Shift. While selecting, a click toggles
+  a chat, Shift extends the selection in list order and Ctrl+A selects
+  the current list. Escape or the cross clears the selection. Changing
+  folders ends selection. Secret chats and collapsed community rows have
+  their own actions and are excluded.
+  The avatar shrinks into the same ring and check as in a recipient picker
+  (`selectableAvatar`). The action bar floats at the foot of the list.
+  The last chat scrolls clear of it. Actions that do not fit move into
+  More. A batch uses a snapshot of the selected chats. Folder edits use
+  one draft, archive moves one folder request and reads the folder read
+  path. A batch removal asks once, after checking the individual plans.
+  `FOLDER_MENU_PNG_DIR` with `TestRenderChatSelection` saves both themes,
+  phone and avatar layouts, hover states and a sheet of the animation.
 - **Channel management** (`channel_manage.go`, `channel_save.go` and the
   other `channel_*.go` pages) lives in the chat info dialog. A pencil and
   the chat menu open the same `managePage` for channel and group
@@ -1479,9 +1531,28 @@ settings with it off are read with the three off
   coordinates (the list's rows scroll them); the gift taken is drawn over
   the others, which slide (`linkMotion`), and a tap opens it. Under the cover, `settingsItem` cards: a user's
   channel (`settingsItem.layout` with its avatar for the icon), the
-  username, the collectible usernames as `folderChip`s in lines, whose
-  click opens their Fragment dialog (a `modal` of its own,
-  `filledButton`), the details, the theme and the sections.
+  username, collectible usernames as `folderChip`s in lines, the details,
+  the theme and the sections. A collectible opens its own `modal`.
+  The name fits on one line over the colors from Fragment
+  (`collectible_cover.go`). The dialog waits for the account's cached
+  palette before its first frame, reading it off the UI thread. A new
+  palette fades in over a neutral surface or the previous cover. An
+  unchanged palette stays in place while the details refresh.
+  `CHAT_MOTION=collectible` shows the first and subsequent openings.
+  The gifts' `infoTable` shows the owner's wallet
+  address when supplied, the purchase date and the price. A click on a
+  grouped address copies it without spaces. The name copies the mention,
+  the `filledButton` copies the link and the menu also offers sharing and
+  opening the Fragment page. The table begins with what the name leads to, a
+  peer whose info a click opens in the card's place (`App.openLinked`). The
+  card does not belong to the info: a `collectibleHost` tells it where it is
+  shown, and the wallet's list of collectibles shows it too. For a name in the
+  account's own wallet, "Link to…" opens `usernameLinking`
+  (`collectible_link.go`) over the card: rows of `chatPickerList` under the
+  kinds of chats, then a question of what the name leaves; it is locked while
+  Telegram is asked, and makes no payment. `PROFILE_PNG_DIR` saves the card and
+  its hover states as `profile-username-*`, the linking as
+  `profile-username-link-*`.
   `model.PeerProfileSource` gives the profile; `SHARED_PNG` saves it.
   On the account's own profile page, the cover background and its fade
   span the page's full width while the avatar and cards stay in their
@@ -1617,6 +1688,12 @@ settings with it off are read with the three off
   does not empty and fill as a query is typed or cleared.
 - **Frozen account** (`frozen.go`): one view shared by a bar over the chat
   list, a bar in place of the composer and a `modal`.
+  It also tells of an account paused or limited until its SIM card is
+  confirmed (`model.SimBind`, `layoutSim`): paused, `Frozen` is true, as
+  nothing can be written, and the dialog opens by itself, once; limited, only
+  the bar over the list is shown (`Told`). `simErrorText` words the requests
+  refused for it. `TestPausedAccountIsTold`; `SESSION_PNG_DIR` renders both,
+  in the window too (`TestRenderPausedAccount`).
 - **Group appearance** (`channel_look.go`, `channel_wallpaper.go`):
   supergroup owners and admins with Change Info share the channel editor's
   profile controls. The group level links to boosts. Profile colors use
@@ -1764,7 +1841,7 @@ settings with it off are read with the three off
   album each by itself; the ring's cross cancels that file alone. A video
   message (`model.MessageRound`) plays in the same player, as the voice
   messages' kind (`listenable`, `audioKind`): `roundLayout`
-  (`history_round.go`) draws its circle, without a bubble, its ring of what
+  (`history_round.go`) draws its frame, without a bubble, its ring of what
   was seen and its time, `roundSeek` takes its clicks and the drags round
   its ring, and `roundVideo` (`round_player.go`) decodes its pictures with
   pkg/h264 as its sound comes to them, none while the circle is not drawn.
@@ -1776,6 +1853,9 @@ settings with it off are read with the three off
   source with only the combined voice section, the strip follows the raw
   cursor past pages without video messages. `ROUND_FLOAT_PNG` renders the
   floating player and `VIEWER_PNG` with `VIEWER_ROUNDS` the strip.
+  [Shaped video messages](LAYER_239.md#shaped-video-messages) share
+  `round_outline.go` across these views. `ROUND_SHAPES_PNG` renders
+  both themes and `VIEWER_ROUNDS=shapes` shows the shaped posters.
   `showWaveform`
   works one out, as soon as it is shown, for a voice message sent without
   one. `audioFormat` picks libopus, dr_libs or fdk-aac. A format none
@@ -1844,6 +1924,28 @@ settings with it off are read with the three off
   history (`servicePill`), worded in the UI's language by
   `localization.Catalog.Service` from `model.ServiceAction`. A pin's plate
   quotes the message and shows it on a click; a call is a bubble.
+- **Plain messages** (`history_plain.go`, `look_plain.go`): with
+  `preferences.Look.Plain` others' messages have no bubble, as in Telegram
+  Desktop's plain mode; the account's own keep theirs. They go through the
+  bubbles' code, not a copy of it: `bubbleless` tells which are plain,
+  `padsOf` gives them no padding, and `plainHead` puts the lines of the reply
+  and of the name over what the bubble would hold (`partHead`). What is new in
+  a bubble is to be looked at plain too (`PLAIN_PNG_DIR`). `canPlain` is set
+  for the pages of chats, not for the history of edits or the preview of a
+  forward; snapshots keep the bubbles. The page under them is
+  `chatThemeController.plainPage`'s, in place of the wallpaper.
+  Their text is up to `plainMaxWidth` wide, and what is not text no wider than
+  in a bubble (`widgetWidth`); `rowsWidth`, past which heights are kept as
+  one width's, is wider with them.
+  A group ends five minutes after its first message (`plainJoins`), which may
+  not be loaded: the heights of the rows that hangs on are not kept in the
+  cache (`joinsUnsure`, `edgeRow`). The mode is in `lookRevision`, which is as
+  it was with bubbles. A row's profile tells that it is plain
+  (`bubbleProfile.plain`), and its skeleton draws lines on the page, with no
+  bubble around them. Turning the mode over drops the heights, the profiles
+  and where each chat was left (`model.LayoutKeeper`; the cache notes the mode
+  they are of, for an account closed meanwhile): the settings warn of it, and
+  the chat open starts at its end.
 - **Themes and wallpapers** (`chat_theme.go`, `chat_theme_page.go`,
   `settings_chats.go`, `wallpaper_thumbs.go`; how they are chosen:
   `docs/CHAT_APPEARANCE_AND_MEDIA.md`). `chatThemeController`, one a window,
@@ -1887,7 +1989,25 @@ settings with it off are read with the three off
 - **Pinned bar** (`pinned_bar.go`): under the chat's header, the latest
   pinned message above the history's bottom (`model.PinnedSource`); a click
   goes to it and shows the one before, as Telegram Desktop's does. Its line
-  has a segment for each pinned message, up to four.
+  has a segment for each pinned message, up to four; before the text is the
+  picture of what the message carries, as in the list of chats, and after it
+  the button of a bot's message that has one alone. A right click goes to the
+  next pinned message. Its button hides it, or opens the menu that unpins
+  (`unpin.go`) where the account may, and with several pinned another one opens
+  the list of them. A message is pinned from its menu, up to 20 selected at
+  once, after a question (`pinDialog`, `pin_message.go`); those that wait in
+  the store's queue show pinned already, and the bar tells in its title how
+  many are left (`pinsLeft`, `model.PinQueue`). A topic has a bar
+  and a list of its own.
+- **List of pinned messages** (`pinned_list.go`): a page over the chat's or
+  the topic's (`overlayView`), a whole `chatPage` without a composer, whose
+  history the store makes of the pinned messages (`model.PinnedListSource`).
+  Under it a button unpins them all, or hides them where the account may not;
+  it closes with the last of them. Only on its page `chatPage.pins` is set.
+  A page over a page over a chat is found by `chatPage.pageOver` and `top`:
+  the list may have the edits of a message over it.
+  `cmd/render-all -only '^(pin|undo-unpin)'` renders the bar, the list and the
+  questions.
 - **Composer's bar** (`composer_bar.go`): as tall as the text of its field,
   56 dp with one line and a line more with each, in the floating composer and
   the classic one. Over a limit the text scrolls: 224 dp of text, as in
@@ -1976,7 +2096,9 @@ new piece sits next to its neighbours.
   `graphics-auto`, the API chosen automatically, "Automatic (Vulkan)";
   `graphics-d3d11`, Windows with two GPUs, the NVIDIA one chosen as the
   D3D11 device.
-  `SETTINGS_SECTION=integrations` with `SETTINGS_PNG` shows the choice of the
+  `SETTINGS_SECTION=integrations` with `SETTINGS_PNG` shows the rows of the
+  external integrations; `integrations-players`, `integrations-browser` and
+  `integrations-recognition`, their pages, the first with the choice of the
   external player; `PLAYER_PNG`, the dialog that asks for it. `MENU_PNG` also
   saves the menu with reactions (`-reactions*.png`), and the menu of a
   recent sticker and of a saved GIF over the picker (`-picker*.png`); `COMMENTS_PNG`, the

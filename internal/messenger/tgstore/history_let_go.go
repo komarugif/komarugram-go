@@ -3,8 +3,10 @@
 package tgstore
 
 import (
+	"errors"
 	"slices"
 
+	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/model"
 )
@@ -59,4 +61,56 @@ func (s *Store) ReleaseHistories() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.letGoHistories(0)
+}
+
+// KeepLayouts implements model.LayoutKeeper.
+func (s *Store) KeepLayouts(plain bool) (changed, ok bool) {
+	c := s.history
+	c.mu.Lock()
+	cache, closing := c.cache, c.closing
+	c.mu.Unlock()
+	if cache == nil || closing {
+		return false, false
+	}
+	changed, err := cache.KeepLayouts(c.ctx, plain)
+	if errors.Is(err, historycache.ErrBusy) {
+		return false, false
+	}
+	if err != nil {
+		// The rows are kept by their layout too: only the places chats
+		// were left at stay of the other one.
+		historylog.Printf("keep layouts, plain=%t: %v", plain, err)
+		return false, true
+	}
+	if !changed {
+		return false, true
+	}
+	c.mu.Lock()
+	if c.closing {
+		c.mu.Unlock()
+		return true, true
+	}
+	// The views on their way to the cache are of the layout before.
+	for drained := false; !drained; {
+		select {
+		case <-c.saves:
+		default:
+			drained = true
+		}
+	}
+	clear(c.views)
+	for chat, h := range c.histories {
+		// A thread's history, and one with messages the cache does not
+		// have, are in memory alone: they open at their end as they are.
+		if isThread(chat) || slices.ContainsFunc(h.Messages, model.Message.Local) {
+			continue
+		}
+		c.epochs[chat]++
+		delete(c.histories, chat)
+	}
+	clear(c.unrevealed)
+	c.mu.Unlock()
+	historylog.Printf("keep layouts: plain=%t, the histories open anew", plain)
+	s.changed()
+	return true, true
 }

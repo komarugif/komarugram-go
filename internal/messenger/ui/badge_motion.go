@@ -219,6 +219,7 @@ func (r *rollingCount) layout(gtx layout.Context, count int, snap bool, backgrou
 // unread mention or reaction.
 type rowMarks struct {
 	unread                 int
+	reminder               bool
 	background, foreground token.MatColor
 	pinned                 bool
 	pin                    token.MatColor
@@ -273,8 +274,13 @@ func (b *rowBadges) layout(gtx layout.Context, right image.Point, m rowMarks) (t
 	}); m.unread > 0 {
 		taken = size.X
 	}
-	pinned := m.pinned && m.unread <= 0
+	pinned := (m.pinned || m.reminder) && m.unread <= 0
 	if size := add(1, &b.pin, pinned, 0, func(gtx layout.Context) image.Point {
+		if m.reminder {
+			px := gtx.Dp(14)
+			fillRounded(gtx, m.background, image.Pt(px, px), px/2)
+			return image.Pt(px, px)
+		}
 		px := gtx.Dp(16)
 		return drawPin(gtx, px, m.pin).Size
 	}); pinned {

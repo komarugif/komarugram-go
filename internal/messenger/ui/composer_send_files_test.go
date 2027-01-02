@@ -19,6 +19,9 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+
+	"gioui.org/layout"
+	"gioui.org/op"
 )
 
 // gradientPNG is a picture of w by h whose colors follow seed.
@@ -296,6 +299,32 @@ func TestFilesBoxRemovesFiles(t *testing.T) {
 	h.frames(60)
 	if c.files.Shown() {
 		t.Fatal("the box stayed open with no files")
+	}
+}
+
+// A file taken out is put back in its place while the box is open.
+func TestFilesBoxUndoesRemoval(t *testing.T) {
+	h := newMenuHarness(t, nil)
+	h.page.undo = &undoBar{}
+	u, c := h.page.undo, h.page.composer
+	c.files.addPaths(c, boxPaths(t, "photo", "photo", "file"), false)
+	settleBox(t, h)
+	before := slices.Clone(c.files.files)
+	c.files.files[1].remove.click.Click()
+	h.frames(3)
+	if u.offered == nil || len(c.files.files) != 2 {
+		t.Fatalf("offered %v, %d files left", u.offered != nil, len(c.files.files))
+	}
+	u.takeBack(layout.Context{Ops: new(op.Ops)})
+	if !slices.Equal(c.files.files, before) {
+		t.Fatal("the file is not back in its place")
+	}
+	c.files.files[0].remove.click.Click()
+	h.frames(3)
+	c.files.close()
+	u.update(layout.Context{Ops: new(op.Ops)})
+	if u.offered != nil {
+		t.Fatal("a file of a box that is closed is offered still")
 	}
 }
 

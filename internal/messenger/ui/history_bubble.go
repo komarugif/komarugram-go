@@ -164,14 +164,20 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 			p.activeText = nil
 		}
 		var resize messageResize
+		var transcript *transcriptView
 		if r != nil && r.key == m.Key {
+			// A read mark or reaction may arrive while the user is waiting
+			// for speech recognition. Keep the row open for the same recording.
+			if r.transcript != nil && r.shown.Media != nil && m.Media != nil && r.shown.Kind == m.Kind && r.shown.Media.ID == m.Media.ID {
+				transcript = r.transcript
+			}
 			resize = r.resize
 			// A streaming draft (and the message it becomes) already grows
 			// through the typing caret's own height transition.
 			resize.changing = resize.height.initialized && !r.streaming && !m.Streaming && p.typing[m.Key.MessageID] == nil
 		}
 		r = newMessageRow(m, l, gtx.Now)
-		r.resize = resize
+		r.resize, r.transcript = resize, transcript
 		for _, row := range m.Buttons {
 			r.buttons = append(r.buttons, make([]surface, len(row)))
 		}
@@ -184,13 +190,17 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		r.revealed, r.text.reveal = p.snapshotRevealSpoilers, spoilerReveal{}
 		defer func() { r.revealed, r.text.reveal = revealed, wave }()
 	}
+	if m.Media != nil && (m.Transcript != nil || m.Kind == model.MessageVoice || m.Kind == model.MessageRound) {
+		p.updateTranscript(gtx, r, m, l)
+	}
 	r.refreshDates(gtx, m, l)
 	p.refreshStamps(gtx, r, m, l)
 	r.capture = rowCapture{on: p.wantsProfile(r, m), chips: r.capture.chips[:0], parts: r.capture.parts[:0]}
 	// Where the article is in the history, as the last frame put it.
 	r.viewKnown = p.rowTopKnown
+	plain := p.bubbleless(&m)
 	if r.viewKnown {
-		r.viewTop = p.rowTop + r.bodyTop + gtx.Dp(bubblePadTop) + r.articleAbove
+		r.viewTop = p.rowTop + r.bodyTop + padsOf(gtx.Metric, plain).top + r.articleAbove
 	}
 	if m.SenderBoosts > 0 && r.boosts.Clicked(gtx) && p.boosts != nil && p.selectionCount() == 0 && p.boosts.offered(p.chat) {
 		p.boosts.give(p.chatShown())
@@ -210,7 +220,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	}
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
 		if m.MigratedID == 0 {
-			p.jumpPending = m.ReplyToMessageID
+			p.followReply(m.ReplyToMessageID)
 		} else if id := previousRow(m.ReplyToMessageID); p.messageIndex(id) >= 0 {
 			p.jumpPending = id
 		}
@@ -248,6 +258,10 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if join&joinBelow != 0 {
 		bottom = 1
 	}
+	if plain {
+		top, bottom = p.plainInsets(&m, join)
+	}
+	r.under = gtx.Dp(bottom)
 	dateHeight := 0
 	record := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: top, Bottom: bottom, Left: rowInsetLeft, Right: rowInsetRight}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -289,8 +303,16 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 					return dims
 				}
 				return align.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(bubbleMaxWidth))
+					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(messageMaxWidth(plain)))
 					gtx.Constraints.Min = image.Point{}
+					if plain {
+						// Read from the row: m itself would be moved to the
+						// heap for it, as in bubbleContent.
+						r.shown = m
+						dims := p.plainRow(gtx, r, &r.shown, join, l, animate)
+						r.bodySize = dims.Size
+						return dims
+					}
 					bodyDims := p.withSenderAvatar(gtx, m, func(gtx layout.Context) layout.Dimensions {
 						if p.unwrapped(m) {
 							return r.resize.layout(gtx, animate && !p.snapshotting, func(gtx layout.Context) layout.Dimensions {
@@ -333,6 +355,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		x += max(0, r.bodySize.X-gtx.Dp(34))
 	}
 	r.avatarPoint = image.Pt(x, r.bodyTop+r.bodySize.Y-gtx.Dp(34))
+	if plain {
+		r.avatarPoint.Y = r.bodyTop + r.avatarTop
+	}
 	if r.capture.on {
 		r.capture.rest = dims.Size.Y - r.bodySize.Y
 	}
@@ -341,8 +366,8 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 }
 
 // A row of the history is rowInsetLeft and rowInsetRight in from its
-// edges; a bubble is at most bubbleMaxWidth wide, a service message's
-// plate serviceMaxWidth.
+// edges; a bubble is at most bubbleMaxWidth wide, a plain message
+// plainMaxWidth, a service message's plate serviceMaxWidth.
 const (
 	rowInsetLeft    unit.Dp = 16
 	rowInsetRight   unit.Dp = 20
@@ -352,15 +377,24 @@ const (
 
 // rowsWidth is the width of the history past which no row is laid out
 // wider: its rows are as high in any history wider than it, so the heights
-// of rows are kept under the history's width up to it (layoutWidth).
-func rowsWidth(m unit.Metric) int {
-	return m.Dp(rowInsetLeft) + m.Dp(rowInsetRight) + max(m.Dp(bubbleMaxWidth), m.Dp(serviceMaxWidth))
+// of rows are kept under the history's width up to it (layoutWidth). It is
+// wider where others' messages are plain.
+func rowsWidth(m unit.Metric, plain bool) int {
+	return m.Dp(rowInsetLeft) + m.Dp(rowInsetRight) + max(m.Dp(messageMaxWidth(plain)), m.Dp(bubbleMaxWidth), m.Dp(serviceMaxWidth))
+}
+
+// messageMaxWidth is how wide a message is at most, plain or in a bubble.
+func messageMaxWidth(plain bool) unit.Dp {
+	if plain {
+		return plainMaxWidth
+	}
+	return bubbleMaxWidth
 }
 
 // layoutWidth is the width the heights of rows in a history width px wide
 // are kept under: rows are as high in any history wider than rowsWidth.
-func layoutWidth(m unit.Metric, width int) int {
-	return min(width, rowsWidth(m))
+func layoutWidth(m unit.Metric, width int, plain bool) int {
+	return min(width, rowsWidth(m, plain))
 }
 
 // bubblePadTop is the space over what a bubble holds, bubblePadSide
@@ -380,6 +414,14 @@ const mediaInset = albumGap
 // bubble draws a message's bubble and what it holds.
 func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, animate bool) layout.Dimensions {
 	shape := shapeOf(gtx, join, m.Outgoing)
+	// The bubble is as wide as the buttons under it or its comments bar,
+	// whatever it holds: its media are told.
+	least, natural := gtx.Constraints.Min.X, 0
+	if p.showsComments(m) {
+		natural = commentsNatural(gtx, m, l)
+		least = max(least, min(gtx.Constraints.Max.X, natural))
+	}
+	least -= 2 * gtx.Dp(bubblePadSide)
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Constraints.Min
@@ -406,7 +448,7 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 			return r.resize.layout(gtx, animate && !p.snapshotting, func(gtx layout.Context) layout.Dimensions {
 				content := func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: bubblePadTop, Bottom: bubblePadBottom, Left: bubblePadSide, Right: bubblePadSide}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return p.bubbleBody(gtx, r, m, join, l, animate)
+						return p.bubbleBody(gtx, r, m, join, least, l, animate)
 					})
 				}
 				if !p.showsComments(m) {
@@ -414,7 +456,6 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 				}
 				// The comments bar spans the bubble under what it holds.
 				dims := content(gtx)
-				natural := commentsNatural(gtx, m, l)
 				width := max(dims.Size.X, min(gtx.Constraints.Max.X, natural))
 				bar := gtx.Dp(commentsBarHeight)
 				if r.capture.on {
@@ -454,6 +495,9 @@ const (
 	// partReactions are the reactions, wrapped to keep the bubble narrow,
 	// with the time on their last row when it fits there.
 	partReactions
+	// partHead is a line over a plain message: the one of its sender's name,
+	// or of the message it replies to.
+	partHead
 )
 
 // bubblePart is one of what a bubble holds, top to bottom.
@@ -492,6 +536,44 @@ func edgeMedia(kind model.MessageKind) bool {
 func bubbleWidget(w layout.Widget) bubblePart { return bubblePart{widget: w} }
 func bubbleGap(dp unit.Dp) bubblePart         { return bubblePart{kind: partSpace, space: dp} }
 
+// headParts puts in parts what is over the media and the text of a message:
+// its sender, where a forward came from, the bot it was sent through and the
+// message it replies to. msg is the row's, which the parts read it from.
+func (p *chatPage) headParts(parts []bubblePart, r *messageRow, msg *model.Message, join bubbleJoin, l localization.Catalog) []bubblePart {
+	// As Telegram Desktop's Message::hasFromName: a chat with one person,
+	// a bot or Saved Messages names no sender over a message, whatever
+	// Telegram told of it; where a forward came from says the rest.
+	private := p.kind == model.KindUser || p.kind == model.KindBot || p.kind == model.KindSaved
+	plain := p.bubbleless(msg)
+	if plain {
+		parts = p.plainHead(parts, r, msg, join, l)
+	} else if msg.SenderName != "" && !msg.Outgoing && !private && join&joinAbove == 0 {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutSenderLine(gtx, r, msg, msg.SenderID, msg.SenderName, l)
+		}), bubbleGap(3))
+	}
+	if msg.StoryOf != nil && !msg.StoryOf.Mention {
+		// Whose story it is, as Telegram Desktop heads one: it drops the
+		// forward's own.
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
+			text := l.Format("history.story_from", map[string]string{"user": msg.StoryOf.From})
+			return label(gtx, text, token.TypestyleLabelMedium, scheme(gtx).Primary.Color, 1)
+		}), bubbleGap(4))
+	} else if !msg.ForwardDate.IsZero() && !(plain && p.kind == model.KindSaved) {
+		// In Saved Messages the name over a plain message is theirs.
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
+			return p.forwardLine(gtx, r, *msg, l)
+		}), bubbleGap(4))
+	}
+	if msg.ViaBot != "" {
+		parts = append(parts, bubbleWidget(p.viaLine(r, msg.ViaBot, l)), bubbleGap(4))
+	}
+	if !plain && tellsReply(msg, p.threadRoot) {
+		parts = append(parts, bubblePart{kind: partReply}, bubbleGap(6))
+	}
+	return parts
+}
+
 // bubbleContent is what a bubble holds, top to bottom: the sender, where a
 // forward came from, the message replied to, media, the text, buttons and
 // reactions; bubbleBody adds the line of its time.
@@ -506,39 +588,16 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	// from nothing, the list was made anew in each frame.
 	parts := r.parts[:0]
 	defer func() { r.parts = parts[:0] }()
-	// As Telegram Desktop's Message::hasFromName: a chat with one person,
-	// a bot or Saved Messages names no sender over a message, whatever
-	// Telegram told of it; where a forward came from says the rest.
-	private := p.kind == model.KindUser || p.kind == model.KindBot || p.kind == model.KindSaved
-	if msg.SenderName != "" && !msg.Outgoing && !private && join&joinAbove == 0 {
-		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutSenderLine(gtx, r, msg, l)
-		}), bubbleGap(3))
-	}
-	if msg.StoryOf != nil && !msg.StoryOf.Mention {
-		// Whose story it is, as Telegram Desktop heads one: it drops the
-		// forward's own.
-		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			text := l.Format("history.story_from", map[string]string{"user": msg.StoryOf.From})
-			return label(gtx, text, token.TypestyleLabelMedium, sc.Primary.Color, 1)
-		}), bubbleGap(4))
-	} else if !msg.ForwardDate.IsZero() {
-		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			return p.forwardLine(gtx, r, *msg, l)
-		}), bubbleGap(4))
-	}
-	if msg.ViaBot != "" {
-		parts = append(parts, bubbleWidget(p.viaLine(r, msg.ViaBot, l)), bubbleGap(4))
-	}
-	// In a thread, as the comments to a post, what replies to its root
-	// quotes nothing, as in Telegram Desktop: all of it does.
-	if msg.ReplyToMessageID != 0 && msg.ReplyToMessageID != p.threadRoot || msg.ReplyToStory != nil {
-		parts = append(parts, bubblePart{kind: partReply}, bubbleGap(6))
-	}
+	parts = p.headParts(parts, r, msg, join, l)
 	if len(msg.Attachments) > 1 {
 		parts = append(parts, bubblePart{kind: partMedia, edge: tiledAlbum(msg.Attachments), widget: func(gtx layout.Context) layout.Dimensions { return p.albumLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
 	} else if msg.Media != nil {
 		parts = append(parts, bubblePart{kind: partMedia, edge: edgeMedia(msg.Kind), widget: func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
+	}
+	if r.transcript != nil && r.transcript.expanded {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
+			return p.transcriptBody(gtx, r.transcript, *msg, l, sc.Surface.OnColor)
+		}))
 	}
 	if msg.Poll != nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.pollLayout(gtx, msg, l) }))
@@ -749,7 +808,10 @@ const footerSpace unit.Dp = 4
 // wraps to keep it narrow: a caption under narrower media as narrow as it
 // keeps its lines, the reactions onto more rows, the quote of the message
 // replied to onto two lines.
-func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, animate bool) layout.Dimensions {
+//
+// Media still narrower than the rest are drawn last, in a tile as wide as
+// the bubble, which is least wide at least (media_backdrop.go).
+func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, least int, l localization.Catalog, animate bool) layout.Dimensions {
 	r.textLast = false
 	parts := p.bubbleContent(gtx, r, m, join, l, animate)
 	most := gtx.Constraints.Max.X
@@ -766,7 +828,9 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	}
 	// out is how far media go past the side of the rest; lift, how far
 	// media at the top go over it.
-	out := gtx.Dp(bubblePadSide) - gtx.Dp(mediaInset)
+	plain := p.bubbleless(&m)
+	pads := padsOf(gtx.Metric, plain)
+	out := pads.side - pads.inset
 	lift := 0
 	r.corners = tileCorners{}
 	for _, part := range parts {
@@ -774,7 +838,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			continue
 		}
 		if part.edge {
-			lift = gtx.Dp(bubblePadTop) - gtx.Dp(mediaInset)
+			lift = pads.top - pads.inset
 			shape := shapeOf(gtx, join, m.Outgoing)
 			inset := gtx.Dp(mediaInset)
 			r.corners = tileCorners{nw: max(1, shape.nw-inset), ne: max(1, shape.ne-inset)}
@@ -791,7 +855,12 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			last = i
 		}
 	}
-	if last >= 0 && parts[last].edge && !m.Streaming && m.WelcomeID == 0 {
+	if plain {
+		// On the page itself they are round at every corner, and the time is
+		// over them, on the line of the name.
+		radius := max(1, bubbleRadiusOf(gtx))
+		r.corners = tileCorners{radius, radius, radius, radius}
+	} else if last >= 0 && parts[last].edge && !m.Streaming && m.WelcomeID == 0 {
 		macro := op.Record(gtx.Ops)
 		size := p.mediaFooter(cgtx, r, l).Size
 		r.time = timePlate{call: macro.Stop(), size: size}
@@ -805,6 +874,11 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	}
 	egtx := cgtx
 	egtx.Constraints.Max.X += 2 * out
+	r.fill = 0
+	// What is not text is no wider in a plain message than in a bubble.
+	wgtx := cgtx
+	widgets := widgetWidth(gtx.Metric, most, plain)
+	wgtx.Constraints.Max.X = widgets
 	for i, part := range parts {
 		var lp laidPart
 		switch {
@@ -817,14 +891,19 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		case part.kind == partText && media:
 			// Laid out next, around the media.
 		case part.edge:
-			macro := op.Record(gtx.Ops)
-			lp.size = part.widget(egtx).Size
-			lp.call = macro.Stop()
+			// Drawn once the bubble's width is known.
+			var timed image.Point
+			lp.size, timed = r.edgeMediaSize(gtx.Metric, &m, egtx.Constraints.Max.X)
+			r.time.drawn = timeFits(r.time, timed, gtx.Dp(8))
 			lp.x = -out
 			base = max(base, lp.size.X-2*out)
 		default:
+			pgtx := cgtx
+			if part.kind == partWidget || part.kind == partMedia {
+				pgtx = wgtx
+			}
 			macro := op.Record(gtx.Ops)
-			lp.size = part.widget(cgtx).Size
+			lp.size = part.widget(pgtx).Size
 			lp.call = macro.Stop()
 			base = max(base, lp.size.X)
 		}
@@ -841,16 +920,26 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			tr = part.row
 		}
 		tgtx := cgtx
-		tgtx.Constraints.Max.X = p.captionWidth(cgtx, tr, l, animate, captions)
+		if !plain {
+			tgtx.Constraints.Max.X = p.captionWidth(cgtx, tr, l, animate, captions)
+		}
 		macro := op.Record(gtx.Ops)
 		laid[i].size = part.widget(tgtx).Size
 		laid[i].call = macro.Stop()
-		tr.caption.check(laid[i].size.Y)
+		if !plain {
+			tr.caption.check(laid[i].size.Y)
+		}
 		base = max(base, laid[i].size.X)
 	}
 	onMedia := r.time.drawn
+	// A plain message's time is on the line of the name; one without it has
+	// none, but for what else the line of the time tells.
+	timeless := plain && (join&joinAbove == 0 || !plainTold(&m))
 	macro := op.Record(gtx.Ops)
-	footer := p.bubbleFooter(cgtx, r, l)
+	var footer layout.Dimensions
+	if !timeless {
+		footer = p.bubbleFooter(cgtx, r, l)
+	}
 	foot := macro.Stop()
 	if !onMedia {
 		base = max(base, footer.Size.X)
@@ -885,12 +974,43 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	if reactions >= 0 {
 		fit.base = base
 		w := fit.choose()
+		if plain {
+			// With no bubble to keep narrow they take the whole width.
+			w = most
+		}
 		_, _, onChips = fit.at(w)
 		macro := op.Record(gtx.Ops)
 		laid[reactions].size = p.placeReactions(cgtx, r, r.chips, w).Size
 		laid[reactions].call = macro.Stop()
 	}
-	y, width, textTop, chipsTop, mediaBottom := -lift, 0, 0, 0, 0
+	width := 0
+	for i, lp := range laid {
+		if parts[i].kind != partSpace {
+			width = max(width, lp.size.X+2*lp.x)
+		}
+	}
+	if m.WelcomeID == 0 && !timeless && !onMedia {
+		width = max(width, footer.Size.X)
+		if onText {
+			// The text is the last of what the bubble holds.
+			width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
+		} else if onChips {
+			width = max(width, r.lastChips.Max.X+gtx.Dp(footerGap)+footer.Size.X)
+		}
+	}
+	for i, part := range parts {
+		if !part.edge {
+			continue
+		}
+		if !plain {
+			width = max(width, least)
+			r.fill = width + 2*out
+		}
+		macro := op.Record(gtx.Ops)
+		laid[i].size = part.widget(egtx).Size
+		laid[i].call = macro.Stop()
+	}
+	y, textTop, chipsTop, mediaBottom := -lift, 0, 0, 0
 	for i, lp := range laid {
 		if i == last {
 			mediaBottom = y + lp.size.Y
@@ -910,7 +1030,6 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		lp.call.Add(gtx.Ops)
 		stack.Pop()
 		y += lp.size.Y
-		width = max(width, lp.size.X+2*lp.x)
 	}
 	if r.capture.on {
 		c := &r.capture
@@ -920,10 +1039,14 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		}
 		c.parts = c.parts[:0]
 		for i, part := range parts {
-			c.parts = append(c.parts, p.partProfile(r, part, laid[i].size, most))
+			room := most
+			if part.kind == partWidget || part.kind == partMedia {
+				room = widgets
+			}
+			c.parts = append(c.parts, p.partProfile(r, part, laid[i].size, room))
 		}
 	}
-	if m.WelcomeID != 0 {
+	if m.WelcomeID != 0 || timeless {
 		return layout.Dimensions{Size: image.Pt(width, y)}
 	}
 	if onMedia {
@@ -931,19 +1054,20 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		// sides, the time on them.
 		return layout.Dimensions{Size: image.Pt(width, mediaBottom-(gtx.Dp(bubblePadBottom)-gtx.Dp(mediaInset)))}
 	}
-	width = max(width, footer.Size.X)
 	at := image.Pt(0, y+gtx.Dp(footerSpace))
 	height := at.Y + footer.Size.Y
 	switch {
 	case onText:
-		// The text is the last of what the bubble holds.
-		width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
 		at.Y = textTop + bottom - footer.Size.Y
 		height = y
+	case last >= 0 && parts[last].kind == partMedia && m.Kind == model.MessageVoice &&
+		r.time.voiceLine.Y >= footer.Size.Y && r.time.voiceLine.X+gtx.Dp(footerGap)+footer.Size.X <= width:
+		// The sent time fits beside the duration under the waveform.
+		at.Y = mediaBottom - (r.time.voiceLine.Y+footer.Size.Y)/2
+		height = mediaBottom
 	case onChips:
 		// The reactions are: the time is in the middle of their last row.
 		row := r.lastChips
-		width = max(width, row.Max.X+gtx.Dp(footerGap)+footer.Size.X)
 		at.Y = chipsTop + row.Min.Y + (row.Dy()-footer.Size.Y)/2
 		height = y
 	}
@@ -961,6 +1085,9 @@ type timePlate struct {
 	call  op.CallOp
 	size  image.Point
 	drawn bool
+	// A voice message reserves this much of its bottom line for the
+	// duration, elapsed time and unread dot. Zero for external players.
+	voiceLine image.Point
 }
 
 // mediaFooter is the line of the time of the message r shows on a plate,
@@ -1044,6 +1171,12 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 			return secretCountdown{until: m.ExpiresAt, ttl: m.LifeTime}.line(gtx, l, col)
 		}))
 		text(" · ")
+	}
+	if m.Translated != 0 {
+		// What it says is not what was written.
+		items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return exact(gtx, image.Pt(gtx.Dp(12), gtx.Dp(12)), func(gtx layout.Context) layout.Dimensions { return iconTranslate(gtx, col) })
+		}), layout.Rigid(layout.Spacer{Width: 4}.Layout))
 	}
 	text(footerText(gtx, m, l))
 	if state != model.SendNone {
@@ -1512,15 +1645,29 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 	return label(gtx, emoji, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 1)
 }
 
-// replyQuote draws the message a message replies to, as a quote in its
-// sender's color with their pattern; a click shows it. As Telegram
-// Desktop's Reply: a reply's text takes one line, cut where it ends, and
-// widens the bubble by maxSignatureSize at most; a part of the message
-// quoted (ReplyQuoted) takes its lines, up to replyQuoteLines, with a
-// quote mark.
-func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
-	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
-		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
+// repliedTo is what is told of the message another replies to: who wrote it
+// and what, text in place of runs where it is not at hand, and how a quote
+// of its sender looks. quoted is set for a part of it quoted, and found when
+// it is there, by sender.
+type repliedTo struct {
+	name, text string
+	runs       []model.TextRun
+	look       quoteLook
+	quoted     bool
+	found      bool
+	// own is set for one of the account's own.
+	own    bool
+	sender int64
+}
+
+// replied is what is told of the message m replies to, or of the story.
+func (p *chatPage) replied(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, channelTitle string) repliedTo {
+	if story := m.ReplyToStory; story != nil && m.ReplyToMessageID == 0 {
+		name := story.From
+		if name == "" {
+			name = l.T("history.story")
+		}
+		return repliedTo{name: name, text: l.T("history.story"), look: p.peerLook(gtx, story.Peer), found: true, sender: story.Peer}
 	}
 	replied, state, known := p.referenced(m.Key.ChatID, m.ReplyToMessageID)
 	name, text := l.T("history.reply_missing"), ""
@@ -1532,8 +1679,10 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		text = l.T("service.deleted_message")
 	}
 	look := quoteLook{accent: scheme(gtx).Primary.Color}
+	sender := int64(0)
 	if state == model.LookupFound {
-		sender, senderName := p.quotedSender(replied)
+		var senderName string
+		sender, senderName = p.quotedSender(replied)
 		if senderName != "" {
 			name = senderName
 		} else if replied.Post && channelTitle != "" {
@@ -1562,6 +1711,21 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 			runs = []model.TextRun{{Text: newsAttachment(replied, l)}}
 		}
 	}
+	return repliedTo{name: name, text: text, runs: runs, look: look, quoted: quoted, found: state == model.LookupFound, own: replied.Outgoing, sender: sender}
+}
+
+// replyQuote draws the message a message replies to, as a quote in its
+// sender's color with their pattern; a click shows it. As Telegram
+// Desktop's Reply: a reply's text takes one line, cut where it ends, and
+// widens the bubble by maxSignatureSize at most; a part of the message
+// quoted (ReplyQuoted) takes its lines, up to replyQuoteLines, with a
+// quote mark.
+func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
+	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
+		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
+	}
+	q := p.replied(gtx, r, m, l, channelTitle)
+	name, text, runs, look, quoted := q.name, q.text, q.runs, q.look, q.quoted
 
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
 	if quoted {
@@ -1893,11 +2057,11 @@ func (p *chatPage) viaLine(r *messageRow, bot string, l localization.Catalog) la
 	}
 }
 
-// layoutSenderLine is the name of msg's sender with the boosts they gave the
-// group after it, as Telegram Desktop has them: a click boosts it too.
-func (p *chatPage) layoutSenderLine(gtx layout.Context, r *messageRow, msg *model.Message, l localization.Catalog) layout.Dimensions {
+// layoutSenderLine is sender, the name of msg's sender id, with the boosts they
+// gave the group after it, as Telegram Desktop has them: a click boosts it too.
+func (p *chatPage) layoutSenderLine(gtx layout.Context, r *messageRow, msg *model.Message, id int64, sender string, l localization.Catalog) layout.Dimensions {
 	if msg.SenderBoosts <= 0 {
-		return p.layoutSenderName(gtx, msg)
+		return p.layoutSenderName(gtx, id, sender)
 	}
 	count := ""
 	if msg.SenderBoosts > 1 {
@@ -1913,7 +2077,7 @@ func (p *chatPage) layoutSenderLine(gtx layout.Context, r *messageRow, msg *mode
 	name := gtx
 	name.Constraints.Min.X = 0
 	name.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gap-mark.X)
-	dims := p.layoutSenderName(name, msg)
+	dims := p.layoutSenderName(name, id, sender)
 	// A little larger than what it shows, for a finger; it takes no room.
 	pad := image.Pt(gtx.Dp(4), max(0, (dims.Size.Y-mark.Y)/2))
 	offset(gtx, image.Pt(dims.Size.X+gap-pad.X, 0), func(gtx layout.Context) layout.Dimensions {
@@ -1936,17 +2100,17 @@ func (p *chatPage) layoutSenderLine(gtx layout.Context, r *messageRow, msg *mode
 	return dims
 }
 
-// layoutSenderName draws the name of msg's sender over the message, in the
+// layoutSenderName draws called, the name of sender id, over a message, in the
 // sender's color, with all the marks beside it a chat's name has in the
 // list: Telegram Desktop shows only the emoji status or the Premium star.
-func (p *chatPage) layoutSenderName(gtx layout.Context, msg *model.Message) layout.Dimensions {
+func (p *chatPage) layoutSenderName(gtx layout.Context, id int64, called string) layout.Dimensions {
 	name := func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, msg.SenderName, token.TypestyleLabelLargeEmphasized, p.peerAccent(gtx, msg.SenderID), 1)
+		return label(gtx, called, token.TypestyleLabelLargeEmphasized, p.peerAccent(gtx, id), 1)
 	}
 	if p.senderBadges == nil {
 		return name(gtx)
 	}
-	before, after := p.senderBadges(msg.SenderID, msg.SenderName)
+	before, after := p.senderBadges(id, called)
 	return withBadges(gtx, before, name, after)
 }
 

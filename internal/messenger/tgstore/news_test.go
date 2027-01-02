@@ -427,3 +427,70 @@ func TestNewsSnapshot(t *testing.T) {
 		t.Fatal("For You list not kept")
 	}
 }
+
+// A channel Telegram refuses is told once, and one it gives again is not
+// forbidden any more.
+func TestNewsForbidden(t *testing.T) {
+	s := testStore(t)
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	open := &tg.Channel{ID: 8, Title: "Channel", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}
+	s.rememberPeers(nil, []tg.ChatClass{open})
+	if s.NewsForbidden(id) || s.NewsAccessRevision() != 0 {
+		t.Fatal("an open channel is forbidden")
+	}
+	for range 2 {
+		s.rememberPeers(nil, []tg.ChatClass{&tg.ChannelForbidden{ID: 8, Title: "Channel", Broadcast: true}})
+	}
+	if !s.NewsForbidden(id) || s.NewsAccessRevision() != 1 {
+		t.Fatalf("forbidden %v, revision %d", s.NewsForbidden(id), s.NewsAccessRevision())
+	}
+	s.rememberPeers(nil, []tg.ChatClass{open})
+	if s.NewsForbidden(id) {
+		t.Fatal("the channel stays forbidden")
+	}
+	s.history.channelLost(id)
+	if !s.NewsForbidden(id) || s.NewsAccessRevision() != 2 {
+		t.Fatal("a channel lost while it was read is not told")
+	}
+}
+
+// The feed's translation is Telegram Premium's, or the configuration's: the
+// posts and the channels opened from them each have a key.
+func TestNewsTranslationAccess(t *testing.T) {
+	s := testStore(t)
+	var keys []tg.JSONObjectValue
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		return &tg.HelpAppConfig{Config: &tg.JSONObject{Value: keys}}, nil
+	})
+	for _, tc := range []struct {
+		premium, posts, channels bool
+	}{{}, {posts: true}, {channels: true}, {premium: true}} {
+		keys = []tg.JSONObjectValue{
+			{Key: "feed_translations_mode_nopremium", Value: &tg.JSONBool{Value: tc.posts}},
+			{Key: "feed_translations_neighbors_nopremium", Value: &tg.JSONBool{Value: tc.channels}},
+		}
+		s.me.Premium = tc.premium
+		s.loadAppConfig(t.Context(), s.history.api, tc.premium)
+		posts, channels := s.NewsTranslationAccess()
+		if posts != (tc.posts || tc.premium) || channels != (tc.channels || tc.premium) {
+			t.Errorf("%+v: %v %v", tc, posts, channels)
+		}
+	}
+}
+
+// Only a channel opened from News names it in the request.
+func TestTranslateMessagesRef(t *testing.T) {
+	s := testStore(t)
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	s.history.peers[id] = peerRecord{Kind: "channel", ID: 8, Hash: 88}
+	var ref string
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		ref, _ = in.(*tg.MessagesTranslateTextRequest).GetRef()
+		return &tg.MessagesTranslateResult{Result: []tg.TextWithEntities{{Text: "text"}}}, nil
+	})
+	for from, want := range map[bool]string{true: "news", false: ""} {
+		if _, err := s.TranslateMessages(t.Context(), id, []model.MessageID{2}, "en", from); err != nil || ref != want {
+			t.Fatalf("from news %v: ref %q, %v", from, ref, err)
+		}
+	}
+}

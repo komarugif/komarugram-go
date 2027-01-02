@@ -93,6 +93,10 @@ type voiceRecording struct {
 	// sampled when the last was taken.
 	levels  []float32
 	sampled time.Time
+	// dictation is the recording as text; taken is set once it is to be the
+	// text of a message, and the recording not sent.
+	dictation *dictation
+	taken     bool
 }
 
 // voiceResult is a recording encoded for sending, or why it was not.
@@ -144,6 +148,9 @@ func (c *messageComposer) startRecording(l localization.Catalog) {
 	c.pickerOpen, c.attachOpen, c.form = false, false, 0
 	c.control.phase = recordActive
 	c.recording = &voiceRecording{rec: rec, chat: c.chat}
+	if c.permissions(c.chat).Allows(model.SendText) {
+		c.recording.dictation = c.speech.dictate(c.ctx, rec)
+	}
 }
 
 // chooseVoiceFile asks for an audio file and sends it as a voice message,
@@ -193,6 +200,7 @@ func (c *messageComposer) cancelRecording() {
 	if r := c.recording; r != nil {
 		c.control.phase = recordIdle
 		c.recording = nil
+		r.dictation.stop()
 		if s := r.round; s != nil {
 			s.cancel()
 			if s.ready != nil {
@@ -214,6 +222,8 @@ func (c *messageComposer) finishRecording() {
 	if r == nil {
 		return
 	}
+	r.dictation.stop()
+	r.dictation = nil
 	var review *voiceRecording
 	if r.waiting {
 		review = r
@@ -302,6 +312,9 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			c.cancelRecording()
 			return
 		}
+	}
+	if c.updateWords(gtx, l) {
+		return
 	}
 	send := c.send.Clicked(gtx) && !c.slow.active
 	var level float32

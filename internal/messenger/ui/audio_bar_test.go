@@ -101,8 +101,19 @@ func TestAudioPlaysNextAfterTheEnd(t *testing.T) {
 	if before, ok := neighborAudio(messages, find("demo/round"), -1); !ok || before.Media.ID != "demo/voice-m4a" {
 		t.Fatalf("before the video message comes %+v", before.Media)
 	}
-	if _, ok := nextAudio(messages, find("demo/round")); ok {
-		t.Fatal("something follows the last video message")
+	last := find("demo/round")
+	for {
+		next, ok := nextAudio(messages, last)
+		if !ok {
+			break
+		}
+		if next.Kind != model.MessageRound {
+			t.Fatalf("after a video message comes %+v", next.Media)
+		}
+		last = next
+	}
+	if last.Media.RoundShapes == nil {
+		t.Fatal("the shaped video messages do not follow the first")
 	}
 	if _, ok := nextAudio(nil, first); ok {
 		t.Fatal("something follows a message that is not in the history")

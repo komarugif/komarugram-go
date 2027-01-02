@@ -556,6 +556,7 @@ func (s *Store) SearchChat(ctx context.Context, chat int64, text string, next st
 	// as Telegram Desktop searches it: under its root (top_msg_id).
 	thread := isThread(chat)
 	s.history.mu.Lock()
+	pins := s.history.threads[chat] != nil && s.history.threads[chat].pins != 0
 	chat, top := s.history.threadChat(chat)
 	api, cache, peer := s.history.api, s.history.cache, s.history.peers[chat]
 	s.history.mu.Unlock()
@@ -585,6 +586,9 @@ func (s *Store) SearchChat(ctx context.Context, chat int64, text string, next st
 	}
 	offsetID, _ := strconv.Atoi(strings.TrimPrefix(next, "r"))
 	req := &tg.MessagesSearchRequest{Peer: peer.input(), Q: text, Filter: &tg.InputMessagesFilterEmpty{}, OffsetID: offsetID, Limit: limit}
+	if pins {
+		req.Filter = &tg.InputMessagesFilterPinned{}
+	}
 	if top != 0 {
 		req.SetTopMsgID(top)
 	}

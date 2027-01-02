@@ -39,6 +39,9 @@ type languagePicker struct {
 	title  string
 	multi  bool
 	picked map[string]bool
+	// codes are the languages there are to pick, nil for those Telegram
+	// translates into.
+	codes []string
 	// order is every language, the picked first, fixed as the dialog
 	// opens so that a tick does not move its row; shown, those the search
 	// matches.
@@ -85,6 +88,9 @@ func (c *languagePicker) refresh(l localization.Catalog) {
 	if c.order == nil || c.catalog != l {
 		c.catalog = l
 		codes := slices.Clone(translationTargets)
+		if c.codes != nil {
+			codes = slices.Clone(c.codes)
+		}
 		// A language ticked that Telegram no longer lists stays, to be
 		// unticked.
 		for code := range c.picked {

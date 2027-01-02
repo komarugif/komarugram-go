@@ -86,26 +86,75 @@ func (p *chatPage) updateDelete(chat int64, l localization.Catalog) {
 		if err == nil {
 			d.modal.Close()
 			if d.chat == chat {
-				for _, id := range d.ids {
-					if p.selection.parts[id] == nil {
-						p.selection.setRow(id, false)
-					}
-					for row, parts := range p.selection.parts {
-						delete(parts, id)
-						if len(parts) == 0 {
-							p.selection.setRow(row, false)
-						}
-					}
-				}
-				if p.deleted != nil {
-					p.deleted(d.ids)
-				}
+				p.dropMessages(d.ids)
+			}
+			if d.moderation != nil && p.restricted != nil {
+				p.restricted(d.moderation.chat, d.moderation.given, nil)
 			}
 		}
 	default:
 	}
 }
-func (p *chatPage) deleteSelected(revoke bool) {
+
+// dropMessages takes messages deleted from the selection and from what else
+// lists them, and returns what brings them back there.
+func (p *chatPage) dropMessages(ids []model.MessageID) (restore func()) {
+	for _, id := range ids {
+		if p.selection.parts[id] == nil {
+			p.selection.setRow(id, false)
+		}
+		for row, parts := range p.selection.parts {
+			delete(parts, id)
+			if len(parts) == 0 {
+				p.selection.setRow(row, false)
+			}
+		}
+	}
+	if p.deleted != nil {
+		return p.deleted(ids)
+	}
+	return func() {}
+}
+
+// deleteLater deletes the messages of the dialog for the account alone once it
+// can no longer be undone, as Telegram Desktop's DeleteMessagesWithUndo; it
+// reports false where that is not put off: what goes for the others too goes
+// at once, so that nobody reads it meanwhile.
+func (p *chatPage) deleteLater(revoke bool, l localization.Catalog, remove func(context.Context) error) bool {
+	d := &p.deletion
+	keeper, ok := p.source.(model.Withholder)
+	if !ok || p.undo == nil || revoke || d.rights.Everyone || d.moderation != nil || p.queue != nil || p.templates != nil {
+		return false
+	}
+	for _, id := range d.ids {
+		if id <= 0 {
+			// Only this client has it.
+			return false
+		}
+	}
+	release := keeper.WithholdMessages(d.chat, d.ids)
+	restore := p.dropMessages(d.ids)
+	d.modal.Close()
+	p.undo.offer(undoAction{
+		text: l.Count("undo.messages_deleted", len(d.ids), nil),
+		commit: func(ctx context.Context) error {
+			defer release()
+			return remove(ctx)
+		},
+		committed: func(err error) {
+			if err != nil {
+				restore()
+				p.undo.tell(l.T("delete.failed") + ": " + mediaErrorText(err))
+			}
+		},
+		undo: func() {
+			release()
+			restore()
+		},
+	}, l)
+	return true
+}
+func (p *chatPage) deleteSelected(revoke bool, l localization.Catalog) {
 	d := &p.deletion
 	if d.busy {
 		return
@@ -120,9 +169,6 @@ func (p *chatPage) deleteSelected(revoke bool) {
 	if !ok {
 		return
 	}
-	d.busy = true
-	d.results = make(chan error, 1)
-	results := d.results
 	chat := d.chat
 	ids := append([]model.MessageID(nil), d.ids...)
 	carry := d.carry
@@ -140,6 +186,12 @@ func (p *chatPage) deleteSelected(revoke bool) {
 			return editor.EditMessage(ctx, m.Key, text, entities)
 		}, func() error { return source.DeleteMessages(ctx, chat, ids, revoke) })
 	}
+	if p.deleteLater(revoke, l, remove) {
+		return
+	}
+	d.busy = true
+	d.results = make(chan error, 1)
+	results := d.results
 	timeout := time.Minute
 	if m := d.moderation; m != nil {
 		steps := m.steps(remove)
@@ -173,10 +225,10 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 			d.modal.Close()
 		}
 		if self && d.self.Clicked(gtx) {
-			p.deleteSelected(false)
+			p.deleteSelected(false, l)
 		}
 		if all && d.all.Clicked(gtx) {
-			p.deleteSelected(true)
+			p.deleteSelected(true, l)
 		}
 	}
 	sc := scheme(gtx)

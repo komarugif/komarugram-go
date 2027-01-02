@@ -113,3 +113,26 @@ func (s *Store) SetStickerSetInstalled(ctx context.Context, ref model.StickerSet
 	s.packsChanged[ref.ID] = installed
 	return nil
 }
+
+// StickerSetOrder implements model.StickerSetRestorer.
+func (s *Store) StickerSetOrder(ctx context.Context, emoji bool) []int64 {
+	tab := model.PickerStickers
+	if emoji {
+		tab = model.PickerEmoji
+	}
+	page, err := s.Picker(ctx, model.PickerRequest{Tab: tab})
+	if err != nil {
+		return nil
+	}
+	var order []int64
+	for _, p := range page.Packs {
+		order = append(order, p.ID)
+	}
+	return order
+}
+
+// RestoreStickerSet implements model.StickerSetRestorer: the demo's sets keep
+// their places.
+func (s *Store) RestoreStickerSet(ctx context.Context, ref model.StickerSetRef, _ bool, _ []int64) error {
+	return s.SetStickerSetInstalled(ctx, ref, true)
+}

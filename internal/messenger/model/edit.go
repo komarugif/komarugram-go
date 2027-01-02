@@ -103,7 +103,7 @@ func EditableWelcome(m Message) bool {
 }
 
 func editableContent(m Message, kind ChatKind) bool {
-	if m.Local() || m.Deleted || m.Service != nil || m.Rich != nil {
+	if m.Local() || m.Deleted || m.Service != nil || m.Rich != nil || m.Transcript != nil {
 		return false
 	}
 	if !m.Outgoing && kind != KindSaved {

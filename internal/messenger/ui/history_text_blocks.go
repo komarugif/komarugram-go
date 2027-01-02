@@ -318,6 +318,13 @@ func (p *chatPage) quoteBlock(gtx layout.Context, r *messageRow, b *messageTextB
 		limit = 3
 	}
 	b.foldLines = limit
+	if limit > 0 && r.capture.on {
+		// The row's profile takes the whole text, not the lines shown: they
+		// would fill fewer in a wider history.
+		draw(0)
+		r.capture.on = false
+		defer func() { r.capture.on = true }()
+	}
 	call, dims := draw(limit)
 	target := dims.Size.Y + 2*top
 	size := image.Pt(gtx.Constraints.Max.X, b.height.Value(gtx, target, animate && wdk.AnimationAllowed(gtx, wdk.AnimationMessageContent)))

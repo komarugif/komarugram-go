@@ -46,6 +46,9 @@ type thread struct {
 	// root are known from the start, and its messages are those of the
 	// topic.
 	topic bool
+	// pins is set when the thread is the list of the pinned messages of a
+	// chat, or of a topic (pinScope.of): see pinned_list.go.
+	pins int64
 	// late: a message came to the thread, or updates of it were missed, since
 	// the page being loaded was asked for, which may not have it.
 	late bool
@@ -256,7 +259,7 @@ func (s *Store) threadPage(ctx context.Context, id int64, offset int) error {
 	if api == nil {
 		return errNotConnected
 	}
-	res, err := api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{Peer: group.input(), MsgID: top, OffsetID: offset, Limit: threadPage})
+	res, err := t.ask(ctx, api, group, top, offset, 0)
 	if err != nil {
 		return err
 	}
@@ -269,6 +272,7 @@ func (s *Store) threadPage(ctx context.Context, id int64, offset int) error {
 	if err != nil {
 		return err
 	}
+	msgs = s.stillPinned(id, msgs)
 	c.mu.Lock()
 	h := c.histories[id]
 	if h == nil {
@@ -347,7 +351,8 @@ func (c *conversation) mergeThreads(m model.Message, isNew bool) {
 		if h == nil {
 			continue
 		}
-		in := inThread(m, t.top, t.topic)
+		// What is pinned comes as an update of its own.
+		in := t.pins == 0 && inThread(m, t.top, t.topic)
 		// One before the first message loaded is among the older pages, which
 		// bring it, and counted with them: here there would be a hole after
 		// it.
@@ -528,7 +533,7 @@ func (s *Store) threadReplies(ctx context.Context, id int64, offset, add int) ([
 	if api == nil {
 		return nil, 0, errNotConnected
 	}
-	res, err := api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{Peer: group.input(), MsgID: top, OffsetID: offset, AddOffset: add, Limit: threadPage})
+	res, err := t.ask(ctx, api, group, top, offset, add)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -541,7 +546,16 @@ func (s *Store) threadReplies(ctx context.Context, id int64, offset, add int) ([
 	c.notePts(t.group, pagePts(res))
 	c.mu.Unlock()
 	msgs, err := s.threadMessages(ctx, page.GetMessages())
-	return msgs, repliesCount(res), err
+	return s.stillPinned(id, msgs), repliesCount(res), err
+}
+
+// ask asks for threadPage messages of the thread, in group under top, as
+// threadReplies has it.
+func (t *thread) ask(ctx context.Context, api *tg.Client, group peerRecord, top, offset, add int) (tg.MessagesMessagesClass, error) {
+	if t.pins != 0 {
+		return api.MessagesSearch(ctx, pinnedSearch(group, top, offset, add, threadPage))
+	}
+	return api.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{Peer: group.input(), MsgID: top, OffsetID: offset, AddOffset: add, Limit: threadPage})
 }
 
 // repliesCount is how many messages Telegram counts where it answered res:

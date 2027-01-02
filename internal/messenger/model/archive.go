@@ -13,6 +13,11 @@ type ChatArchiveActions interface {
 	SetChatArchived(ctx context.Context, chat int64, archived bool) error
 }
 
+// ChatArchiveBatch can move several dialogs in one folder edit.
+type ChatArchiveBatch interface {
+	SetChatsArchived(ctx context.Context, chats []int64, archived bool) error
+}
+
 // ArchiveMute is the account's server-side rule for new chats from non-contacts.
 type ArchiveMute struct {
 	Known, Enabled, CanEnable bool

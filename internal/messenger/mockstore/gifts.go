@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"komarugram/internal/messenger/model"
 )
@@ -15,9 +16,10 @@ var _ model.GiftManager = (*Store)(nil)
 // demoGifts are what became of the demo's own gifts, which it shows,
 // hides and pins in memory: nothing reaches Telegram.
 type demoGifts struct {
-	set    bool
-	hidden map[int]bool
-	pinned []int
+	set       bool
+	hidden    map[int]bool
+	pinned    []int
+	converted map[int]bool
 }
 
 // demoPinnedGifts is Telegram's limit of gifts pinned, by default.
@@ -44,6 +46,11 @@ func (s *Store) giftsOf(chat int64) []model.Message {
 		g.MsgID = i + 1
 		g.Unsaved = s.gifts.hidden[g.MsgID]
 		g.PinnedToTop = slices.Contains(s.gifts.pinned, g.MsgID)
+		// Of late, for Telegram to give Stars for those not unique.
+		out[i].Date = s.created.Add(-time.Duration(24*i+3) * time.Hour)
+		if !g.Unique {
+			g.Stars, g.ConvertStars = 50, 43
+		}
 	}
 	rank := func(m model.Message) int {
 		if i := slices.Index(s.gifts.pinned, m.Gift.MsgID); own && i >= 0 {
@@ -51,6 +58,7 @@ func (s *Store) giftsOf(chat int64) []model.Message {
 		}
 		return len(s.gifts.pinned)
 	}
+	out = slices.DeleteFunc(out, func(m model.Message) bool { return own && s.gifts.converted[m.Gift.MsgID] })
 	slices.SortStableFunc(out, func(a, b model.Message) int { return rank(a) - rank(b) })
 	return out
 }
@@ -112,5 +120,48 @@ func (s *Store) ReorderPinnedGifts(_ context.Context, chat int64, pinned []model
 		order = append(order, g.MsgID)
 	}
 	s.gifts.pinned = order
+	return nil
+}
+
+// ConvertPeriod implements model.GiftManager: as long as Telegram's, or
+// longer, for the gift of a demo chat, whose messages keep their dates.
+func (s *Store) ConvertPeriod() time.Duration {
+	const day = 24 * time.Hour
+	return max(90*day, s.created.Sub(demoHistoryStart)+60*day)
+}
+
+// ConvertGift implements model.GiftManager on the demo's own gifts, and on
+// the one a chat of the demo has.
+func (s *Store) ConvertGift(_ context.Context, chat int64, gift model.Gift) error {
+	if !gift.CanConvert() {
+		return errors.New("not a gift to convert")
+	}
+	s.mu.Lock()
+	if chat == s.me.ID {
+		if s.gifts.converted == nil {
+			s.gifts.converted = map[int]bool{}
+		}
+		s.gifts.converted[gift.MsgID] = true
+		s.mu.Unlock()
+		return nil
+	}
+	h := s.histories[chat]
+	h.Messages = slices.Clone(h.Messages)
+	for i := range h.Messages {
+		m := &h.Messages[i]
+		if m.Gift != nil && m.Gift.MsgID == gift.MsgID {
+			g := *m.Gift
+			g.Converted = true
+			m.Gift = &g
+			m.ContentRevision = model.Revision(*m)
+			h.Revision++
+		}
+	}
+	s.histories[chat] = h
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
 	return nil
 }

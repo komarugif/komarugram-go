@@ -139,7 +139,7 @@ func (s *Store) RemoveChat(ctx context.Context, plan model.RemovalPlan, choice m
 	}
 	all := plan.OnlyForAll || plan.ForAll && choice.ForAll
 	if plan.Clear {
-		return s.clearHistory(ctx, chat, all)
+		return s.clearHistory(ctx, chat, all, int(plan.UpTo))
 	}
 	if plan.Kind == model.KindGroup || plan.Kind == model.KindChannel {
 		if all {
@@ -164,7 +164,7 @@ func (s *Store) RemoveChat(ctx context.Context, plan model.RemovalPlan, choice m
 			return err
 		}
 	}
-	if err := s.deleteHistory(ctx, chat, false, all); err != nil {
+	if err := s.deleteHistory(ctx, chat, false, all, 0); err != nil {
 		return err
 	}
 	return s.chatDeleted(ctx, chat)
@@ -195,13 +195,17 @@ func (s *Store) deleteForAll(ctx context.Context, chat int64) error {
 	return nil
 }
 
-// clearHistory deletes the messages of chat, which stays in the list.
-func (s *Store) clearHistory(ctx context.Context, chat int64, all bool) error {
+// clearHistory deletes the messages of chat up to upTo, 0 for all, and chat
+// stays in the list.
+func (s *Store) clearHistory(ctx context.Context, chat int64, all bool, upTo int) error {
 	top := s.newest(chat)
 	if top == 0 {
 		return nil // Empty already.
 	}
-	if err := s.deleteHistory(ctx, chat, true, all); err != nil {
+	if upTo > 0 {
+		top = min(top, upTo)
+	}
+	if err := s.deleteHistory(ctx, chat, true, all, upTo); err != nil {
 		return err
 	}
 	return s.historyCleared(ctx, chat, top)
@@ -224,18 +228,21 @@ func (s *Store) newest(chat int64) int {
 }
 
 // deleteHistory asks Telegram to delete the history of chat, a part at a time
-// as it answers there is more.
-func (s *Store) deleteHistory(ctx context.Context, chat int64, clear, all bool) error {
+// as it answers there is more: up to the message upTo, 0 for all.
+func (s *Store) deleteHistory(ctx context.Context, chat int64, clear, all bool, upTo int) error {
 	for {
-		more, err := s.deleteHistoryPart(ctx, chat, clear, all)
+		more, err := s.deleteHistoryPart(ctx, chat, clear, all, upTo)
 		if err != nil || !more {
 			return err
 		}
 	}
 }
 
-func (s *Store) deleteHistoryPart(ctx context.Context, chat int64, clear, all bool) (more bool, err error) {
-	top := s.newest(chat)
+func (s *Store) deleteHistoryPart(ctx context.Context, chat int64, clear, all bool, upTo int) (more bool, err error) {
+	top := upTo
+	if top == 0 {
+		top = s.newest(chat)
+	}
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
 		return false, err
@@ -250,7 +257,7 @@ func (s *Store) deleteHistoryPart(ctx context.Context, chat int64, clear, all bo
 		_ = s.Handle(ctx, updates)
 		return false, nil
 	}
-	res, err := api.MessagesDeleteHistory(ctx, &tg.MessagesDeleteHistoryRequest{JustClear: clear, Revoke: all, Peer: peer.input()})
+	res, err := api.MessagesDeleteHistory(ctx, &tg.MessagesDeleteHistoryRequest{JustClear: clear, Revoke: all, Peer: peer.input(), MaxID: upTo})
 	if err != nil {
 		// A basic group the account is thrown out of has no history there.
 		if !clear && peer.Kind == "chat" && tgerr.Is(err, "PEER_ID_INVALID", "CHAT_ID_INVALID") {
@@ -272,22 +279,36 @@ func (s *Store) clearJournalHistory(ctx context.Context, chat int64, upTo int, o
 	}
 	s.dropHistory(chat, upTo)
 	s.marks.forget(chat)
+	s.clearDialogThrough(chat, upTo, own)
+	s.Reload(chat)
+	s.changed()
+	return ifRoom(s.persistDialogs(ctx))
+}
+
+// clearDialogThrough resets a dialog only when the deletion reaches
+// its latest message. A newer preview and its counters must survive.
+func (s *Store) clearDialogThrough(chat int64, upTo int, own bool) {
 	s.mu.Lock()
 	chats := slices.Clone(s.chats)
 	for i := range chats {
-		if ch := &chats[i]; ch.ID == chat && int(ch.Last.ID) <= upTo {
+		ch := &chats[i]
+		if ch.ID != chat {
+			continue
+		}
+		hint, hinted := s.liftHint(ch)
+		if int(ch.Last.ID) <= upTo && (own || ch.Last.ID != 0 || ch.ReadInbox < model.MessageID(upTo)) {
 			s.journal.chat(*ch, model.JournalChatCleared, own)
 			// The time keeps the chat's place in the list.
 			ch.Last = model.Preview{}
 			ch.Unread, ch.UnreadMentions, ch.UnreadReactions = 0, 0, 0
 			ch.ReadInbox = max(ch.ReadInbox, model.MessageID(upTo))
 		}
+		if hinted && int(hint.id) > upTo {
+			s.layHint(ch, hint)
+		}
 	}
 	s.chats = chats
 	s.mu.Unlock()
-	s.Reload(chat)
-	s.changed()
-	return ifRoom(s.persistDialogs(ctx))
 }
 
 // chatDeleted takes chat out of the list and out of what is kept.
@@ -342,7 +363,11 @@ func (s *Store) dropHistory(chat int64, upTo int) {
 	delete(c.views, chat)
 	delete(c.reveals, chat)
 	delete(c.unrevealed, chat)
-	delete(c.pinned, chat)
+	for of := range c.pinned {
+		if c.pinsOf(of).chat == chat {
+			delete(c.pinned, of)
+		}
+	}
 	for key, l := range c.lookups {
 		if key.ChatID == chat && int(key.MessageID) <= upTo {
 			l.state, l.msg = model.LookupGone, model.Message{}

@@ -692,6 +692,9 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 		}
 		m.original.Restricted = b.Restricted
 		m.original.Admins, m.original.Members, m.original.Kicked = b.Admins, b.Members, b.Kicked
+		if action == model.BanSubscriber && b.Kind != model.BasicGroup {
+			p.offerRestore(a, model.GroupRestrictions{Flags: model.RestrictView})
+		}
 		if after != nil {
 			after()
 			return

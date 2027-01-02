@@ -86,7 +86,7 @@ func TestSecretCloudBoundary(t *testing.T) {
 	if _, err := s.SearchChat(ctx, id, "private", "", 1); err == nil {
 		t.Fatal("cloud search")
 	}
-	if _, err := s.TranslateMessages(ctx, id, []model.MessageID{2}, "en"); err == nil {
+	if _, err := s.TranslateMessages(ctx, id, []model.MessageID{2}, "en", false); err == nil {
 		t.Fatal("translation")
 	}
 	if _, err := s.InlineBot(ctx, id, "bot"); err == nil {

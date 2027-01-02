@@ -870,6 +870,16 @@ func TestWalletRowContent(t *testing.T) {
 	if c := rows["t6"]; !c.collectible || c.title != "EQBS…KzSk" || c.subtitle != "Входящий коллекционный предмет" || c.amount != "komo.t.me" {
 		t.Fatalf("t6: %+v", c)
 	}
+	// A request moves no Grams, and shows no amount.
+	if c := rows["t7"]; c.title != "Стейкинг Gram" || c.subtitle != "Запрошен вывод" || c.amount != "" {
+		t.Fatalf("t7: %+v", c)
+	}
+	if c := rows["t8"]; c.subtitle != "Вывод из стейкинга" || c.amount != "+3.00" {
+		t.Fatalf("t8: %+v", c)
+	}
+	if c := rows["t9"]; c.subtitle != "Внесено в стейкинг" || c.amount != "−17.00" {
+		t.Fatalf("t9: %+v", c)
+	}
 	// A peer no one resolves keeps its address for a title.
 	if c := walletRowOf(l, model.WalletTransaction{Peer: model.WalletPeer{Address: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}, now, peer); c.title != "EQAA…AAAA" {
 		t.Fatalf("short address: %+v", c)

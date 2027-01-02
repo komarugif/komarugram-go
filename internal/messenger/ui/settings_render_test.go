@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -290,8 +291,10 @@ func (staticAccounts) Subscribe(func()) func()    { return func() {} }
 // screenshot, for looking at it. SETTINGS_SECTION=appearance, menus,
 // shortcuts, shortcut-record, chats, notify, privacy, privacy-phone,
 // privacy-phone-compact, privacy-phone-small, privacy-exceptions, visibility,
-// premium, integrations, proxy, power or about draws that section
-// instead; wallpapers, the chats' section under the gallery of
+// premium, integrations, integrations-players, integrations-browser,
+// integrations-recognition, header-scrolled, header-scrolled-dark,
+// header-two-lines (the header over a section scrolled), proxy, power or
+// about draws that section instead; wallpapers, the chats' section under the gallery of
 // wallpapers:
 //
 //	SETTINGS_PNG=/tmp/settings.png go test ./internal/messenger/ui -run RenderSettingsAccounts
@@ -449,8 +452,22 @@ func settingsAccountsRender(t *testing.T) {
 			must(prefs.SetLocalPremiumOf("1", preferences.LocalPremium(model.LocalPremium{Star: true, Media: true, Pins: true, FolderTags: true, ArchiveMute: true})))
 		}
 		must(prefs.SetPremiumMediaOf("1", true))
-	case "integrations":
-		show, size.Y = settingsIntegrations, 2100
+	case "integrations", "integrations-hover":
+		show, size.Y = settingsIntegrations, 500
+	case "integrations-browser":
+		show, size.Y = settingsBrowser, 800
+	case "integrations-recognition":
+		show, size.Y = settingsRecognition, 1600
+	case "header-scrolled", "header-scrolled-dark":
+		show, size.Y = settingsPlayers, 640
+		if section == "header-scrolled-dark" {
+			must(prefs.SetTheme(preferences.ThemeDark))
+			must(prefs.SetLanguage("en"))
+		}
+	case "header-two-lines":
+		show, size = settingsRecognition, image.Pt(450, 640)
+	case "integrations-players":
+		show, size.Y = settingsPlayers, 2300
 		// A VLC the user pointed at, and a file that is not mpv.
 		must(prefs.SetPlayerPath(player.VLC, "/var/lib/flatpak/exports/bin/org.videolan.VLC"))
 		must(prefs.SetPlayerPath(player.MPV, "/usr/bin/ls"))
@@ -621,7 +638,7 @@ func settingsAccountsRender(t *testing.T) {
 			v.links.revoke.click.Click()
 			h.frame(nil)
 		}
-	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover", "data-auto-hover", "app-icon-hover":
+	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover", "data-auto-hover", "app-icon-hover", "integrations-hover":
 		h.ready()
 		var router input.Router
 		frame := func() {
@@ -639,6 +656,8 @@ func settingsAccountsRender(t *testing.T) {
 				target, key = &p.autoload.rows[model.AutoGroups].surface, "autoload.groups"
 			case "app-icon-hover":
 				target, key = &p.appIcon.tiles[1], "settings.app_icon_default"
+			case "integrations-hover":
+				target, key = &p.items[settingsBrowser].surface, "program.browser"
 			case "network-tab-hover":
 				target, key = &p.network.scopes.tabs[1], "usage.all"
 			case "storage-tab-hover":
@@ -736,11 +755,18 @@ func settingsAccountsRender(t *testing.T) {
 			h.frame(nil)
 			time.Sleep(50 * time.Millisecond)
 		}
-	case "integrations":
+	case "integrations", "integrations-browser":
 		// The programs answer in the background.
+		h.until("the browser's answer", func() bool { return p.browser.detected != nil && p.players.checked })
+	case "integrations-players":
 		h.until("the programs' answers", func() bool {
-			return p.browser.detected != nil && p.players.programs[player.VLC].customAbout != nil && p.players.programs[player.MPV].customAbout != nil
+			return p.players.checked && p.decoders.program.detected != nil && p.players.programs[player.VLC].customAbout != nil && p.players.programs[player.MPV].customAbout != nil
 		})
+	}
+	if strings.HasPrefix(section, "header-") {
+		// The header over cards scrolled under it.
+		h.frame(nil)
+		p.list.Position.BeforeEnd, p.list.Position.Offset = true, 300
 	}
 	h.render(out)
 }

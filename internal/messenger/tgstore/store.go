@@ -39,6 +39,7 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	speech             transcriptions // guarded by mu
 	migrationMu        sync.Mutex
 	mediaTimers        mediaTimers
 	keepSettings       atomic.Pointer[model.Keep]
@@ -61,7 +62,9 @@ type Store struct {
 	emojiPaid          sync.Map
 	secretForwards     secretForwards
 	// sendFailure is the last message that failed, until it is told.
-	sendFailure     atomic.Pointer[model.SendFailure]
+	sendFailure atomic.Pointer[model.SendFailure]
+	// paced is what is left to send to several chats; nil for nothing.
+	paced           atomic.Pointer[model.QueueWork]
 	localMessagesMu sync.Mutex
 	// localEmojiIDs are, by chat, the messages the cache keeps local emoji
 	// of (hasLocalEmoji); localEmojiMu guards them.
@@ -98,8 +101,11 @@ type Store struct {
 	fullChannels fullChannels
 	// giftSending is what may be sent as gifts, and to whom.
 	giftSending giftSending
+	giftMarket  giftMarket
 	// money is the on-demand wallet section, guarded by history.mu.
-	money               walletSection
+	money walletSection
+	// walletStaking is set for an account Telegram gives Gram staking to.
+	walletStaking       atomic.Bool
 	walletChatMu        sync.Mutex
 	walletChatQuote     model.WalletChatQuote
 	walletChatQuoteTime time.Time
@@ -112,6 +118,10 @@ type Store struct {
 	me           model.Profile
 	dc           int
 	sessionEnded model.SessionEnd
+	sim          simBind
+	// topHints are the chats whose last message is known from a hint alone:
+	// see top_hint.go.
+	topHints map[int64]topHint
 	// connectionErr is what stopped the connection, and reconnect asks for
 	// it again: see FailConnection.
 	connectionErr error
@@ -130,9 +140,11 @@ type Store struct {
 	channelLimits *model.ChannelLimits
 	boosts        *boostConfig
 	newsAccess    string
-	newsRead      newsReadState
-	newsHeld      newsHeld
-	newsSettings  newsSettingsState
+	// newsTranslation is what the server gives without Telegram Premium.
+	newsTranslation struct{ posts, channels bool }
+	newsRead        newsReadState
+	newsHeld        newsHeld
+	newsSettings    newsSettingsState
 	// chatTranslations keeps the chats' translation bars hidden, as read.
 	chatTranslations chatTranslations
 	newsEvents       newsEvents
@@ -155,7 +167,9 @@ type Store struct {
 	archiveWrite        sync.Mutex
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
-	pinnedGifts         int // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
+	giftConvertPeriod   time.Duration // How long a gift may be converted (stargifts_convert_period_max); 0 before the configuration.
+	pinnedGifts         int           // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
+	giftMarketTerms     model.GiftMarketTerms
 	giftMessageLimit    int // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
@@ -189,7 +203,11 @@ func (s *Store) Me() model.Profile {
 	return s.me
 }
 
-func (s *Store) Folders() []model.Folder {
+// Folders leaves out one removed while that can be undone.
+func (s *Store) Folders() []model.Folder { return s.history.withheld.Folders(s.allFolders()) }
+
+// allFolders are the folders Telegram has.
+func (s *Store) allFolders() []model.Folder {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.folders) == 0 {
@@ -203,6 +221,11 @@ func (s *Store) Chats() []model.Chat {
 }
 
 func (s *Store) FolderDialogs() []model.Chat {
+	return s.history.withheld.Chats(s.allDialogs(), s.lastNotWithheld)
+}
+
+// allDialogs are the dialogs with those withheld, whose state goes on.
+func (s *Store) allDialogs() []model.Chat {
 	s.mu.Lock()
 	chats := s.localInbox.dialogs(s.chats)
 	s.mu.Unlock()
@@ -239,6 +262,7 @@ func (s *Store) Load(ctx context.Context, api *tg.Client) error {
 	s.goLoadStories(ctx, api)
 	s.refreshScheduledQueues()
 	s.startOutgoing()
+	s.startPins()
 	return nil
 }
 
@@ -526,7 +550,7 @@ func (s *Store) publish(update func()) {
 }
 
 func profile(u *tg.User, about string) model.Profile {
-	p := model.Profile{ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: u.Username, Bio: about,
+	p := model.Profile{ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: userUsername(u), EditableUsername: editableUsername(u), Bio: about,
 		Badges: userBadges(u, time.Now())}
 	if u.Phone != "" {
 		p.Phone = "+" + u.Phone
@@ -830,7 +854,14 @@ func personName(u *tg.User) string {
 func preview(m tg.MessageClass) (model.Preview, time.Time) {
 	switch m := m.(type) {
 	case *tg.Message:
-		p := model.Preview{Text: strings.Join(strings.Fields(m.Message), " ")}
+		var p model.Preview
+		if savedTranscript(m) {
+			if m.Media.(*tg.MessageMediaDocument).Voice {
+				p.Title, _ = model.PreviewText(m.Message, nil)
+			}
+		} else {
+			p.Text = strings.Join(strings.Fields(m.Message), " ")
+		}
 		if rich, ok := m.GetRichMessage(); ok {
 			page := convertRich(rich)
 			p.Text = strings.Join(strings.Fields(page.Summary().Text), " ")

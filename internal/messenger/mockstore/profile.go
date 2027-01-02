@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -25,7 +26,7 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 	case 2:
 		// The wallet card Telegram publishes on her profile: the pill
 		// under the status and the card view read it.
-		out.WalletCard = &model.WalletCard{Address: "0QBi1hm0pQOerBFyqPGmu6qBMXGtiPcnbxFCpJNvh-dWmXqc", Balance: 13_709_218_000}
+		out.WalletCard = &model.WalletCard{Address: "0QBi1hm0pQOerBFyqPGmu6qBMXGtiPcnbxFCpJNvh-dWmXqc", Balance: 13_709_218_000, Staked: 40_250_000_000, MonthlyProfit: 140_900_000}
 		out.Usernames = append(out.Usernames, model.Username{Name: "anna", Collectible: true, Active: true}, model.Username{Name: "smirnova", Collectible: true, Active: true})
 		out.About = "Фотографирую рассветы и пишу о них в t.me/gonews. Пишите @gopher_bot или на https://go.dev."
 		out.Phone = "79001234567"
@@ -68,6 +69,12 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 			}
 			out.Cover.Pattern = b.Pattern
 		}
+		s.mu.Unlock()
+	}
+	if chat == s.Me().ID {
+		out.ManageUsernames = true
+		s.mu.Lock()
+		out.Usernames = slices.Clone(s.channelUsernames(chat))
 		s.mu.Unlock()
 	}
 	if songs := s.playlist(chat); len(songs) > 0 {
@@ -189,10 +196,17 @@ func (s *Store) CustomEmoji(_ context.Context, id int64) (model.Message, error) 
 	return model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}}, nil
 }
 
+func (s *Store) CachedCollectibleBackdrop(_ context.Context, username string) (*model.CollectibleBackdrop, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.collectibleBackdrops[strings.ToLower(username)]
+	return b, ok
+}
+
 // CollectibleUsername implements model.PeerProfileSource: every demo
 // collectible was bought on one day for 10 TON.
 func (s *Store) CollectibleUsername(_ context.Context, username string) (model.CollectibleUsername, error) {
-	return model.CollectibleUsername{
+	info := model.CollectibleUsername{
 		Username:       username,
 		Bought:         time.Date(2023, 8, 31, 19, 59, 0, 0, time.Local),
 		Currency:       "USD",
@@ -200,5 +214,22 @@ func (s *Store) CollectibleUsername(_ context.Context, username string) (model.C
 		CryptoCurrency: "TON",
 		CryptoAmount:   10_000_000_000,
 		URL:            "https://fragment.com/username/" + username,
-	}, nil
+	}
+	key := strings.ToLower(username)
+	if key != "gonews" {
+		info.OwnerAddress = "EQC0wbLt4Sqnb0pENTlEJYvMj5npx8R0cRoVLHi0MhjilkPX"
+		info.Backdrop = &model.CollectibleBackdrop{CenterColor: 0x383838, EdgeColor: 0x0f1010, PatternColor: 0x424242, TextColor: 0xafb1b3}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key == demoOwnName {
+		info.OwnerAddress, info.Mine = demoWallet.Address, true
+		info.Backdrop = &model.CollectibleBackdrop{CenterColor: 0x7c5ac2, EdgeColor: 0x43307a, PatternColor: 0x2c1d57, TextColor: 0xd9c9ff}
+	}
+	info.LinkedTo = s.demoNameChat(s.demoNameHolder(key))
+	if s.collectibleBackdrops == nil {
+		s.collectibleBackdrops = make(map[string]*model.CollectibleBackdrop)
+	}
+	s.collectibleBackdrops[key] = info.Backdrop
+	return info, nil
 }

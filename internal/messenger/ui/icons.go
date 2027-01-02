@@ -25,6 +25,7 @@ var (
 	iconReset         = wdk.RequireIconWidget(icons.ActionRestore)
 	iconKeyboard      = wdk.RequireIconWidget(icons.HardwareKeyboard)
 	iconKeyboardHide  = wdk.RequireIconWidget(icons.HardwareKeyboardHide)
+	iconPinnedList    = wdk.RequireIconWidget(icons.ActionList)
 	iconReorder       = wdk.RequireIconWidget(icons.ActionReorder)
 	iconAttach        = wdk.RequireIconWidget(icons.EditorAttachFile)
 	iconSkipPrevious  = wdk.RequireIconWidget(icons.AVSkipPrevious)
@@ -77,6 +78,7 @@ var (
 	iconEmojiSymbols  = wdk.RequireIconWidget(icons.ContentFlag)
 	iconRefresh       = wdk.RequireIconWidget(icons.NavigationRefresh)
 	iconRead          = wdk.RequireIconWidget(icons.ActionDoneAll)
+	iconMarkUnread    = wdk.RequireIconWidget(icons.ContentMarkUnread)
 	iconJournal       = wdk.RequireIconWidget(icons.NotificationEventNote)
 	iconHistory       = wdk.RequireIconWidget(icons.ActionHistory)
 	iconFilter        = wdk.RequireIconWidget(icons.ContentFilterList)
@@ -92,6 +94,11 @@ var (
 	iconVideoNote     = wdk.RequireIconWidget(icons.AVVideocam)
 	iconSwitchCamera  = wdk.RequireIconWidget(icons.ImageSwitchCamera)
 	iconMic           = wdk.RequireIconWidget(icons.AVMic)
+	iconSortUp        = wdk.RequireIconWidget(icons.NavigationArrowUpward)
+	iconSortDown      = wdk.RequireIconWidget(icons.NavigationArrowDownward)
+	iconSortDate      = wdk.RequireIconWidget(icons.ActionSchedule)
+	iconSortNumber    = wdk.RequireIconWidget(icons.EditorFormatListNumbered)
+	iconMarket        = wdk.RequireIconWidget(icons.ActionStore)
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
 	iconNetworkUsage  = wdk.RequireIconWidget(icons.EditorInsertChart)
 	iconStatistics    = wdk.RequireIconWidget(icons.EditorInsertChart)
@@ -106,11 +113,15 @@ var (
 	iconOpenInNew     = wdk.RequireIconWidget(icons.ActionOpenInNew)
 	iconOpenInBrowser = wdk.RequireIconWidget(icons.ActionOpenInBrowser)
 	iconPalette       = wdk.RequireIconWidget(icons.ImagePalette)
+	iconThumbUp       = wdk.RequireIconWidget(icons.ActionThumbUp)
+	iconThumbDown     = wdk.RequireIconWidget(icons.ActionThumbDown)
 	iconPrivacy       = wdk.RequireIconWidget(icons.ActionLock)
 	iconSecretKey     = wdk.RequireIconWidget(icons.CommunicationVPNKey)
 	iconPower         = wdk.RequireIconWidget(icons.DeviceBatteryStd)
 	iconGraphics      = wdk.RequireIconWidget(icons.HardwareMemory)
 	iconNotifications = wdk.RequireIconWidget(icons.SocialNotifications)
+	iconPlayCircle    = wdk.RequireIconWidget(icons.AVPlayCircleOutline)
+	iconWidgets       = wdk.RequireIconWidget(icons.DeviceWidgets)
 	iconIntegrations  = wdk.RequireIconWidget(icons.ActionSettingsInputComponent)
 	iconAddAccount    = wdk.RequireIconWidget(icons.SocialPersonAdd)
 	iconLogOut        = wdk.RequireIconWidget(icons.ActionExitToApp)
@@ -259,6 +270,15 @@ func iconQRCode(gtx layout.Context, c token.MatColor) layout.Dimensions {
 // iconWallet is Telegram Desktop's Money / Wallet menu icon: an outlined
 // diamond with a four-point sparkle inside, drawn on the 24x24 icon grid.
 func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
+	return drawWalletGem(gtx, c, false)
+}
+
+// walletGem is the solid version used in prices and on collectible covers.
+func walletGem(gtx layout.Context, c token.MatColor) layout.Dimensions {
+	return drawWalletGem(gtx, c, true)
+}
+
+func drawWalletGem(gtx layout.Context, c token.MatColor, filled bool) layout.Dimensions {
 	side := gtx.Constraints.Min.X
 	if side == 0 {
 		side = gtx.Dp(24)
@@ -281,19 +301,24 @@ func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
 	diamond.LineTo(pt(4.9, 5.7))
 	diamond.QuadTo(pt(5.5, 4.8), pt(6.6, 4.8))
 	diamond.Close()
-	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: diamond.End(), Width: 1.8 * u}.Op())
+	if !filled {
+		paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: diamond.End(), Width: 1.8 * u}.Op())
+		diamond.Begin(gtx.Ops)
+	}
 
 	// Four-point sparkle inside the gem.
 	cx, cy, r := float32(13.6), float32(10.8), float32(3.1)
-	var star clip.Path
-	star.Begin(gtx.Ops)
-	star.MoveTo(pt(cx, cy-r))
-	star.QuadTo(pt(cx, cy), pt(cx+r, cy))
-	star.QuadTo(pt(cx, cy), pt(cx, cy+r))
-	star.QuadTo(pt(cx, cy), pt(cx-r, cy))
-	star.QuadTo(pt(cx, cy), pt(cx, cy-r))
-	star.Close()
-	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: star.End()}.Op())
+	if filled {
+		cx, r = 12, 4.5
+	}
+	// Wind the inner path backwards to cut it out of the solid diamond.
+	diamond.MoveTo(pt(cx, cy-r))
+	diamond.QuadTo(pt(cx, cy), pt(cx-r, cy))
+	diamond.QuadTo(pt(cx, cy), pt(cx, cy+r))
+	diamond.QuadTo(pt(cx, cy), pt(cx+r, cy))
+	diamond.QuadTo(pt(cx, cy), pt(cx, cy-r))
+	diamond.Close()
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: diamond.End()}.Op())
 
 	return layout.Dimensions{Size: image.Pt(side, side)}
 }

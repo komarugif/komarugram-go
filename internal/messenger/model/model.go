@@ -46,7 +46,7 @@ type Preview struct {
 	// or what a dice message carries when Media is empty.
 	Media string `json:",omitempty"`
 	Emoji string `json:",omitempty"`
-	// Title is a poll's question or a checklist's title, which a list
+	// Title is a voice transcript, poll question or checklist title, which a list
 	// shows in place of Media's word, after the mini icon of its kind; of
 	// music, the track's name, which it shows after Media's word.
 	Title string `json:",omitempty"`
@@ -244,9 +244,13 @@ type Profile struct {
 	DC        int
 	FirstName string
 	LastName  string
-	Username  string
-	Phone     string
-	Bio       string
+	// Username is the one the account is shown by: its first active one.
+	Username string
+	// EditableUsername is the one the account itself chose and may change,
+	// empty without one: Username may be a collectible one in its stead.
+	EditableUsername string
+	Phone            string
+	Bio              string
 	// Badges are the marks beside the account's name.
 	Badges
 }

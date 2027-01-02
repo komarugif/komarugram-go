@@ -352,7 +352,7 @@ func (p *secretPage) selectPage(a *App) {
 }
 
 func (p *secretPage) busy(a *App) bool {
-	if a.chatDialogShown() || a.chats != nil && a.chats.menu.open {
+	if a.chatDialogShown() || a.chats != nil && (a.chats.menu.open || a.chats.selection.active()) {
 		// Over the list beside the chat: Escape is theirs.
 		return true
 	}
@@ -426,6 +426,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		h.secret = p
 		h.images = &a.images
 		h.kind = model.KindSecret
+		h.canPlain = true
 		h.setTouch(&a.touch)
 		h.media.SetPrivate()
 		if a.window != nil {

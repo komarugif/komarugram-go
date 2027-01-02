@@ -23,6 +23,9 @@ type imageOps struct {
 	entries    map[image.Image]imageTexture
 	colored    map[coloredKey]cachedImage
 	blurred    map[image.Image]cachedImage
+	// backdrops are the pictures under media narrower than their tiles.
+	backdrops map[backdropKey]cachedImage
+	sides     map[sidesKey]pictureSides
 	// emoji are the media of the custom emoji drawn: see emojiMessage.
 	emoji map[emojiSize]model.Message
 }
@@ -127,7 +130,9 @@ func (c *imageOps) Op(im image.Image) paint.ImageOp {
 
 // Release forgets every image, so that a hidden window keeps no pixels
 // alive through its texture handles.
-func (c *imageOps) Release() { c.entries, c.colored, c.blurred, c.emoji = nil, nil, nil, nil }
+func (c *imageOps) Release() {
+	c.entries, c.colored, c.blurred, c.backdrops, c.sides, c.emoji = nil, nil, nil, nil, nil, nil
+}
 func (c *imageOps) EndFrame() {
 	for im, texture := range c.entries {
 		if texture.seen+1 < c.generation {
@@ -142,6 +147,16 @@ func (c *imageOps) EndFrame() {
 	for im, blurred := range c.blurred {
 		if blurred.seen+1 < c.generation {
 			delete(c.blurred, im)
+		}
+	}
+	for key, backdrop := range c.backdrops {
+		if backdrop.seen+1 < c.generation {
+			delete(c.backdrops, key)
+		}
+	}
+	for key, sides := range c.sides {
+		if sides.seen+1 < c.generation {
+			delete(c.sides, key)
 		}
 	}
 }

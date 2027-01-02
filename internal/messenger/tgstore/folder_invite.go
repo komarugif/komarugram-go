@@ -32,7 +32,7 @@ func folderInviteError(err error) error {
 // inviteFolder also handles a link opened before the account loaded its filters.
 func (s *Store) inviteFolder(ctx context.Context, api *tg.Client, id int64, added []int64) (model.Folder, error) {
 	find := func() (model.Folder, bool) {
-		for _, f := range s.Folders() {
+		for _, f := range s.allFolders() {
 			if f.ID != id || !f.Shared {
 				continue
 			}

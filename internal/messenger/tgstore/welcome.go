@@ -75,7 +75,9 @@ func (s *Store) WelcomeMessages(ctx context.Context, chat int64) (model.WelcomeL
 			continue
 		}
 		seen[d.ID] = true
-		raw := &tg.Message{FromID: d.FromID, PeerID: outgoingPeer(p), Out: d.Out, Date: d.Date, Message: d.Message, Entities: d.Entities, Media: d.Media, Noforwards: d.Noforwards, InvertMedia: d.InvertMedia}
+		raw := &tg.Message{FromID: d.FromID, PeerID: outgoingPeer(p), Out: d.Out, Date: d.Date, Message: d.Message, Entities: d.Entities,
+			Transcribed: d.Transcribed, TranscriptionTimestamps: d.TranscriptionTimestamps,
+			Media: d.Media, Noforwards: d.Noforwards, InvertMedia: d.InvertMedia}
 		if rich, ok := d.GetRichMessage(); ok {
 			raw.SetRichMessage(rich)
 		}

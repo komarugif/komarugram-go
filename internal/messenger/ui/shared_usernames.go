@@ -22,9 +22,10 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// linksEditor is the edit of the links of the chat whose info is open — the
-// order its usernames show in, and which of them are active — as Telegram
-// Desktop's Links order has it in the channel's settings. The chip list of
+// linksEditor is the edit of the links of the chat whose info is open, or of
+// the account itself — the order its usernames show in, and which of them are
+// active — as Telegram Desktop's Links order has it in the channel's settings,
+// and in the username's of the account. The chip list of
 // the usernames gets an edit button at its end when the account may change
 // them; while it edits, a tap on a chip activates or deactivates the link,
 // a drag puts it in another place, and the done button saves what changed.
@@ -32,8 +33,9 @@ type linksEditor struct {
 	// manager changes the links of a chat whose info the account may
 	// edit; nil when the store does not, and the button never comes.
 	manager model.ChatUsernameManager
-	// editing is set while the links are edited.
-	editing bool
+	// editing is set while the links are edited, and bot when they are a
+	// bot's, whose own username may be switched off too.
+	editing, bot bool
 	// links are the usernames as they are edited: the active ones in
 	// their order first, the inactive ones after them.
 	links []model.Username
@@ -56,15 +58,16 @@ type linkMotion struct {
 	x, y wdk.FloatTween
 }
 
-// linksShown includes inactive collectibles assigned to a channel the account owns.
+// linksShown includes inactive collectibles assigned to the account, or to a
+// channel or a bot it owns.
 func (p *chatInfo) linksShown() bool {
-	return p.links.manager != nil && p.profile.ManageUsernames && p.channelLike() &&
+	return p.links.manager != nil && p.profile.ManageUsernames &&
 		slices.ContainsFunc(p.profile.Usernames, func(u model.Username) bool { return u.Collectible })
 }
 
 // beginLinks opens the edit of the links, from the profile as it is.
 func (p *chatInfo) beginLinks() {
-	p.links.editing = true
+	p.links.editing, p.links.bot = true, p.chat.Kind == model.KindBot
 	p.links.positions = make(map[string]*linkMotion)
 	p.links.front = ""
 	p.links.links = slices.Clone(p.profile.Usernames)
@@ -171,12 +174,16 @@ func linksErrorText(err error, l localization.Catalog) string {
 }
 
 // toggleLink turns the link named around: one that is not active goes after
-// the active ones, one that is goes after every link. The channel's own
-// username stays as it is, as Telegram has it unchangeable here.
+// the active ones, one that is goes after every link. The username chosen by
+// the owner stays as it is, as Telegram has it unchangeable here; but a bot's,
+// which may give way to a collectible one.
 func (e *linksEditor) toggleLink(name string) {
 	links := e.links
 	i := slices.IndexFunc(links, func(u model.Username) bool { return u.Name == name })
-	if i < 0 || !links[i].Collectible {
+	if i < 0 {
+		return
+	}
+	if !links[i].Collectible && !(e.bot && slices.ContainsFunc(links, func(u model.Username) bool { return u.Collectible && u.Active })) {
 		return
 	}
 	u := links[i]

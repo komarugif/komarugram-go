@@ -262,6 +262,9 @@ func (c *conversation) touchDrafts(chat int64, top int) {
 // of a chat's, and a thread's own. The caller holds c.mu.
 func (c *conversation) draftMessages(chat int64) []model.Message {
 	real, root := c.threadChat(chat)
+	if t := c.threads[chat]; t != nil && t.pins != 0 {
+		return nil
+	}
 	var drafts []*streamedDraft
 	for _, d := range c.drafts.byID {
 		if d.chat == real && (!isThread(chat) || d.top == root) {

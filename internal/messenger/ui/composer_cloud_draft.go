@@ -103,12 +103,27 @@ func (c *messageComposer) moveGroupDraft(from int64, to model.Chat) {
 
 // dropDraft empties chat's field, whose chat is gone: what was begun in it is
 // not kept.
-func (c *messageComposer) dropDraft(chat int64) {
-	if d := c.drafts[chat]; d != nil && !d.sending {
+func (c *messageComposer) dropDraft(chat int64) { c.liftDraft(chat) }
+
+// liftDraft is dropDraft that hands over what was in the field, nil for
+// nothing: putDraft puts it back when the chat is there again.
+func (c *messageComposer) liftDraft(chat int64) *messageDraft {
+	d := c.drafts[chat]
+	if d != nil && d.sending {
+		d = nil
+	}
+	if d != nil {
 		delete(c.drafts, chat)
 	}
 	if c.chat == chat {
 		// The next chat's field is taken without keeping this one's.
 		c.chat = 0
+	}
+	return d
+}
+
+func (c *messageComposer) putDraft(chat int64, d *messageDraft) {
+	if c.drafts[chat] == nil {
+		c.drafts[chat] = d
 	}
 }

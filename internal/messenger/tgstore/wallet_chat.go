@@ -291,7 +291,9 @@ func (s *Store) submitChatWalletTransfer(ctx context.Context, api *tg.Client, us
 	return sponsored, nil
 }
 
-func chatWalletSendReady(ctx context.Context, engine *wallet.Engine) error {
+func chatWalletSendReady(ctx context.Context, engine interface {
+	ResolveChatTransfer(context.Context) (wallet.SendStatus, error)
+}) error {
 	state, err := engine.ResolveChatTransfer(ctx)
 	if err != nil {
 		return err

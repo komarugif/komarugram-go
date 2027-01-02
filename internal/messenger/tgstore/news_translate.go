@@ -14,6 +14,14 @@ import (
 // newsTranslateBatch is how many posts one feed.translatePosts takes.
 const newsTranslateBatch = 20
 
+// NewsTranslationAccess implements model.NewsTranslator by the keys of the
+// client's configuration both official clients read.
+func (s *Store) NewsTranslationAccess() (posts, channels bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.me.Premium || s.newsTranslation.posts, s.me.Premium || s.newsTranslation.channels
+}
+
 // TranslateNewsPosts translates posts with feed.translatePosts, which
 // reads them by their channel and id, as Telegram's clients translate
 // For You; a channel the user is not in is translated too. Up to 20

@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gotd/td/bin"
@@ -97,7 +98,9 @@ func (s *Store) Freeze() model.Freeze {
 // Middleware reads the client configuration again when Telegram refuses a
 // request with FROZEN_METHOD_INVALID and the account is not known to be
 // frozen: the account was frozen since the configuration was read. It also
-// notes the requests that show the account online, for Ghost to take back.
+// notes the requests that show the account online, for Ghost to take back,
+// those refused for the account's SIM card (sim_bind.go), and the channels a
+// difference names as gone on (top_hint.go).
 func (s *Store) Middleware() telegram.Middleware {
 	return telegram.MiddlewareFunc(func(next tg.Invoker) telegram.InvokeFunc {
 		return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
@@ -105,12 +108,22 @@ func (s *Store) Middleware() telegram.Middleware {
 			if online {
 				s.holdOffline()
 			}
-			err := next.Invoke(ctx, input, output)
+			err := simRefusal(next.Invoke(ctx, input, output))
+			if err == nil {
+				s.seeDifference(ctx, output)
+			}
 			if err == nil && online {
 				s.wentOnline()
 			}
 			if tgerr.Is(err, "FROZEN_METHOD_INVALID") {
 				go s.frozenMethod()
+			}
+			if _, asks := input.(*tg.AccountGetSimBindStateRequest); !asks {
+				if errors.Is(err, model.ErrSimPaused) {
+					s.goCheckSim(true)
+				} else if errors.Is(err, model.ErrSimLimited) {
+					s.goCheckSim(false)
+				}
 			}
 			return err
 		}

@@ -19,6 +19,51 @@ func profileGift(id int64, pinned bool) tg.SavedStarGift {
 		Attributes: []tg.StarGiftAttributeClass{&tg.StarGiftAttributeModel{Name: "Model", Document: doc, Rarity: &tg.StarGiftAttributeRarity{Permille: 10}}}}}
 }
 
+// The wallet that owns the name is independent of the peer it is linked to.
+// A black backdrop is distinct from an absent one.
+func TestCollectibleUsername(t *testing.T) {
+	s := testStore(t)
+	info := &tg.FragmentCollectibleInfo{PurchaseDate: 123, Currency: "USD", Amount: 687, CryptoCurrency: "TON", CryptoAmount: 10_000_000_000}
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.FragmentGetCollectibleInfoRequest)
+		if !ok || r.Collectible.(*tg.InputCollectibleUsername).Username != "anna" {
+			t.Fatalf("unexpected request %+v", in)
+		}
+		return info, nil
+	})
+	read := func() model.CollectibleUsername {
+		t.Helper()
+		u, err := s.CollectibleUsername(t.Context(), "anna")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if _, ok := s.CachedCollectibleBackdrop(t.Context(), "anna"); ok {
+		t.Fatal("an unseen username has a cached backdrop")
+	}
+	if u := read(); u.Backdrop != nil || u.OwnerAddress != "" || u.Bought.Unix() != 123 || u.Amount != 687 {
+		t.Fatalf("without optional fields: %+v", u)
+	}
+	if b, ok := s.CachedCollectibleBackdrop(t.Context(), "Anna"); !ok || b != nil {
+		t.Fatal("a known default backdrop was lost")
+	}
+	info.SetAssignedTo(&tg.PeerUser{UserID: 5})
+	info.SetOwnerAddress("owner.ton")
+	info.SetBackdrop(tg.ShareThemeBackdropOption{CenterColor: -1, EdgeColor: 0, PatternColor: 0x123456, TextColor: 0xabcdef})
+	want := model.CollectibleBackdrop{CenterColor: 0xffffff, PatternColor: 0x123456, TextColor: 0xabcdef}
+	if u := read(); u.OwnerAddress != "owner.ton" || u.Backdrop == nil || *u.Backdrop != want {
+		t.Fatalf("with optional fields: %+v, colors %+v", u, u.Backdrop)
+	}
+	s.history.api = nil
+	if b, ok := s.CachedCollectibleBackdrop(t.Context(), "ANNA"); !ok || b == nil || *b != want {
+		t.Fatalf("updated colors offline: %+v, found %t", b, ok)
+	}
+	if _, ok := s.CachedCollectibleBackdrop(t.Context(), "another"); ok {
+		t.Fatal("another username used the cached backdrop")
+	}
+}
+
 // A user's profile: the usernames that are collectible, the cover of the
 // gift the emoji status is, the gifts pinned but that one, and the channel
 // with its subscribers and its post; offline, the one kept.

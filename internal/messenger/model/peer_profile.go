@@ -15,7 +15,8 @@ type PeerProfile struct {
 	// order first, the inactive ones after them; the inactive are seen only
 	// by whoever may change them, as the order of links to put right.
 	Usernames []Username
-	// ManageUsernames is set for the account itself and channels it owns.
+	// ManageUsernames is set for the account itself, and the channels,
+	// groups and bots it owns.
 	ManageUsernames bool
 	// Cover is the background behind the avatar and the name.
 	Cover ProfileCover
@@ -51,10 +52,13 @@ type PeerProfile struct {
 const MaxCoverGifts = 6
 
 // WalletCard is a user's wallet card, as Telegram publishes it on their
-// profile: its balance is in nanograms.
+// profile: its amounts are in nanograms.
 type WalletCard struct {
 	Address string
 	Balance uint64
+	// Staked is what is in Gram staking beside the balance, and
+	// MonthlyProfit what a month adds to it; 0 when there is none.
+	Staked, MonthlyProfit uint64
 }
 
 // Username is one of a chat's usernames, without "@".
@@ -96,11 +100,19 @@ type PersonalChannel struct {
 	Date     time.Time
 }
 
-// CollectibleUsername is how a collectible username was bought, as
-// fragment.getCollectibleInfo tells.
+// CollectibleBackdrop holds the four RGB colors of a collectible username.
+type CollectibleBackdrop struct {
+	CenterColor, EdgeColor, PatternColor, TextColor uint32
+}
+
+// CollectibleUsername is what fragment.getCollectibleInfo tells about a name.
 type CollectibleUsername struct {
 	Username string
-	Bought   time.Time
+	// The wallet that owns the name can differ from the profile using it.
+	// Both the address and the cover colors are optional.
+	OwnerAddress string
+	Backdrop     *CollectibleBackdrop
+	Bought       time.Time
 	// Amount is the price in Currency's smallest units (cents of "USD"),
 	// CryptoAmount in CryptoCurrency's ("TON": a billionth of one).
 	Currency       string
@@ -109,6 +121,45 @@ type CollectibleUsername struct {
 	CryptoAmount   int64
 	// URL is the username's page on Fragment.
 	URL string
+	// Mine is set when the wallet that owns the name is the account's own
+	// in Telegram: it may link the name then.
+	Mine bool
+	// LinkedTo is the chat the name leads to, nil for none or for one that
+	// Telegram does not tell; LinkedToWallet is set when it leads to the
+	// account's wallet too, through TON DNS.
+	LinkedTo       *Chat
+	LinkedToWallet bool
+	// BotsAllowed is set once the one-time fee for the name to lead to the
+	// account's bots was paid.
+	BotsAllowed bool
+}
+
+// Reasons Telegram has not to link a collectible username.
+var (
+	// ErrUsernameNotOwned: the name left the account's wallet.
+	ErrUsernameNotOwned = errors.New("profile: the username is not in the account's wallet")
+	// ErrUsernameNoWallet: the account has no wallet in Telegram.
+	ErrUsernameNoWallet = errors.New("profile: the account has no wallet")
+	// ErrUsernameFee: Telegram asks for a payment first. Nothing was paid.
+	ErrUsernameFee = errors.New("profile: linking the username takes a payment")
+)
+
+// UsernameTarget is a chat of the account's that a collectible username can
+// lead to, with the username it has by now.
+type UsernameTarget struct {
+	Chat     Chat
+	Username string
+}
+
+// UsernameLinker links the collectible usernames in the account's wallet, as
+// Telegram Desktop's "Link to" does.
+type UsernameLinker interface {
+	// UsernameTargets are the public channels and groups the account owns,
+	// and its bots.
+	UsernameTargets(ctx context.Context) ([]UsernameTarget, error)
+	// LinkUsername makes username lead to chat, the account itself or one
+	// of UsernameTargets, in place of what it led to. It never pays.
+	LinkUsername(ctx context.Context, username string, chat int64) error
 }
 
 // ErrUsernamesTooMany is Telegram's refusal to activate another username:
@@ -118,8 +169,8 @@ var ErrUsernamesTooMany = errors.New("profile: too many usernames are active")
 // MaxActiveUsernames is how many usernames a chat may have active at once.
 const MaxActiveUsernames = 10
 
-// ChatUsernameManager changes the usernames of a chat whose info the
-// account may edit, as Telegram Desktop's Links order does: Fragment's
+// ChatUsernameManager changes the usernames of the account itself, or of a
+// chat whose info it may edit, as Telegram Desktop's Links order does: Fragment's
 // collectible usernames are the chat's links once they are activated.
 type ChatUsernameManager interface {
 	// ToggleChatUsername makes username of chat active or not, as
@@ -137,6 +188,9 @@ type PeerProfileSource interface {
 	// CachedPeerProfile is the profile of chat known last, without asking
 	// Telegram: quick enough to show it at once.
 	CachedPeerProfile(chat int64) (PeerProfile, bool)
+	// CachedCollectibleBackdrop reads only the colors of the last successful
+	// lookup. A nil backdrop with ok set means Telegram used the default.
+	CachedCollectibleBackdrop(ctx context.Context, username string) (backdrop *CollectibleBackdrop, ok bool)
 	// CollectibleUsername tells how the collectible username was bought.
 	CollectibleUsername(ctx context.Context, username string) (CollectibleUsername, error)
 }

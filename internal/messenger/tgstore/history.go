@@ -33,7 +33,9 @@ import (
 )
 
 type peerRecord struct {
-	Migrated   bool `json:",omitempty"`
+	Migrated bool `json:",omitempty"`
+	// Forbidden: a channel the account lost.
+	Forbidden  bool `json:",omitempty"`
 	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
 	ID, Hash   int64
 	Kind       string
@@ -87,6 +89,7 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	BoostLevel            int                    `json:",omitempty"`
 	PaidMessagesAvailable bool                   `json:",omitempty"`
 	CanSetStickers        bool                   `json:",omitempty"`
 	EmojiSet              *model.GroupStickerSet `json:",omitempty"`
@@ -97,6 +100,7 @@ type peerRights struct {
 	GroupDefaultsUntil                    int               `json:",omitempty"`
 	GroupDefaults                         model.Restriction `json:",omitempty"`
 	TagBlocked                            bool              `json:",omitempty"`
+	PinBlocked                            bool              `json:",omitempty"`
 	InviteBlocked                         bool              `json:",omitempty"`
 	Megagroup, Forum, InfoBlocked         bool              `json:",omitempty"`
 	HasGeo, ForumTabs, ForumSidebar       bool              `json:",omitempty"`
@@ -162,6 +166,9 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	topFetch topFetch
+	// withheld is what was deleted and may still be undone: see withhold.go.
+	withheld   model.Withholding
 	ephemeral  ephemeralState
 	manageView map[int64]memberAccess
 	manageRev  map[int64]uint64
@@ -201,6 +208,8 @@ type conversation struct {
 	// epochs count the times a chat's history was started again at another
 	// message (see Reveal); a page asked for in an earlier epoch is dropped.
 	epochs map[int64]uint64
+	// forbidden counts the channels lost (peerRecord.Forbidden).
+	forbidden uint64
 	// reveals are the messages the next history of a chat opens at.
 	reveals map[int64]model.MessageID
 	views   map[int64]model.Viewport
@@ -212,10 +221,11 @@ type conversation struct {
 	deleted        map[model.MessageKey]bool
 	generation     uint64
 	// cleared are the chats whose histories were cleared: see historyCleared.
-	cleared map[int64]clearedHistory
-	wg      sync.WaitGroup
-	saves   chan viewSave
-	closing bool
+	cleared        map[int64]clearedHistory
+	deletedThrough map[deletionScope]int
+	wg             sync.WaitGroup
+	saves          chan viewSave
+	closing        bool
 	// watch polls the channels on screen that push no updates.
 	watch channelPolls
 	// threads are the discussions of channel posts, by their chat ids, and
@@ -226,6 +236,11 @@ type conversation struct {
 	lookups map[model.MessageKey]*lookup
 	// pinned are the chats' pinned messages.
 	pinned map[int64]*pinned
+	// pinLists are the lists of pinned messages opened, threads, by the chat
+	// or the topic they are of.
+	pinLists map[int64]int64
+	// pinQueue is what is to be pinned and unpinned.
+	pinQueue pinQueue
 	// forums are the topics of the forums opened.
 	forums map[int64]*forum
 	// live are the chats whose newest span (historycache.Span) reaches
@@ -317,10 +332,14 @@ func (s *Store) Configure(ctx context.Context, account, path string, p *security
 	if err := s.configureCache(ctx, account, path, p); err != nil {
 		return err
 	}
+	s.restoreTrialBalance(ctx)
 	if err := s.restoreMediaTimers(ctx); err != nil {
 		return err
 	}
 	if err := s.restoreOutgoing(ctx); err != nil {
+		return err
+	}
+	if err := s.restorePins(ctx); err != nil {
 		return err
 	}
 	return s.restoreLocalCollections(ctx)
@@ -452,6 +471,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 }
 func (s *Store) Close() (err error) {
 	s.stopOutgoing()
+	s.stopPins()
 	s.stopOffline()
 	c := s.history
 	c.mu.Lock()
@@ -574,6 +594,8 @@ func (s *Store) updateConfig() updates.Config {
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
+			// So is the chat's last message: no update brings it.
+			s.fetchTops([]int64{chat}, true)
 		}}
 }
 
@@ -743,7 +765,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Migrated: c.peers[key].Migrated, Metadata: c.peers[key].Metadata})
 		case *tg.ChannelForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
-			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
+			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Forbidden: true, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
 		case *tg.Channel:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			p, ok := c.peers[key]
@@ -769,6 +791,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				p.Color = colorOf(color)
 			} else if !ch.Min {
 				p.Color = nil
+			}
+			if level, ok := ch.GetLevel(); ok {
+				p.Rights.BoostLevel = level
 			}
 			p.rememberChannelMetadata(ch)
 			if !ch.Min && !ch.StoriesHiddenMin {
@@ -917,7 +942,7 @@ func (s *Store) OpenChat(chat int64) {
 func (s *Store) unreadView(chat int64, ask bool) (model.Viewport, bool) {
 	var read model.MessageID
 	unread := false
-	for _, ch := range s.FolderDialogs() {
+	for _, ch := range s.allDialogs() {
 		if ch.ID == chat && ch.Unread > 0 {
 			read, unread = ch.ReadInbox, true
 		}
@@ -1068,6 +1093,7 @@ func (s *Store) History(chat int64) model.History {
 	if h := c.histories[chat]; h != nil {
 		out := *h
 		out.Messages = c.shownMessages(chat, h)
+		c.withhold(chat, &out, true)
 		return out
 	}
 	return model.History{LoadingOlder: true}
@@ -1197,9 +1223,14 @@ func (s *Store) page(chat int64, dir int) {
 func (s *Store) resync(chat int64) {
 	c := s.history
 	c.mu.Lock()
+	c.missedPins(chat)
 	var ids, empty []int64
 	dropped := false
 	for id, h := range c.histories {
+		if t := c.threads[id]; t != nil && t.pins != 0 {
+			// It follows the pinned messages, asked for again.
+			continue
+		}
 		if isThread(id) {
 			if group, _ := c.threadChat(id); chat == 0 || group == chat {
 				if c.missedInThread(id, h) {
@@ -1391,6 +1422,9 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 	}
 	if e != nil {
 		trace.note("messages.getHistory offset=%d add=%d failed: %v; %d from the cache instead", req.OffsetID, req.AddOffset, e, len(cached))
+		if tgerr.Is(e, "CHANNEL_PRIVATE") {
+			c.channelLost(chat)
+		}
 		if len(cached) > 0 {
 			s.finishPageAt(epoch, chat, dir, cached, true, nil, start)
 		} else if left := s.keptOfGone(ctx, epoch, chat, dir, e); len(left) > 0 {
@@ -1857,7 +1891,7 @@ func (s *Store) finishPageAt(epoch uint64, chat int64, dir int, msgs []model.Mes
 				merged[m.Key.MessageID] = m
 			}
 			for _, m := range msgs {
-				gone := c.deleted[m.Key] || m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]
+				gone := c.deletedByRange(m) || c.deleted[m.Key] || m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]
 				// A message kept deleted stays, as its tombstone keeps
 				// Telegram's version of it out.
 				if (!gone || m.Deleted) && (len(generation) == 0 || c.touched[m.Key] <= generation[0]) {
@@ -2083,7 +2117,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		s.applyWebMShape(ctx, m.Media)
 		refs, inlines := messageRefs(r, m, ref)
 		c.mu.Lock()
-		if c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
+		if c.deletedByRange(m) || c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
 			c.mu.Unlock()
 			continue
 		}
@@ -2266,6 +2300,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setTopicReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.TopMsgID, u.ReadMaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
+		case *tg.UpdateUserName:
+			s.setOwnUsernames(&tg.User{ID: u.UserID, Usernames: u.Usernames})
 		case *tg.UpdatePrivacy:
 			s.notePrivacyChanges(updatedPrivacyKey(u.Key))
 		// The picker's catalogues are asked for again, with their hashes.
@@ -2297,6 +2333,13 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.noteEdit(u.Message)
 		case *tg.UpdateDeleteMessages:
 			ids = u.Messages
+		case *tg.UpdateDeleteMessagesUpTo:
+			if u.TopMsgID == 0 {
+				s.dropHints(peerID(u.Peer), func(id model.MessageID) bool { return int(id) <= u.MaxID })
+			}
+			if err := s.deleteUpTo(ctx, peerID(u.Peer), u.TopMsgID, u.MaxID); err != nil {
+				return err
+			}
 		case *tg.UpdateChannelAvailableMessages:
 			// The account cleared a supergroup's history elsewhere.
 			if e := s.clearJournalHistory(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID, false); e != nil {
@@ -2306,6 +2349,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.adminChanged(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}))
 			ids = u.Messages
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+		case *tg.UpdateTranscribedAudio:
+			s.applyTranscription(u)
 		case *tg.UpdateMessageReactions:
 			s.applyReactions(peerID(u.Peer), u.MsgID, u.Reactions)
 			s.noteReaction(peerID(u.Peer), u.MsgID, u.Reactions)
@@ -2366,6 +2411,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			}
 		}
 		if len(ids) > 0 {
+			s.dropHints(chat, func(id model.MessageID) bool { return slices.Contains(ids, int(id)) })
 			tops, e := s.deleteFromUpdate(ctx, chat, ids)
 			if e != nil {
 				return e
@@ -2576,11 +2622,17 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 			// A message the history showed and marked read in the meantime,
 			// between the newest message and its count here, is read: it is
 			// looked up under s.mu, which MarkRead takes after it marks.
-			if merged.isNew && !m.Outgoing && m.Key.MessageID > s.readUpTo(m.Key.ChatID) {
+			// So is one read on another device, where that was told first
+			// (hintRead).
+			if merged.isNew && !m.Outgoing && m.Key.MessageID > max(s.readUpTo(m.Key.ChatID), chats[i].ReadInbox) {
 				chats[i].Unread++
 			}
+			hint, hinted := s.liftHint(&chats[i])
 			if !m.Date.Before(chats[i].LastTime) {
 				updatePreview(&chats[i], m)
+			}
+			if hinted && m.Key.MessageID < hint.id {
+				s.layHint(&chats[i], hint)
 			}
 			chat = chats[i]
 			found = true
@@ -2609,6 +2661,7 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 // the chats whose last message was among them, with that message's ID.
 // A zero chat means IDs shared by private chats and basic groups.
 func (s *Store) deleteMessages(ctx context.Context, chat int64, ids []int) (map[int64]int, error) {
+	s.unpinDeleted(ctx, chat, ids)
 	return s.dropMessages(ctx, chat, ids, true)
 }
 
@@ -2772,11 +2825,15 @@ func (s *Store) replacePreview(chat int64, top int, items []model.Message) int {
 		if chats[i].ID != chat {
 			continue
 		}
+		hint, hinted := s.liftHint(&chats[i])
 		if len(items) > 0 {
 			chats[i].Last, chats[i].LastTime = albumPreview(items, chats[i].Kind == model.KindGroup), items[len(items)-1].Date
 		} else {
 			// The time keeps the chat's place in the list.
 			chats[i].Last = model.Preview{}
+		}
+		if hinted {
+			s.layHint(&chats[i], hint)
 		}
 	}
 	s.chats = chats
@@ -3023,12 +3080,13 @@ func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) 
 		return model.History{LoadingOlder: true}, false
 	}
 	out := *h
-	changed := revision == 0 || revision != h.Revision
+	changed := revision == 0 || revision != c.withheld.Revision(h.Revision)
 	if changed {
 		out.Messages = append(c.shownMessages(chat, h), c.draftMessages(chat)...)
 	} else {
 		out.Messages = nil
 	}
+	c.withhold(chat, &out, changed)
 	return out, changed
 }
 

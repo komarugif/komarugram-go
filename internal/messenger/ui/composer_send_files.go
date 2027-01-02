@@ -660,6 +660,8 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 				tabbed = tabs && sendfiles.HasDocumentsOption(files)
 				if len(b.files) == 0 {
 					b.modal.Close()
+				} else {
+					c.fileRemoved(p, f, i, l)
 				}
 				break
 			}

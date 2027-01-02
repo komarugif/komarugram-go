@@ -409,7 +409,7 @@ func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 	// menus are clipped to the feed column and cannot reach the panel —
 	// they leave the webview alone.
 	visible := p.panelOpen && a.secrets.screen == "" && !p.preview.active && a.roundLayer.opacity == 0 && !a.dialogOver() && !a.chatDialogShown() &&
-		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown()
+		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown() && !a.translate.get.modal.Shown()
 	if site.visible != visible {
 		site.visible = visible
 		host.SetVisible(visible)

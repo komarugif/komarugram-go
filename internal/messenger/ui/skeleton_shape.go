@@ -43,6 +43,11 @@ const (
 // appendShape appends to out what a part of kind laid out at r shows: a
 // block, or, for text of profile t wrapped at width at, its lines.
 func appendShape(out []shapeBar, kind bubblePartKind, r image.Rectangle, t *textProfile, at int) []shapeBar {
+	if kind == partHead {
+		// A line of a name, or of a reply, as a line of text is.
+		pad := r.Dy() / 5
+		return append(out, shapeBar{rect: image.Rect(r.Min.X, r.Min.Y+pad, r.Max.X, r.Max.Y-pad), kind: barLine})
+	}
 	if kind != partText {
 		return append(out, shapeBar{rect: r, kind: barBlock})
 	}
@@ -74,6 +79,7 @@ type skeletonShape struct {
 	width  int
 	bubble image.Point
 	slot   int
+	under  int
 	bars   []shapeBar
 	barred bool
 }
@@ -98,7 +104,8 @@ func (p *chatPage) shapeOf(s skeletonRow, bars bool) (skeletonShape, bool) {
 		return skeletonShape{}, false
 	}
 	metric := unit.Metric{PxPerDp: float32(p.env.ScaleMilli) / 1000, PxPerSp: float32(p.env.TextScaleMilli) / 1000}
-	c := skeletonShape{width: p.env.WidthPx, slot: prof.bubble.slot, barred: bars}
+	c := skeletonShape{width: p.env.WidthPx, under: prof.bubble.under, barred: bars}
+	c.slot, _ = prof.bubble.besideAt(metric, p.env.WidthPx)
 	var out *[]shapeBar
 	if bars {
 		out = &c.bars
@@ -127,20 +134,20 @@ func (p *chatPage) resolveShape(gtx layout.Context, s skeletonRow) skeletonRow {
 		return s
 	}
 	if c, ok := p.shapeOf(s, wdk.AnimationEnabled(gtx, wdk.AnimationLoading)); ok {
-		s.bubble, s.slot, s.shape = c.bubble, c.slot, shapeProfile
+		s.bubble, s.slot, s.under, s.shape = c.bubble, c.slot, c.under, shapeProfile
 	}
 	return s
 }
 
 // drawBars draws in bubble, the skeleton of s, what it shows, in a tone of
-// col, while animations are on.
-func (p *chatPage) drawBars(gtx layout.Context, s skeletonRow, bubble image.Rectangle, col token.MatColor) {
+// col, while animations are on; false where it draws none.
+func (p *chatPage) drawBars(gtx layout.Context, s skeletonRow, bubble image.Rectangle, col token.MatColor) bool {
 	if !wdk.AnimationEnabled(gtx, wdk.AnimationLoading) {
-		return
+		return false
 	}
 	bars := p.skeletonBars(s)
 	if len(bars) == 0 {
-		return
+		return false
 	}
 	defer clip.Rect(bubble).Push(gtx.Ops).Pop()
 	line := col.SetOpacity(.1).AsNRGBA()
@@ -158,4 +165,5 @@ func (p *chatPage) drawBars(gtx layout.Context, s skeletonRow, bubble image.Rect
 			paint.FillShape(gtx.Ops, block, clip.UniformRRect(r, min(radius, r.Dy()/2)).Op(gtx.Ops))
 		}
 	}
+	return true
 }

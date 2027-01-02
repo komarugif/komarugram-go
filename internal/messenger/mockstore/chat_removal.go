@@ -64,10 +64,14 @@ func (s *Store) RemoveChat(ctx context.Context, plan model.RemovalPlan, choice m
 	s.History(chat)
 	s.mu.Lock()
 	h := s.histories[chat]
-	h.Messages, h.HasOlder, h.HasNewer = nil, false, false
+	// What came while a clearing could be undone stays.
+	h.Messages = slices.DeleteFunc(slices.Clone(h.Messages), func(m model.Message) bool {
+		return plan.UpTo == 0 || m.Key.MessageID <= plan.UpTo
+	})
+	h.HasOlder, h.HasNewer = false, false
 	h.Revision++
 	s.histories[chat] = h
-	s.setLast(chat, nil)
+	s.setLast(chat, h.Messages)
 	chats := slices.Clone(s.chats)
 	for i := range chats {
 		if chats[i].ID == chat {

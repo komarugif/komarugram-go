@@ -124,7 +124,7 @@ func (s *Store) MarkRead(chat int64, id model.MessageID, asked bool) {
 	}
 	// The messages read before: those after them up to id are read now.
 	prev, unread := s.readUpTo(chat), 0
-	for _, ch := range s.FolderDialogs() {
+	for _, ch := range s.allDialogs() {
 		if ch.ID == chat {
 			prev, unread = max(prev, ch.ReadInbox), ch.Unread
 		}

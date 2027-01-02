@@ -26,17 +26,28 @@ const folderChoiceRow = 48
 // chatFolderChoice belongs to the row which opened it, including when that
 // chat is different from the conversation currently open.
 type chatFolderChoice struct {
-	modal   modal
-	action  chatRowAction
-	chat    model.Chat
-	folders []model.Folder
-	list    scroll.List
-	rows    map[int64]*surface
-	cancel  surface
+	modal     modal
+	action    chatRowAction
+	chat      model.Chat
+	selection []model.Chat
+	folders   []model.Folder
+	list      scroll.List
+	rows      map[int64]*surface
+	cancel    surface
 }
 
 func (p *chatFolderChoice) open(chat model.Chat, action chatRowAction, folders []model.Folder, archive bool) {
+	p.selection = nil
 	p.chat, p.action = chat, action
+	p.show(folders, archive)
+}
+
+func (p *chatFolderChoice) openSelection(chats []model.Chat, folders []model.Folder, archive bool) {
+	p.selection, p.action = chats, chatRowAddFolder
+	p.show(folders, archive)
+}
+
+func (p *chatFolderChoice) show(folders []model.Folder, archive bool) {
 	p.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 	p.rows = make(map[int64]*surface)
 	p.refresh(folders, archive)
@@ -55,7 +66,11 @@ func (p *chatFolderChoice) refresh(folders []model.Folder, archive bool) {
 		if archive {
 			rules = rules.ForArchive()
 		}
-		if p.action == chatRowAddFolder && !rules.Contains(p.chat) || p.action == chatRowRemoveFolder && rules.CanRemoveChat(p.chat) {
+		if len(p.selection) > 0 {
+			if slices.ContainsFunc(p.selection, func(c model.Chat) bool { return !rules.Contains(c) }) {
+				p.folders = append(p.folders, f)
+			}
+		} else if p.action == chatRowAddFolder && !rules.Contains(p.chat) || p.action == chatRowRemoveFolder && rules.CanRemoveChat(p.chat) {
 			p.folders = append(p.folders, f)
 		}
 	}
@@ -66,6 +81,10 @@ func (p *chatFolderChoice) update(gtx layout.Context, m *chatRowMenu, chats []mo
 		return
 	}
 	c, ok := chatByID(chats, p.chat.ID)
+	if len(p.selection) > 0 {
+		ok = m.selection != nil && len(m.selection.ids) == len(p.selection) &&
+			!slices.ContainsFunc(p.selection, func(c model.Chat) bool { return !m.selection.ids[c.ID] })
+	}
 	if !ok || p.cancel.Clicked(gtx) {
 		p.modal.Close()
 		return
@@ -78,7 +97,11 @@ func (p *chatFolderChoice) update(gtx layout.Context, m *chatRowMenu, chats []mo
 			if p.action == chatRowRemoveFolder {
 				change = model.FolderRemoveChat
 			}
-			m.changeFolder(f, c, change, t, l)
+			if len(p.selection) > 0 {
+				m.selection.changeFolder(m, f, change)
+			} else {
+				m.changeFolder(f, c, change, t, l)
+			}
 			p.modal.Close()
 			return
 		}
@@ -107,7 +130,11 @@ func (p *chatFolderChoice) layout(gtx layout.Context, l localization.Catalog) {
 				}),
 				vspace(4),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.ChatTitle(p.chat), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+					title := l.ChatTitle(p.chat)
+					if len(p.selection) > 0 {
+						title = l.Count("chat_selection.selected", len(p.selection), nil)
+					}
+					return label(gtx, title, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -159,6 +186,7 @@ func (p *chatFolderChoice) row(gtx layout.Context, f *model.Folder) layout.Dimen
 func (p *chatFolderChoice) clear() {
 	p.modal.Hide()
 	p.chat = model.Chat{}
+	p.selection = nil
 	p.folders = nil
 	p.rows = nil
 }

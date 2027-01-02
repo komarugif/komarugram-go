@@ -71,10 +71,12 @@ func (s *translateStore) Translate(_ context.Context, _ int64, id model.MessageI
 	return to + ": " + text, nil
 }
 
-// The menu translates a message into the interface's language.
+// The menu translates a message into the interface's language, where it is.
 func TestTranslateMenu(t *testing.T) {
+	store := &translateStore{}
 	h := newMenuHarnessOn(t, nil, func(s *menuStore) model.ConversationStore {
-		return &translateStore{menuStore: s}
+		store.menuStore = s
+		return store
 	})
 	p := h.page
 	h.openMenu(4)
@@ -82,15 +84,25 @@ func TestTranslateMenu(t *testing.T) {
 		t.Fatal("the menu does not translate")
 	}
 	h.choose(actionTranslate)
-	deadline := time.Now().Add(5 * time.Second)
-	for !p.translation.loaded {
-		if time.Now().After(deadline) {
-			t.Fatal("the translation did not come")
-		}
-		time.Sleep(time.Millisecond)
-		h.frame()
+	shown := func() model.Message {
+		return p.messages[slices.IndexFunc(p.messages, func(m model.Message) bool { return m.Key.MessageID == 4 })]
 	}
-	if p.translation.result != "en: Message 4" {
-		t.Fatalf("translated %q", p.translation.result)
+	waitFor(t, "the translation", h.frame, func() bool { return shown().Translated == model.TranslationShown })
+	if shown().Text != "en: Message 4" {
+		t.Fatalf("translated %q", shown().Text)
+	}
+	// The same item of the menu gives the original back, and the translation
+	// again with nothing asked for.
+	h.openMenu(4)
+	if label := p.menuLabel(actionTranslate, localization.For("en")); label != localization.For("en").T("translate.show_original") {
+		t.Errorf("the menu of a message translated says %q", label)
+	}
+	h.choose(actionTranslate)
+	waitFor(t, "the original", h.frame, func() bool { return shown().Translated == 0 && shown().Text == "Message 4" })
+	h.openMenu(4)
+	h.choose(actionTranslate)
+	waitFor(t, "the translation again", h.frame, func() bool { return shown().Text == "en: Message 4" })
+	if len(store.asked) != 1 {
+		t.Errorf("Telegram was asked %v", store.asked)
 	}
 }

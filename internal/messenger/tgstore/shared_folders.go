@@ -128,7 +128,7 @@ func (s *Store) CheckFolderUpdates(ctx context.Context, f model.Folder) (model.F
 		o.byID = map[int64]folderOffer{}
 	}
 	for id := range o.byID {
-		if !slices.ContainsFunc(s.Folders(), func(folder model.Folder) bool { return folder.Shared && folder.ID == id }) {
+		if !slices.ContainsFunc(s.allFolders(), func(folder model.Folder) bool { return folder.Shared && folder.ID == id }) {
 			o.forget(id)
 		}
 	}
@@ -156,7 +156,7 @@ func (s *Store) ApplyFolderUpdates(ctx context.Context, f model.Folder, ids []in
 		offer.verify = false
 		o.byID[f.ID] = offer
 	}
-	if !ok || offer.err != nil || !slices.ContainsFunc(s.Folders(), func(cur model.Folder) bool { return cur.SameRules(f) }) {
+	if !ok || offer.err != nil || !slices.ContainsFunc(s.allFolders(), func(cur model.Folder) bool { return cur.SameRules(f) }) {
 		return model.ErrFolderConflict
 	}
 	if len(ids) == 0 {
@@ -337,7 +337,7 @@ func (s *Store) LeaveSharedFolder(ctx context.Context, f model.Folder, ids []int
 		})
 		err = errors.Join(err, ifRoom(s.persistDialogs(ctx)))
 	}
-	if slices.ContainsFunc(s.Folders(), func(cur model.Folder) bool { return cur.ID == f.ID }) {
+	if slices.ContainsFunc(s.allFolders(), func(cur model.Folder) bool { return cur.ID == f.ID }) {
 		err = errors.Join(err, s.loadDialogFilters(ctx, api, s.Me().ID))
 	}
 	if err != nil {

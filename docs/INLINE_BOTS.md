@@ -30,7 +30,9 @@ Sources read for the research:
 
 The TL types of inline mode in gotd v0.177.0 (layer 236, then in `go.mod`)
 were the same as tdesktop's layer 237, line for line: no update of gotd was
-needed. The dependency has since moved to v0.180.0, layer 237 itself.
+needed. The [layer 239 fork](LAYER_239.md) now carries attached
+transcripts in botInlineMediaResult. An automatic voice or video message
+keeps this text separate from its caption.
 
 Checks against real bots are up to the maintainer. Agents use the offline
 demo and never send from a developer’s account (AGENTS.md).

@@ -71,11 +71,17 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 		}
 		s.publish(func() { s.me.FirstName, s.me.LastName, s.me.Bio = e.FirstName, e.LastName, e.Bio })
 	}
-	if e.Username != me.Username {
+	if e.Username != me.EditableUsername {
 		if _, err := api.AccountUpdateUsername(ctx, e.Username); err != nil && !tgerr.Is(err, "USERNAME_NOT_MODIFIED") {
 			return profileError(err)
 		}
-		s.publish(func() { s.me.Username = e.Username })
+		s.publish(func() {
+			// A collectible username shown in its place stays there.
+			if s.me.Username == me.EditableUsername {
+				s.me.Username = e.Username
+			}
+			s.me.EditableUsername = e.Username
+		})
 	}
 	return nil
 }

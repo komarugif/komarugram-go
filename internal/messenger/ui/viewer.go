@@ -1544,7 +1544,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 	}
 	offset(gtx, origin, func(gtx layout.Context) layout.Dimensions {
 		if round {
-			defer clip.Ellipse{Max: shown}.Push(gtx.Ops).Pop()
+			defer outlineAt(item.Media, vs.frameAt, vs.timescale).mask(gtx.Ops, image.Rectangle{Max: shown}).Push(gtx.Ops).Pop()
 		}
 		return v.picture.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if gtx.Enabled() && (video || gif || motionFrame != nil || status.Err != nil || status.Cancelled) {

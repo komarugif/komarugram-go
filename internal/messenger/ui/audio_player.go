@@ -174,6 +174,8 @@ func preparePlayback(ctx context.Context, kind model.MessageKind, reader audio.S
 
 // audioState is what the player tells of a message.
 type audioState struct {
+	frameAt                  time.Duration
+	timescale                uint32
 	rate, bytes              int64
 	active, loading, playing bool
 	// progress is how much of the message was heard, from 0 to 1.
@@ -275,6 +277,24 @@ func (f *audioFile) all() ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// openSound gives the sound of a recording, and what frees it.
+type openSound func(ctx context.Context, source model.ConversationStore, m model.Message) (audio.Source, func(), error)
+
+// recordingSound opens the sound of m, a voice or a video message, whatever
+// plays them.
+func recordingSound(ctx context.Context, source model.ConversationStore, m model.Message) (audio.Source, func(), error) {
+	f, err := openFile(ctx, source, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	sound, _, release, err := openAudio(ctx, m, f)
+	if err != nil {
+		f.close()
+		return nil, nil, err
+	}
+	return sound, func() { release(); f.close() }, nil
 }
 
 // openAudio opens m's file, f, with a decoder of its own, and returns it as
@@ -418,6 +438,11 @@ func (v *audioPlayer) stateLocked(m model.Message) audioState {
 		}
 		s.playing = v.playback.Playing()
 		s.elapsed = time.Duration(pos) * time.Second / audio.Rate
+	}
+	if v.video != nil {
+		s.frameAt, s.timescale = time.Duration(v.video.shownAt.Load()), v.video.timescale
+	} else if v.pageRound != nil {
+		s.frameAt, s.timescale = s.elapsed, v.pageRound.timescale
 	}
 	return s
 }
@@ -1331,7 +1356,7 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 	state, progress := vr.update(gtx, p, m)
 	p.audio.showWaveform(p, m)
 	sc := scheme(gtx)
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+	dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.audioButton(gtx, vr, state, nil) }),
 		layout.Rigid(layout.Spacer{Width: 12}.Layout),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -1344,7 +1369,9 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 				}),
 				vspace(4),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					// Measure the duration itself, not the waveform's full width.
+					gtx.Constraints.Min.X = 0
+					line := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return label(gtx, p.recordingTime(gtx, m, audioTime(state, m.Media.Duration), l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 						}),
@@ -1359,10 +1386,15 @@ func (p *chatPage) voiceLayout(gtx layout.Context, r *messageRow, m model.Messag
 							return layout.Dimensions{Size: size}
 						}),
 					)
+					r.time.voiceLine = line.Size
+					return line
 				}),
 			)
 		}),
 	)
+	// Include the play button and gap to the left of the duration.
+	r.time.voiceLine.X += dims.Size.X - vr.width
+	return dims
 }
 
 // musicLayout draws music as Telegram Desktop does: a round button on its

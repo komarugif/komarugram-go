@@ -17,6 +17,7 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/tgstore"
 )
 
 type fakeTray struct{ available bool }
@@ -92,6 +93,21 @@ func TestKeepConnected(t *testing.T) {
 	case err := <-c.failed:
 		t.Fatalf("the window closing told as a failure: %v", err)
 	default:
+	}
+
+	// Nor is a paused account whose SIM card was confirmed: it connects
+	// again without being asked.
+	calls.Store(0)
+	ctx, cancel = context.WithCancel(context.Background())
+	keepConnected(ctx, func(context.Context) error {
+		if calls.Add(1) == 1 {
+			return tgstore.ErrSimConfirmed
+		}
+		cancel()
+		return context.Canceled
+	}, c, nil)
+	if calls.Load() != 2 || len(c.failed) != 0 {
+		t.Fatalf("with the SIM card confirmed, connected %d times, told of %d failures", calls.Load(), len(c.failed))
 	}
 
 	// An ended session is not a connection to make again.

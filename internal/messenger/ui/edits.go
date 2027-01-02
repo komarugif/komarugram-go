@@ -91,6 +91,7 @@ func (p *chatPage) closeEdits() {
 	p.scheduled.close()
 	p.welcome.close()
 	p.journal.close()
+	p.pinnedList.close()
 	v := &p.edits
 	if !v.open() {
 		return
@@ -114,6 +115,13 @@ func (v *overlayView) close() {
 // recoverEdits closes the history of edits whose layout panicked, and tells
 // whether it did.
 func (p *chatPage) recoverEdits() bool {
+	if v := &p.pinnedList; v.layingOut {
+		v.layingOut = false
+		if !v.page.recoverEdits() {
+			v.close()
+		}
+		return true
+	}
 	if p.welcome.layingOut {
 		p.welcome.layingOut = false
 		p.welcome.close()
@@ -139,19 +147,32 @@ func (p *chatPage) recoverEdits() bool {
 
 // top is the page seen where p is: the history of edits open over it, or p.
 func (p *chatPage) top() *chatPage {
-	if p != nil && p.welcome.open() {
-		return p.welcome.page
-	}
-	if p != nil && p.scheduled.open() {
-		return p.scheduled.page
-	}
-	if p != nil && p.journal.open() {
-		return p.journal.page
-	}
-	if p != nil && p.edits.open() {
-		return p.edits.page
+	for p != nil {
+		over := p.pageOver()
+		if over == nil {
+			break
+		}
+		p = over
 	}
 	return p
+}
+
+// pageOver is the page open right over p, which may have one over it in its
+// turn, as the list of pinned messages has the edits of one; nil for none.
+func (p *chatPage) pageOver() *chatPage {
+	switch {
+	case p.welcome.open():
+		return p.welcome.page
+	case p.scheduled.open():
+		return p.scheduled.page
+	case p.journal.open():
+		return p.journal.page
+	case p.pinnedList.open():
+		return p.pinnedList.page
+	case p.edits.open():
+		return p.edits.page
+	}
+	return nil
 }
 
 // follow has the view show the message as the chat has it now, when it

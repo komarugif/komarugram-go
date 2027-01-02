@@ -38,6 +38,10 @@ type menuAction int
 const (
 	actionReply menuAction = iota
 	actionEdit
+	actionPin
+	actionUnpin
+	actionPinSelected
+	actionUnpinSelected
 	actionCopySelected
 	actionCopyText
 	actionCopyLink
@@ -272,6 +276,10 @@ func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
 	} else if m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
 		out = append(out, actionCopyText)
 	}
+	if p.translate.device() && m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		// Telegram is never given a text of a secret chat.
+		out = append(out, actionTranslate)
+	}
 	if !m.Sending && p.canSave(m) {
 		out = append(out, actionSave)
 	}
@@ -360,6 +368,24 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
 	}
+	if p.pins != nil && !selected {
+		out = append(out, actionJournalShow)
+	}
+	if !selected || len(p.selection.selected) == 1 {
+		if len(p.pinnedParts(parts)) > 0 {
+			out = append(out, actionUnpin)
+		} else if p.pinnable(parts) != 0 {
+			out = append(out, actionPin)
+		}
+	} else {
+		pin, unpin := p.pinSelection()
+		if len(pin) > 0 {
+			out = append(out, actionPinSelected)
+		}
+		if len(unpin) > 0 {
+			out = append(out, actionUnpinSelected)
+		}
+	}
 	if !selected {
 		out = append(out, p.attachActions(m)...)
 	}
@@ -427,7 +453,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.source.(model.ReactionLister); ok && m.ReactionsListed {
 		out = append(out, actionReacted)
 	}
-	if _, ok := p.source.(model.Translator); ok && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	if p.addFilter != nil && p.menuSelectedText(m) != "" {
@@ -441,7 +467,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	}
 	// Without read receipts, a message is read when asked, as AyuGram's
 	// Read Message does.
-	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 {
+	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 && p.pins == nil {
 		out = append(out, actionRead)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -473,7 +499,7 @@ func (p *chatPage) versionActions(m model.Message) []menuAction {
 	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
 		out = append(out, actionEmojiPacks)
 	}
-	if _, ok := p.source.(model.Translator); ok && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -583,7 +609,7 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
 		switch a {
-		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks:
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks, actionTranslate:
 			// The same as in cloud chats, and on this device: of the sets of its
 			// emoji Telegram is asked by their names alone.
 		case actionReply:
@@ -683,6 +709,23 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	case actionStopPoll:
 		p.pollStop.ask(m)
+	case actionPin:
+		if id := p.pinnable(parts); id != 0 {
+			p.askPin([]model.MessageID{id}, p.selection.selected[m.Key.MessageID])
+		}
+	case actionUnpin:
+		if ids := p.pinnedParts(parts); len(ids) > 0 {
+			p.unpin(ids, l)
+		}
+	case actionPinSelected:
+		if ids, _ := p.pinSelection(); len(ids) > 0 {
+			p.askPin(ids, true)
+		}
+	case actionUnpinSelected:
+		if _, ids := p.pinSelection(); len(ids) > 0 {
+			p.clearSelection()
+			p.unpin(ids, l)
+		}
 	case actionForward:
 		p.openForwardParts(gtx, parts, false)
 	case actionForwardSelected:
@@ -716,7 +759,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionReacted:
 		p.reacted.open(p, m)
 	case actionJournalShow:
-		if id := journalTarget(m); id != 0 && p.showJournal != nil {
+		if p.pins != nil {
+			p.pins.goTo = m.Key.MessageID
+			p.invalidate()
+		} else if id := journalTarget(m); id != 0 && p.showJournal != nil {
 			p.showJournal(id)
 		}
 	case actionEdits:
@@ -724,7 +770,11 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionStatistics:
 		p.stats.openPost(p.chatShown(), model.StatsPostID{ID: int(m.Key.MessageID)})
 	case actionTranslate:
-		p.translation.open(p, m, p.menuSelectedText(m), string(l.Language()))
+		if text := p.menuSelectedText(m); text != "" {
+			p.translation.open(p, text, string(l.Language()))
+		} else {
+			p.translateInPlace(m, l)
+		}
 	case actionRepeat:
 		p.repeat(m)
 	case actionSaveHTML:
@@ -855,6 +905,14 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("poll.retract")
 	case actionStopPoll:
 		return l.T("poll.stop")
+	case actionPin:
+		return l.T("menu.pin")
+	case actionUnpin:
+		return l.T("menu.unpin")
+	case actionPinSelected:
+		return l.T("menu.pin_selected")
+	case actionUnpinSelected:
+		return l.T("menu.unpin_selected")
 	case actionForward:
 		return l.T("menu.forward")
 	case actionForwardSelected:
@@ -902,6 +960,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 	case actionTranslate:
 		if m, ok := p.menuMessage(); ok && p.menuSelectedText(m) != "" {
 			return l.T("menu.translate_selected")
+		} else if ok && shownTranslated(m) {
+			return l.T("translate.show_original")
 		}
 		return l.T("menu.translate")
 	case actionReacted:
@@ -958,6 +1018,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRetract
 	case actionStopPoll:
 		return iconStopPoll
+	case actionPin, actionUnpin, actionPinSelected, actionUnpinSelected:
+		return iconPinMenu
 	case actionForward, actionForwardSelected:
 		return iconForward
 	case actionDelete, actionDeleteSelected:

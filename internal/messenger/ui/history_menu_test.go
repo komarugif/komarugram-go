@@ -187,6 +187,10 @@ func (h *menuHarness) frame() {
 	h.page.media.BeginFrame()
 	h.page.Layout(gtx, model.Chat{ID: 1, Title: "Chat", Kind: h.kind}, localization.For("en"), h.animate)
 	h.page.layoutDialogs(gtx, localization.For("en"))
+	if h.page.translate != nil {
+		// As the app draws it, over the window.
+		h.page.translate.get.layout(gtx, localization.For("en"))
+	}
 	h.page.media.EndFrame()
 	h.page.images.EndFrame()
 	h.router.Frame(gtx.Ops)

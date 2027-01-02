@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,11 +120,16 @@ type walletPage struct {
 	retryAccount, listAction           surface
 	showRecovery                       surface
 	recovery                           walletRecoveryDialog
+	staking                            walletStaking
 	invalidate                         func()
 	gaslessResetAt                     time.Time
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
+	// names is what shows the card of a collectible username, named, over
+	// the page; without it the row of one opens nothing.
+	names func() collectibleHost
+	named *collectibleDialog
 	// card is the balance card, drawn by layoutCard.
 	card walletCard
 	// Links belong to the activity rows laid out in the last frame.
@@ -213,12 +219,31 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private 
 		}
 		return
 	}
+	if p.named != nil {
+		if page := p.named.host.page; page.link != "" {
+			page.linkModal.Update(gtx, false)
+		}
+		p.named.update(gtx, l)
+		return
+	}
 	recovery, _ := p.source.(model.WalletRecovery)
 	if p.recovery.Shown() {
 		p.recovery.update(gtx, account, recovery, p.invalidate)
 		return
 	}
 	if p.screen == walletScreenHome {
+		if p.active == walletTabCollectibles && p.names != nil {
+			for _, c := range p.source.WalletCollectibles() {
+				if name := walletUsername(c); name != "" && p.tile(c.Address).row.Clicked(gtx) {
+					p.named = newCollectibleDialog(p.names(), name)
+					return
+				}
+			}
+		}
+		if p.staking.update(gtx, account.Staking) {
+			p.explorer.dismiss()
+			return
+		}
 		var links []walletTransactionLink
 		if p.active == walletTabActivity && p.activityAddress == account.Address {
 			links = p.transactionLinks
@@ -306,7 +331,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.staking.dialog.Shown() || p.explorer.guide.Shown() || p.named != nil {
 		page = page.Disabled()
 	}
 	// The covered page can still animate the card back to rest.
@@ -352,12 +377,20 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea.Pop()
 	if p.screen == walletScreenHome {
 		p.explorer.layout(gtx, l)
+		p.staking.layout(gtx, l, p.source.WalletAccount().Staking, private)
 	}
 	p.recovery.layout(gtx, l)
 	p.receive.layout(gtx, l)
 	p.send.layout(gtx, l, p.peer)
 	if p.mainnetSend.Shown() {
 		p.mainnetSend.layout(gtx, l)
+	}
+	if d := p.named; d != nil {
+		if !d.layout(gtx, l, wdk.AnimationEnabled(gtx, wdk.AnimationGift)) {
+			p.dismissName()
+		} else if d.host.page.link != "" {
+			d.host.page.linkDialog(gtx, l)
+		}
 	}
 	return dims
 }
@@ -408,6 +441,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		}))
 	}
+	children = append(children, p.staking.rows(l, account.Staking, private)...)
 	if testnet == nil {
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			p.keys.label = l.T("wallet.keys_title")
@@ -518,18 +552,25 @@ type walletAddressBlock struct {
 }
 
 func recordWalletAddress(gtx layout.Context, address string, col token.MatColor) walletAddressBlock {
+	groups := (len(address) + walletAddressGroupSize - 1) / walletAddressGroupSize
+	return groupedWalletAddress(gtx, address, col, col.SetOpacity(.6), walletAddressScale, (groups+1)/2)
+}
+
+// groupedWalletAddress alternates the ink every four characters. The wallet
+// card uses two lines, a narrower table cell can take more.
+func groupedWalletAddress(gtx layout.Context, address string, col, muted token.MatColor, scale unit.Sp, perLine int) walletAddressBlock {
 	theme := wdk.GetMaterialTheme(gtx)
 	style := theme.Typescale[token.TypestyleLabelMedium]
-	formatted := walletCardAddress(address)
+	formatted := walletCardAddress(address, perLine)
 	mono := theme.Typescale[token.TypestylePreformatted].Font
 	const groupWithSeparator = walletAddressGroupSize + 1
 	spans := make([]styledtext.SpanStyle, 0, (len(formatted)+groupWithSeparator-1)/groupWithSeparator)
 	for i := 0; i < len(formatted); i += groupWithSeparator {
 		span := styledtext.SpanStyle{
 			Font:    font.Font{Typeface: mono, Weight: style.Weight},
-			Size:    walletAddressScale * style.Size,
-			Content: formatted[i:min(i+groupWithSeparator, len(formatted))],
-			Color:   col.SetOpacity(0.6).AsNRGBA(),
+			Size:    scale * style.Size,
+			Content: strings.TrimSuffix(formatted[i:min(i+groupWithSeparator, len(formatted))], "\n"),
+			Color:   muted.AsNRGBA(),
 		}
 		if len(spans)%2 == 0 {
 			span.Font.Weight = font.Bold
@@ -537,14 +578,21 @@ func recordWalletAddress(gtx layout.Context, address string, col token.MatColor)
 		}
 		spans = append(spans, span)
 	}
-	text := styledtext.Text(theme.TextShaper, spans...)
-	text.MaxLines = 2
-	// Fit the two complete lines as a block when the card is narrow.
+	// Shape each line separately. A paragraph break within a colored span
+	// would give the next group an extra line of leading.
 	wide := gtx
 	wide.Constraints.Max.X = 1 << 20
 	wide.Constraints.Min.X = 0
 	macro := op.Record(gtx.Ops)
-	dims := text.Layout(wide, nil)
+	var dims layout.Dimensions
+	for groups := range slices.Chunk(spans, max(1, perLine)) {
+		line := styledtext.Text(theme.TextShaper, groups...)
+		at := op.Offset(image.Pt(0, dims.Size.Y)).Push(gtx.Ops)
+		size := line.Layout(wide, nil).Size
+		at.Pop()
+		dims.Size.X = max(dims.Size.X, size.X)
+		dims.Size.Y += size.Y
+	}
 	return walletAddressBlock{dims: dims, call: macro.Stop(), label: formatted}
 }
 
@@ -566,6 +614,24 @@ func (b walletAddressBlock) Layout(gtx layout.Context) layout.Dimensions {
 }
 
 func (p *walletPage) dismissOverlays() bool {
+	named := p.dismissName()
+	return p.dismissMoney() || named
+}
+
+// dismissName drops the card of a username.
+func (p *walletPage) dismissName() bool {
+	if p.named == nil {
+		return false
+	}
+	p.named.cancel()
+	p.named.host.page.link = ""
+	p.named = nil
+	return true
+}
+
+// dismissMoney drops the dialogs that move money or tell secrets, which do
+// not outlive the window's focus.
+func (p *walletPage) dismissMoney() bool {
 	send := p.send.dismiss()
 	if p.mainnetSend.Shown() {
 		p.mainnetSend.close()
@@ -573,7 +639,8 @@ func (p *walletPage) dismissOverlays() bool {
 	}
 	receive := p.receive.dismiss()
 	recovery := p.recovery.dismiss()
-	return p.explorer.dismiss() || recovery || receive || send
+	staking := p.staking.dismiss()
+	return p.explorer.dismiss() || staking || recovery || receive || send
 }
 
 func walletCardIconLayout(gtx layout.Context, icon wdk.IconWidget, col token.MatColor, side, iconSide int) layout.Dimensions {
@@ -585,6 +652,12 @@ func walletCardIconLayout(gtx layout.Context, icon wdk.IconWidget, col token.Mat
 	})
 }
 
+// walletRoundGrams is an amount as visual privacy tells it: whole Grams.
+func walletRoundGrams(nano uint64) string {
+	const gram = 1_000_000_000
+	return "≈" + strconv.FormatUint(nano/gram+(nano%gram+gram/2)/gram, 10)
+}
+
 func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.Dimensions {
 	// The Flex aligns its children by their baselines, which a minimum
 	// height taken from the caller's Exact constraints pushes apart, to
@@ -593,8 +666,7 @@ func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.D
 	gtx.Constraints.Min = image.Point{}
 	var major, minor string
 	if private {
-		const gram = 1_000_000_000
-		major = "≈" + strconv.FormatUint(nano/gram+(nano%gram+gram/2)/gram, 10)
+		major = walletRoundGrams(nano)
 	} else {
 		major, minor = walletGrams(nano)
 	}
@@ -769,7 +841,7 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layo
 	switch {
 	case c.keyChange:
 		col = sc.SurfaceVariant.OnColor
-	case c.collectible:
+	case c.collectible, c.staking:
 		col = sc.Primary.Color
 	case c.incoming:
 		col = onlineColor
@@ -783,6 +855,8 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layo
 				return iconWalletKey(gtx, col)
 			case c.collectible:
 				return iconWalletGift(gtx, col)
+			case c.staking:
+				return iconWalletStaking(gtx, col)
 			default:
 				return walletArrow(gtx, col, c.incoming)
 			}
@@ -988,6 +1062,24 @@ func walletCollectibleKind(c model.WalletCollectible) int {
 		}
 	}
 	return walletCollectibleGift
+}
+
+// walletUsername is the name of a collectible username, without "@" or its
+// domain, as the provider writes it in either way; empty for anything else.
+func walletUsername(c model.WalletCollectible) string {
+	if walletCollectibleKind(c) != walletCollectibleUsername {
+		return ""
+	}
+	name := strings.TrimPrefix(strings.TrimSpace(c.Name), "@")
+	if at := len(name) - len(".t.me"); at > 0 && strings.EqualFold(name[at:], ".t.me") {
+		name = name[:at]
+	}
+	for _, r := range name {
+		if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return ""
+		}
+	}
+	return name
 }
 
 // walletCollectibleChip is the row's chip: what kind of a collectible it is
@@ -1256,6 +1348,7 @@ type walletRowContent struct {
 	chat                     *model.Chat
 	incoming, failed         bool
 	keyChange, collectible   bool
+	staking                  bool
 	progress                 bool
 	amount, date             string
 }
@@ -1279,6 +1372,22 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 		}
 		c.title = l.T("wallet.row_key_change")
 		c.amount = walletAmount(nano, false)
+		return c
+	case t.Staking != model.WalletStakingNone:
+		c.staking = true
+		c.title, c.amount = l.T("wallet.staking_title"), walletAmount(nano, t.Incoming)
+		switch t.Staking {
+		case model.WalletStakingDeposit:
+			c.subtitle = l.T("wallet.row_staking_deposit")
+		case model.WalletStakingWithdrawal:
+			c.subtitle = l.T("wallet.row_staking_withdrawal")
+		case model.WalletStakingRequest:
+			// The Grams have not moved, and "−0.00" would say they went.
+			c.subtitle, c.amount = l.T("wallet.row_staking_request"), ""
+		}
+		if c.failed {
+			c.subtitle = l.T("wallet.row_failed")
+		}
 		return c
 	case t.Collectible != nil:
 		// The collectible's name stands in the amount's place, as Telegram
@@ -1434,16 +1543,16 @@ func walletDate(l localization.Catalog, date, now time.Time) string {
 
 const walletAddressGroupSize = 4
 
-// walletCardAddress groups the ASCII address across two lines.
-func walletCardAddress(address string) string {
+// walletCardAddress groups the ASCII address without breaking a group.
+func walletCardAddress(address string, perLine int) string {
 	const groupSize = walletAddressGroupSize
 	groups := (len(address) + groupSize - 1) / groupSize
-	firstLine := (groups + 1) / 2 * groupSize
+	line := max(1, perLine) * groupSize
 	var formatted strings.Builder
 	formatted.Grow(len(address) + max(0, groups-1))
 	for i := 0; i < len(address); i += groupSize {
 		switch {
-		case i == firstLine:
+		case i > 0 && i%line == 0:
 			formatted.WriteByte('\n')
 		case i > 0:
 			formatted.WriteByte(' ')

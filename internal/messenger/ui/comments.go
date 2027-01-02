@@ -28,6 +28,9 @@ const (
 	// it overlaps.
 	commenterStep = unit.Dp(16)
 	commentersMax = 3
+	// plainCapsule is how much of the accent is in the capsule they are in
+	// under a plain post, as in the chip of a reaction.
+	plainCapsule = .12
 )
 
 // showsComments reports whether m's bubble ends with the comments bar: a
@@ -42,18 +45,29 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 	if r.comments.Clicked(gtx) {
 		p.openComments(m)
 	}
-	return layoutCommentsBar(gtx, &r.comments, p.avatar, m, width, l)
+	return layoutCommentsBar(gtx, &r.comments, p.avatar, m, width, p.bubbleless(&m), l)
 }
 
-func layoutCommentsBar(gtx layout.Context, click *surface, avatar avatarLayout, m model.Message, width int, l localization.Catalog) layout.Dimensions {
+func layoutCommentsBar(gtx layout.Context, click *surface, avatar avatarLayout, m model.Message, width int, plain bool, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(width, gtx.Dp(commentsBarHeight))
-	fillRect(gtx, sc.OutlineVariant, image.Pt(width, gtx.Dp(1)))
+	radius := 0
+	if plain {
+		radius = size.Y / 2
+	} else {
+		fillRect(gtx, sc.OutlineVariant, image.Pt(width, gtx.Dp(1)))
+	}
 	text := l.T("comments.none")
 	if m.Comments > 0 {
 		text = l.Count("comments.open", m.Comments, nil)
 	}
-	style := surfaceStyle{content: sc.Primary.Color, button: text}
+	style := surfaceStyle{radius: radius, content: sc.Primary.Color, button: text}
+	if plain {
+		// On the page with no bubble to be a part of it is a capsule, whose
+		// edge is where the text and the reactions over it start: seen with
+		// no pointer over it too, as the reactions' are.
+		style.background = sc.Primary.Color.SetOpacity(plainCapsule)
+	}
 	return click.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		x := gtx.Dp(12)
 		commenters := m.Commenters[:min(len(m.Commenters), commentersMax)]
@@ -71,6 +85,10 @@ func layoutCommentsBar(gtx layout.Context, click *surface, avatar avatarLayout, 
 						bubble = sc.PrimaryContainer.Color
 					}
 					paint.FillShape(gtx.Ops, bubble.AsNRGBA(), clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+					if plain {
+						// Of the capsule's color: laid over the page as it is.
+						paint.FillShape(gtx.Ops, style.background.AsNRGBA(), clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+					}
 					return layout.Dimensions{Size: image.Pt(d, d)}
 				})
 				offset(gtx, at, func(gtx layout.Context) layout.Dimensions {

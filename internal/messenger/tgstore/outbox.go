@@ -64,6 +64,8 @@ type outgoingEntry struct {
 	sending   map[int]bool
 	stop      context.CancelFunc
 	abandoned bool
+	// calledOff: one that did not go is not tried again (cancelPaced).
+	calledOff bool
 	alive     func()
 }
 
@@ -80,7 +82,11 @@ type outgoingQueue struct {
 	uploads uploadTable
 	// pacedAt is when the next of the messages sent to several chats
 	// together may go (OutgoingMessage.Paced).
-	pacedAt        time.Time
+	pacedAt time.Time
+	// pacedFlood is set while that is for Telegram to have asked to wait,
+	// and pacedTotal is how many they were since none was left.
+	pacedFlood     bool
+	pacedTotal     int
 	mu             sync.Mutex
 	entries        []*outgoingEntry
 	loaded, closed bool
@@ -167,6 +173,10 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		q.entries = append(q.entries, e)
 	}
 	q.loaded = true
+	if _, err := cache.Get(ctx, pacedTotalKey, &q.pacedTotal); err != nil {
+		log.Printf("outbox: %v", err)
+	}
+	s.notePaced()
 	return nil
 }
 
@@ -315,7 +325,9 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	c.touchPending(chat)
 	c.mu.Unlock()
 	s.addUploads(e)
+	s.addPaced(e)
 	q.entries = append(q.entries, e)
+	s.notePaced()
 	if !msg.Schedule.IsZero() {
 		s.scheduled.revision.Add(1)
 	}
@@ -619,8 +631,11 @@ func (s *Store) pace(e *outgoingEntry, err error) {
 		return
 	}
 	q := &s.outbox
+	defer s.notePaced()
 	wait := outgoingPace
+	q.pacedFlood = false
 	if flood, ok := tgerr.AsFloodWait(err); ok {
+		q.pacedFlood = true
 		wait = max(wait, flood)
 	}
 	q.pacedAt = time.Now().Add(wait)
@@ -642,7 +657,7 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	defer s.pace(e, err)
-	if e.abandoned {
+	if e.abandoned || err != nil && e.calledOff {
 		s.dropOutgoing(e)
 		s.changed()
 		return
@@ -760,7 +775,7 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 						s.scheduled.revision.Add(1)
 					}
 					e.Error = ""
-					e.Attempts = 0
+					e.Attempts, e.calledOff = 0, false
 					e.RetryAt = time.Time{}
 					e.result = &outgoingResult{done: make(chan struct{})}
 					s.history.mu.Lock()
@@ -774,6 +789,7 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 				}
 			}
 		}
+		s.notePaced()
 	}()
 	s.startOutgoing()
 	s.changed()

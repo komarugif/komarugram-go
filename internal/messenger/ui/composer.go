@@ -271,6 +271,10 @@ type messageComposer struct {
 	pasted                map[string]<-chan struct{} // temporary attachments and their pending inspection, if any
 	uploading             map[string]bool
 	micClick, voiceCancel surface
+	// speech recognizes what is recorded as it goes; words is the text over
+	// the bar, which a click takes in place of the recording.
+	speech *speechTools
+	words  spokenWords
 	// stopDraft stops the draft a bot streams in the chat, in place of the
 	// microphone or Send while it may.
 	stopDraft surface
@@ -1420,6 +1424,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	// The reply strip is over the keyboard, which is over the bar.
 	c.replyLayout(gtx, chat, rect.Sub(image.Pt(0, kb)), classic, backdrop, l, p)
 	above := rect.Min.Y - kb - c.replyHeight(gtx, chat, classic)
+	c.layoutWords(gtx, image.Rect(rect.Min.X, 0, rect.Max.X, above), classic, backdrop, l)
 	c.top = above
 	// settled is where above comes to rest. The menus animate their own place,
 	// as long and along the same curve: given the place the composer has on

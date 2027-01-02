@@ -34,10 +34,16 @@ var demoWallet = model.WalletAccount{
 	Collectibles:      model.WalletReady,
 }
 
+// demoWalletStaking is the stake beside the balance, a part of it on its way
+// back.
+var demoWalletStaking = model.WalletStaking{
+	Staked: 12_500_123_456, Pending: 1_500_000_000, Rate: 0.042, Earned: 217_384_950,
+}
+
 // demoWalletTransactions is the activity, the newest first, covering
 // every row kind: a plain transfer in and out, a sponsored one, one with
-// an encrypted comment, a bounced one, a key rotation and a collectible
-// move.
+// an encrypted comment, a bounced one, a key rotation, a collectible move
+// and what was done with the staking pool.
 var demoWalletTransactions = []model.WalletTransaction{
 	{
 		ID: "t1", Incoming: true, Amount: "2500000000", Fee: "0",
@@ -72,6 +78,18 @@ var demoWalletTransactions = []model.WalletTransaction{
 		Date:        time.Date(2026, 11, 12, 15, 20, 0, 0, time.Local),
 		Peer:        model.WalletPeer{Address: demoWalletCollectibles[0].Address},
 		Collectible: &demoWalletCollectibles[0],
+	},
+	{
+		ID: "t7", Staking: model.WalletStakingRequest, Amount: "0", Fee: "6100000",
+		Date: time.Date(2026, 11, 10, 8, 41, 0, 0, time.Local),
+	},
+	{
+		ID: "t8", Incoming: true, Staking: model.WalletStakingWithdrawal, Amount: "3000000000", Fee: "0",
+		Date: time.Date(2026, 11, 6, 21, 10, 0, 0, time.Local),
+	},
+	{
+		ID: "t9", Staking: model.WalletStakingDeposit, Amount: "17000000000", Fee: "9400000",
+		Date: time.Date(2026, 11, 2, 10, 5, 0, 0, time.Local),
 	},
 }
 
@@ -109,6 +127,9 @@ func (s *Store) WalletAccount() model.WalletAccount {
 	account := demoWallet
 	account.Balance = strconv.FormatUint(demoWalletBalance-s.walletSpent, 10)
 	account.FreeTransfers = s.demoFreeTransfersLocked(time.Now())
+	staking := demoWalletStaking
+	staking.RoundCloses = s.created.Add(5*time.Hour + 12*time.Minute)
+	account.Staking = &staking
 	return account
 }
 

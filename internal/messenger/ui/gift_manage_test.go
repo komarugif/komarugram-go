@@ -350,6 +350,16 @@ func ownGiftsRender(t *testing.T) {
 		render(dialog.name)
 		p.gift = nil
 	}
+	// A gift that converts to Stars, the pointer over the pill that does
+	// it, and the question it asks.
+	p.openGift(byID(1))
+	frames(25)
+	sell := semanticsOf(&router).control(t, semantic.Button, l.Count("gift.sell", 43, nil))
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(sell.Desc.Bounds)})
+	render("own-gift-convert")
+	p.gift.convert.modal.Open()
+	render("own-gift-convert-sure")
+	p.gift = nil
 	// The menu of the dots of a unique gift's dialog.
 	p.openGift(byID(4))
 	p.giftMenu = giftMenu{open: true, dialog: true, gift: *byID(4).Gift, at: image.Pt(700, 70), shown: giftMenuActions(*byID(4).Gift, false)}

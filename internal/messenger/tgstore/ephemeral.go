@@ -66,7 +66,9 @@ func (s *Store) applyEphemeral(d tg.EphemeralMessage, edit bool) {
 	if chat == 0 {
 		return
 	}
-	raw := &tg.Message{FromID: d.FromID, PeerID: peer, Out: d.Out, Date: d.Date, Message: d.Message, Entities: d.Entities, Media: d.Media, ReplyMarkup: d.ReplyMarkup, ReplyTo: d.ReplyTo, Noforwards: d.Noforwards, InvertMedia: d.InvertMedia}
+	raw := &tg.Message{FromID: d.FromID, PeerID: peer, Out: d.Out, Date: d.Date, Message: d.Message, Entities: d.Entities,
+		Transcribed: d.Transcribed, TranscriptionTimestamps: d.TranscriptionTimestamps,
+		Media: d.Media, ReplyMarkup: d.ReplyMarkup, ReplyTo: d.ReplyTo, Noforwards: d.Noforwards, InvertMedia: d.InvertMedia}
 	if rich, ok := d.GetRichMessage(); ok {
 		raw.SetRichMessage(rich)
 	}
@@ -211,7 +213,7 @@ func (s *Store) pruneEphemeral() {
 func (c *conversation) showEphemeral(chat int64, out []model.Message, loaded func(model.Message) bool) []model.Message {
 	real, root := c.threadChat(chat)
 	entries := c.ephemeral.byChat[real]
-	if len(entries) == 0 {
+	if t := c.threads[chat]; len(entries) == 0 || t != nil && t.pins != 0 {
 		return out
 	}
 	byID := make(map[int]*ephemeralEntry, len(entries))

@@ -32,7 +32,7 @@ func (p *chatPage) skeletonAt(row int) skeletonRow {
 // with more past it: the messages next to it, by which its row is laid
 // out, are not at hand.
 func (p *chatPage) edgeRow(i int) bool {
-	return i == 0 && p.olderAbove || i == len(p.messages)-1 && p.newerNow
+	return i < max(1, p.joinsUnsure) && p.olderAbove || i == len(p.messages)-1 && p.newerNow
 }
 
 // keepRoom keeps the room of the rows of the loaded messages the store let
@@ -187,16 +187,13 @@ func (p *chatPage) roomOf(i int) skeletonRow {
 	}
 	s.height = max(0, s.height)
 	if r := p.rows[m.Key.MessageID]; r != nil && r.bodySize.X > 0 {
-		if p.senderAvatar(m) != 0 && p.avatar != nil {
-			// The avatar's 34 dp and the gap of 8 after it.
-			s.slot = (34 + 8) * p.env.ScaleMilli / 1000
-		}
+		s.slot, s.under = p.avatarRoom(&m), r.under
 		s.bubble = image.Pt(max(0, r.bodySize.X-s.slot), r.bodySize.Y)
 		s.shape = shapeLaidOut
 	} else if k, ok := p.shapes[m.Key.MessageID]; ok {
 		// Loaded and let go of before a frame laid it out: as its
 		// skeleton was.
-		s.bubble, s.slot, s.shape = k.bubble, k.slot, k.shape
+		s.bubble, s.slot, s.under, s.shape = k.bubble, k.slot, k.under, k.shape
 	}
 	if k, ok := p.shapes[m.Key.MessageID]; ok {
 		s.profile = k.profile
@@ -318,10 +315,7 @@ func (p *chatPage) skeletonReplaced(m model.Message, height int) {
 	if r == nil {
 		return
 	}
-	slot := 0
-	if p.senderAvatar(m) != 0 && p.avatar != nil {
-		slot = (34 + 8) * p.env.ScaleMilli / 1000
-	}
+	slot := p.avatarRoom(&m)
 	bubble := image.Pt(max(0, r.bodySize.X-slot), r.bodySize.Y)
 	off := func(a, b int) bool { return a-b > 2 || b-a > 2 }
 	if !off(s.height, height) && !off(s.bubble.X, bubble.X) && !off(s.bubble.Y, bubble.Y) {

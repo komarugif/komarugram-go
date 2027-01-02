@@ -11,8 +11,6 @@ import (
 	"gio-mw/widget/toggle"
 
 	"gioui.org/layout"
-
-	"komarugram/internal/messenger/model"
 )
 
 // newsTranslateKey is the settings' switch of For You's translation.
@@ -44,7 +42,7 @@ type newsTranslateDraft struct {
 func (p *newsPage) openTranslation(a *App) {
 	d := &p.translateDraft
 	s, ok := newsSettingsOf(a)
-	if _, translator := a.store.(model.NewsTranslator); !ok || !translator {
+	if !ok || !newsTranslationAllowed(a) {
 		d.switches = nil
 		return
 	}
