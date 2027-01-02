@@ -30,6 +30,7 @@ Russian; code, comments and docs are in English.
 | `cmd/language-names` | Writes the names of the languages Telegram translates into, in every language CLDR names them in, packed with zstd (`internal/messenger/langnames/names.zst`), from `golang.org/x/text`'s tables, which the client does not link |
 | `cmd/script-fonts` | Makes the catalog of the Noto fonts a browser's client downloads for scripts its own fonts lack (`internal/messenger/scriptfonts/index.json`), pinned to commits |
 | `cmd/speech-models` | Writes the catalog of the models that recognize speech (`internal/messenger/speech/models.json`), pinned to a commit |
+| `cmd/translation-models` | Writes the catalog of the languages translated on the device (`internal/messenger/translation/languages.json`), pinned to a commit; downloads 1.5 GB to hash, and keeps none |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
@@ -40,6 +41,8 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/proxy` | The proxies the user keeps (MTProto, SOCKS5, Telegram over WebSocket): links, the resolvers that connect through them, ping, the saved list |
 | `internal/messenger/model` | Data types and the interfaces the UI reads |
 | `internal/messenger/speech` | Models that recognize speech on the device, downloaded by the user, and the recognizer while it is used (`pkg/asr`; `docs/EXTERNAL_INTEGRATIONS.md`, "Speech recognition") |
+| `internal/messenger/translation` | Languages translated on the device, downloaded by the user, and the translator while it is used (`pkg/mt`; `docs/EXTERNAL_INTEGRATIONS.md`, "Translation on the device") |
+| `internal/messenger/modelstore` | The files of both: downloaded by a catalog pinned with hashes, kept unpacked, deleted |
 | `internal/messenger/stills` | Decodes still pictures at the size shown; in a browser a worker does it (`web/stills.js`) |
 | `internal/pagevideo` | Videos of the page under the window's canvas, in a browser: GIFs, video messages, avatars (`docs/BUILD_WEB.md`) |
 | `internal/messenger/photoedit` | The media editor without its interface: what was done to a picture, and how it is drawn, the same for the view, a photo and FFmpeg |
@@ -107,7 +110,7 @@ otherwise, so `go test` never runs them: `STATS_PNG_DIR` (channel statistics),
 `BOOST_PNG_DIR` (boosting a channel or a group, its refusals, asking for boosts, the button in place of the message field, the boosts beside a name, and the admins' page of boosts),
 `COMPOSER_PNG` (with
 `COMPOSER_VIEW`), `COMPOSER_MOTION_PNG`, `SETTINGS_PNG` (with
-`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR` (videos on their way into the downloads, the pointer over the ring, and what comes into the cache on its own or waits for a click), `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `FORUM_PNG`, `ONE_COLUMN_PNG_DIR` (a phone's window), `MINIAPP_PNG_DIR` (a Mini App in the client's own window, as on Android), `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
+`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR` (videos on their way into the downloads, the pointer over the ring, and what comes into the cache on its own or waits for a click), `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `DEVICE_TRANSLATE_PNG_DIR` (translation on the device: the languages and the choice in the settings, the offer to download one, a message translated), `FORUM_PNG`, `ONE_COLUMN_PNG_DIR` (a phone's window), `MINIAPP_PNG_DIR` (a Mini App in the client's own window, as on Android), `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
 `STICKER_SET_PNG_DIR`, `GHOST_ICON_PNG` (the ghost of Ghost Mode beside Material's icons, at the menus' sizes and large), `KEYBOARD_PNG_DIR` (where the keyboard is: a row, a menu, the search, the settings, a dialog), `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with
 `VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`, `VIEWER_HOVER`, `VIEWER_SPEED`, `VIEWER_PHONE`, `VIEWER_SWIPE`, `VIEWER_MORE`), `PLAYER_PNG`, `COMMENTS_PNG`, `CHANNEL_MANAGE_PNG_DIR` (channel management, including phone widths and English),
 `GROUP_MANAGE_PNG_DIR` (basic group management and conversion, supergroup management by role, type, who can send, linked channel, history visibility, topics, reactions, invites, join requests, member and admin lists, the non-admin directory and own tag, member tag previews and removal, rights, hidden members, anti-spam, group permissions, slow mode, boosts, member restrictions, terms, exceptions, removed users and confirmations), `JOURNAL_PNG_DIR` (the account journal and the chat's device and Telegram pages), `EDITS_PNG_DIR` (the history of a message's edits: a text, a bot's buttons, an album, nothing kept), `UNWRAPPED_PNG`,
@@ -161,7 +164,9 @@ a run of `go test` of its own, or for a build of one's own.
 `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
 `aacdec.wasm` ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)),
 `pkg/asr`'s `KOMARUGRAM_ASR`, of a `tinyasr.wasm`
-([tinyasr](https://github.com/dkaraush/tinyasr), `web`), and
+([tinyasr](https://github.com/dkaraush/tinyasr), `web`), `pkg/mt`'s
+`KOMARUGRAM_MT`, of a `tinytranslate.wasm`
+([tinytranslate](https://github.com/dkaraush/tinytranslate), `web`), and
 `pkg/langid`'s `KOMARUGRAM_LANGID`, of a `langid.wasm`
 ([fasttext-wasm](https://github.com/komarugif/fasttext-wasm)): these
 modules are not in this repository, and the client fetches them

@@ -247,3 +247,14 @@ var TinyASR = Module{
 	URL:    "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/web/tinyasr.wasm",
 	SHA256: "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
 }
+
+// TinyTranslate translates text on the device (pkg/mt): tinytranslate, Apache-2.0, as
+// its own repository builds it for browsers, without threads or relaxed SIMD. The
+// models are not in it: the user downloads them (internal/messenger/translation).
+// KOMARUGRAM_MT names another build.
+var TinyTranslate = Module{
+	Name:   "tinytranslate",
+	Env:    "KOMARUGRAM_MT",
+	URL:    "https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/web/tinytranslate.wasm",
+	SHA256: "5a2e29b465efa84a70d56aac423413a29eae94b0792b2686c248ba5b80af645b",
+}

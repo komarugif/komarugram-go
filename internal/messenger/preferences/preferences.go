@@ -685,6 +685,9 @@ type Translation struct {
 	// Skip are the languages never translated, the Do Not Translate list;
 	// empty: the interface's language.
 	Skip []string `json:"skip,omitempty"`
+	// Device has messages translated on the device once it has the languages
+	// (internal/messenger/translation), and not by Telegram.
+	Device bool `json:"device,omitempty"`
 }
 
 // ChatTranslation is a chat's translation, as the user left it: On shows

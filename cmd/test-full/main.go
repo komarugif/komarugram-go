@@ -11,7 +11,7 @@
 //
 //   - the WebAssembly modules the decoders' and the wallet's tests load
 //     (internal/messenger/wasmmodule: AVCDec, AACDec, LangID, TinyASR,
-//     GramWallet),
+//     TinyTranslate, GramWallet),
 //     from the commits the client pins, checked against their SHA-256,
 //     unpacked once into the cache directory's komarugram-go-test and
 //     named to the tests by their variables; a variable already set is
@@ -140,7 +140,7 @@ func prepare(ctx context.Context) (env []string, ok bool) {
 		fmt.Printf("ready: %v: nothing fetched\n", err)
 		return env, false
 	}
-	for _, m := range []wasmmodule.Module{wasmmodule.AVCDec, wasmmodule.AACDec, wasmmodule.LangID, wasmmodule.TinyASR, wasmmodule.GramWallet} {
+	for _, m := range []wasmmodule.Module{wasmmodule.AVCDec, wasmmodule.AACDec, wasmmodule.LangID, wasmmodule.TinyASR, wasmmodule.TinyTranslate, wasmmodule.GramWallet} {
 		if v := os.Getenv(m.Env); v != "" {
 			fmt.Printf("ready: %s from %s=%s\n", m.Name, m.Env, v)
 			continue

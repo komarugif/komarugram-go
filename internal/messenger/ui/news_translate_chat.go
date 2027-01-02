@@ -34,7 +34,7 @@ func newsTranslationAllowed(a *App) bool {
 		return false
 	}
 	posts, _ := tr.NewsTranslationAccess()
-	return posts
+	return posts || a.translate.device()
 }
 
 // continueTranslation has the post's channel go on translated, or not, as it
@@ -47,7 +47,7 @@ func (p *newsPage) continueTranslation(a *App, post *newsPost) {
 	_, allowed := tr.NewsTranslationAccess()
 	s, ok := newsSettingsOf(a)
 	chat := post.channel.ID
-	if !ok || !allowed || s.TranslateTo == "" {
+	if allowed = allowed || a.translate.device(); !ok || !allowed || s.TranslateTo == "" {
 		delete(a.history.fromNews, chat)
 		return
 	}

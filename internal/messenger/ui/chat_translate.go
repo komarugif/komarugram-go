@@ -4,6 +4,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"image"
 	"slices"
 	"strings"
@@ -33,7 +34,9 @@ import (
 // show their translation in place of their text until Show Original.
 // The bar's menu picks the language, skips the language detected, or
 // hides the bar, which Telegram keeps (messages.togglePeerTranslations).
-// It needs Telegram Premium, or a channel whose owner turned
+// On the device, when the user chose it (translation_device.go), the texts go
+// to no one, one after another, and it needs the languages downloaded.
+// By Telegram it needs Telegram Premium, or a channel whose owner turned
 // autotranslation on, or one opened from News (news_translate_chat.go), and
 // Translate Entire Chats in the settings.
 
@@ -102,6 +105,9 @@ type chatTranslation struct {
 	// offered is the language the bar offers to translate from, "" while
 	// it offers nothing.
 	offered string
+	// offeredTo is the language the chat is translated into, as the last frame
+	// had it.
+	offeredTo string
 	// hidden is Telegram's translations_disabled, known once read.
 	hidden, hiddenKnown, hiddenAsking bool
 	hiddenAnswer                      chan chatHiddenAnswer
@@ -112,6 +118,8 @@ type chatTranslation struct {
 	failed       map[model.MessageID]bool
 	busy, paused bool
 	results      chan chatTranslated
+	// quit ends what is being translated, on the device.
+	quit context.CancelFunc
 	// shownOn is whether the history shows translations, as last built.
 	shownOn bool
 	// news is the translation from the feed taken up (takeNewsChat).
@@ -142,6 +150,7 @@ const (
 
 // reset forgets the chat's translation for another chat's.
 func (t *chatTranslation) reset(chat int64) {
+	t.stopTranslating()
 	jobs, detected, stop, results, hidden := t.jobs, t.detected, t.stop, t.results, t.hiddenAnswer
 	settings, picker := t.settings, t.picker
 	*t = chatTranslation{chat: chat, jobs: jobs, detected: detected, stop: stop, results: results, hiddenAnswer: hidden, settings: settings, picker: picker}
@@ -186,7 +195,22 @@ func (p *chatPage) translationAvailable() bool {
 	if p.kind == model.KindSaved || p.threadRoot != 0 && p.kind != model.KindGroup {
 		return false
 	}
+	if p.translate.device() {
+		// Telegram is asked for nothing, but for what it has a model of: the
+		// language offered, once it is told.
+		_, ok := p.translate.lacks(p.chatTr.offered, p.chatTr.offered)
+		return ok || p.chatTr.offered == ""
+	}
 	return p.premium() || p.chatAuto() || p.newsChat() != nil
+}
+
+// translationLacks are the languages to be downloaded before the device
+// translates the chat; ok is false when it has no model of them.
+func (p *chatPage) translationLacks() (codes []string, ok bool) {
+	if !p.translate.device() || p.chatTr.offered == "" {
+		return nil, true
+	}
+	return p.translate.lacks(p.chatTr.offered, p.chatTr.offeredTo)
 }
 
 // chatChoice is what the user chose for the chat, ok when they did.
@@ -203,6 +227,9 @@ func (p *chatPage) chatChoice() (preferences.ChatTranslation, bool) {
 func (p *chatPage) translateOn() bool {
 	t := &p.chatTr
 	if !p.translationAvailable() || t.offered == "" && len(t.texts) == 0 {
+		return false
+	}
+	if lacks, ok := p.translationLacks(); !ok || len(lacks) > 0 {
 		return false
 	}
 	if c, ok := p.chatChoice(); ok {
@@ -271,11 +298,11 @@ func (p *chatPage) translationOverlay(messages []model.Message) []model.Message 
 	return out
 }
 
-// visibleIDs are the messages on screen and a few around them.
-func (p *chatPage) visibleIDs() []model.MessageID {
+// visibleIDs are the messages on screen and as many as around above and below.
+func (p *chatPage) visibleIDs(around int) []model.MessageID {
 	pos := p.list.Position
-	first := pos.First - len(p.above) - chatTranslateAround
-	last := pos.First - len(p.above) + pos.Count + chatTranslateAround
+	first := pos.First - len(p.above) - around
+	last := pos.First - len(p.above) + pos.Count + around
 	var ids []model.MessageID
 	for i := max(first, 0); i < min(last, len(p.messages)); i++ {
 		m := p.messages[i]
@@ -323,7 +350,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	// every message loaded, the newest first, as Telegram for Android
 	// tells each message a page brings: a chat opened at its end, where
 	// a few messages show, is offered at once.
-	ids := p.visibleIDs()
+	ids := p.visibleIDs(chatTranslateAround)
 	for _, id := range ids {
 		if m, ok := t.sources[id]; ok {
 			p.detectChatLanguage(gtx, m)
@@ -338,13 +365,15 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		}
 	}
 	p.decideOffer(l)
+	to := p.translateTo(l)
+	t.offeredTo = to
 	if on := p.translateOn(); on != t.shownOn {
 		p.revision = 0
 	}
 	if !p.translateOn() {
+		t.stopTranslating()
 		return
 	}
-	to := p.translateTo(l)
 	if to != t.to {
 		t.to, t.texts, t.failed = to, nil, nil
 		p.revision = 0
@@ -355,6 +384,13 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		return
 	}
 	skip := p.chatSkip(l)
+	device, count := p.translate.device(), chatTranslateCount
+	if device {
+		// One at a time, what is on screen first: each takes a second or so,
+		// and shows once it is done.
+		count = 1
+		ids = append(p.visibleIDs(0), ids...)
+	}
 	var batch []model.MessageID
 	length := 0
 	for _, id := range ids {
@@ -370,8 +406,13 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		if !told || lang == "" || lang == to || slices.Contains(skip, lang) {
 			continue
 		}
+		if device {
+			if lacks, ok := p.translate.lacks(lang, to); !ok || len(lacks) > 0 {
+				continue
+			}
+		}
 		size := len(utf16.Encode([]rune(m.Text)))
-		if len(batch) > 0 && (len(batch) >= chatTranslateCount || length+size > chatTranslateLength) {
+		if len(batch) > 0 && (len(batch) >= count || length+size > chatTranslateLength) {
 			break
 		}
 		batch = append(batch, id)
@@ -385,15 +426,32 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		t.results = make(chan chatTranslated, 4)
 	}
 	chat, done, invalidate, fromNews := p.chat, t.results, p.invalidate, t.news != nil
+	work := func(ctx context.Context) ([]model.TranslatedText, error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		return tr.TranslateMessages(ctx, chat, batch, to, fromNews)
+	}
+	if device {
+		tools, messages, from := p.translate, []model.Message{}, []string{}
+		for _, id := range batch {
+			messages, from = append(messages, t.sources[id]), append(from, t.langs[id])
+		}
+		work = func(ctx context.Context) ([]model.TranslatedText, error) {
+			return tools.messages(ctx, messages, from, to)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if device {
+		t.quit = cancel
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		finish := func(texts []model.TranslatedText, err error) {
 			done <- chatTranslated{chat: chat, to: to, ids: batch, texts: texts, err: err}
 			invalidate()
 		}
 		defer crash.Recover("translate chat", func(err *crash.Panic) { finish(nil, err) })
-		texts, err := tr.TranslateMessages(ctx, chat, batch, to, fromNews)
+		texts, err := work(ctx)
 		finish(texts, err)
 	}()
 }
@@ -459,9 +517,18 @@ func runDetector[J, A any](ctx context.Context, where string, jobs <-chan J, ans
 	}
 }
 
+// stopTranslating ends what the device translates: nobody looks at it.
+func (t *chatTranslation) stopTranslating() {
+	if t.quit != nil {
+		t.quit()
+		t.quit = nil
+	}
+}
+
 // stopDetecting ends the detector's goroutine, with the detection it is
 // in: it would wait for jobs for ever.
 func (t *chatTranslation) stopDetecting() {
+	t.stopTranslating()
 	if t.stop != nil {
 		t.stop()
 		t.jobs, t.detected, t.stop, t.pending = nil, nil, nil, nil
@@ -492,7 +559,7 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 				continue
 			}
 			t.busy = false
-			if r.to != t.to {
+			if r.to != t.to || errors.Is(r.err, context.Canceled) {
 				continue
 			}
 			if r.err != nil {
@@ -635,6 +702,20 @@ func (p *chatPage) toggleChatTranslation(l localization.Catalog) {
 		p.toast.Show(err.Error())
 	}
 	p.revision = 0
+	if c.On {
+		p.getLanguages(c.To, l)
+	}
+}
+
+// getLanguages offers to download what the device lacks to translate the chat into
+// a language: it is translated once they are there.
+func (p *chatPage) getLanguages(to string, l localization.Catalog) {
+	p.chatTr.offeredTo = to
+	if codes, ok := p.translationLacks(); !ok {
+		p.toast.Show(translateError(l, translateUnsupported{to}))
+	} else if len(codes) > 0 {
+		p.translate.get.open(codes, nil)
+	}
 }
 
 // setTranslationHidden hides the bar or shows it again, on Telegram too.
@@ -881,6 +962,7 @@ func (p *chatPage) pickedLanguages(codes []string, l localization.Catalog) {
 			p.toast.Show(err.Error())
 		}
 		p.revision = 0
+		p.getLanguages(c.To, l)
 		return
 	}
 	if len(codes) == 0 {

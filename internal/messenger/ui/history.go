@@ -211,8 +211,10 @@ type chatPage struct {
 	secret *secretPage
 	// speech recognizes recordings on the device; nil where nothing does.
 	// secretSpeech are the texts of a secret chat's, which go with the page.
-	speech             *speechTools
-	secretSpeech       speechResults
+	speech       *speechTools
+	secretSpeech speechResults
+	// translate translates on the device; nil where nothing does.
+	translate          *translateTools
 	reactNews          func(model.Message, model.Reaction)
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool

@@ -194,7 +194,8 @@ Code:
 
 Chat and feed workers share a cache keyed by the first 2,000 bytes
 of each trimmed text, ending at a UTF-8 character boundary. A guess
-below 0.5 counts as unknown. Telegram performs the translation.
+below 0.5 counts as unknown. Telegram performs the translation, unless the
+user chose the device ("[On the device](#on-the-device)").
 
 - macOS builds with cgo use Apple's [NLLanguageRecognizer](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer)
   independently for each message. For texts under 30 code points the
@@ -286,6 +287,28 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
   (`preferences.Account.ChatTranslations`). The language and the Do Not
   Translate list are kept for every account (`preferences.Translation`).
   The list defaults to the interface language.
+
+### On the device
+
+`ui/translation_device.go`, `ui/settings_translation.go`. With a language
+downloaded, the external integrations have Translate on this device
+([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#translation-on-the-device)),
+and Telegram is then given no text to translate:
+
+- **Everything above works as it does**, by the same rules, without
+  Premium. A chat's hidden bar and the feed's settings are still kept by
+  Telegram, which may refuse the latter without Premium: not checked.
+- **One at a time.** Messages and posts go to the model one after
+  another, what is on screen first, and each shows once it is done.
+  Show Original and leaving the chat end the work.
+- **Languages that are not there.** The bar still offers the chat's
+  translation, and a click on it offers the download first. In a chat of
+  several languages, and in the feed, those that are not there are left
+  as they are. A chat in a language the model does not know has no bar.
+- **The translate box** shows the translation word by word, and says
+  that it was made here. A text in the interface's language already is
+  not translated.
+- **Secret chats** have Translate in a message's menu, and no bar.
 
 ### Differences from the official clients
 

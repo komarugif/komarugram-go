@@ -529,6 +529,10 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 		return p.speech.layoutModels(gtx, l)
 	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.speech.layoutVoice(gtx, l)
+	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return p.deviceTranslation.layoutLanguages(gtx, l)
+	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return p.deviceTranslation.layoutBy(gtx, l)
 	})}
 	for _, kind := range []player.Kind{player.VLC, player.MPV} {
 		// Where it does not run, as mpv on Windows 7, it is not offered, and

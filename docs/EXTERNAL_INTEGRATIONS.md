@@ -30,6 +30,8 @@ Three things play media, and most of the section chooses between them:
 | Video player | external player, WASM sandbox or FFmpeg | the same | external player, built-in player | – |
 | Speech recognition: the models | yes | yes | yes, where the system lets the sandbox compile | – |
 | Voice message recognition | Telegram, this device (with a model) | the same | the same | – |
+| Translation languages | yes | yes | yes, where the system lets the sandbox compile | – |
+| Message translation | Telegram, this device (with a language) | the same | the same | – |
 | VLC, mpv: the program to run | yes | yes; no mpv on Windows 7 and 8 | – | – |
 | FFmpeg: the program to run | yes | yes | – | – |
 | Browser for Mini Apps | yes | yes | the WebView, nothing to choose | – |
@@ -52,6 +54,7 @@ the client takes by itself:
 | `audio_player` | the sandbox | Android codecs and the sandbox |
 | `video_player` | the viewer; the external player where a software rasterizer draws the windows | the same |
 | `speech` | `model`: none; `language`: told by ear; `voice`: Telegram | the same |
+| `translation` | `device`: unset, Telegram translates | the same |
 | `player` | the only player installed; with both, asks at the first video and keeps the answer; with none, the browser of Mini Apps | the only one of the two apps installed; with both, asks; with none, Android offers its apps |
 | `browser_path` | found by itself | the WebView |
 
@@ -170,6 +173,43 @@ card says so. A browser has none of this yet.
 
 `KOMARUGRAM_SPEECH_DIR=DIR go test -v -run LiveModel ./internal/messenger/speech`
 downloads a model into `DIR` and writes what it hears in the WAV files there.
+
+## Translation on the device
+
+[tinytranslate](https://github.com/dkaraush/tinytranslate) (Apache-2.0), by the
+author of tinyasr, translates between 82 languages on the device: in the WASM
+sandbox, in one thread (`pkg/mt`). Nothing of it is carried: its module (0.6 MB) is
+fetched from GitHub (`wasmmodule.TinyTranslate`), and so are the languages, each
+when the user asks for it. The project is young, and says so itself.
+
+- **The languages** (`internal/messenger/translation`). A part of the model serves
+  all of them, 25 MB, and comes with the first; each language is 17 MB more, and any
+  two that are there translate into each other, not through English. The catalog
+  built in, `languages.json`, pins each file to a commit with its size and hash;
+  `go run ./cmd/translation-models` writes it anew, for which it reads all of them,
+  1.5 GB. They are kept unpacked in `translation` beside the settings, by the same
+  store as the models of speech (`internal/messenger/modelstore`).
+- **Message translation** is unlocked by a language. Telegram does it until the user
+  chooses the device. Then a message from its menu, a chat as a whole and the posts
+  of the feed are translated here ([TRANSLATION.md](TRANSLATION.md#on-the-device)):
+  without Premium, and in secret chats, where a message's menu has Translate only
+  then. A language that is not there is offered for download where it is needed.
+- **The text** goes to the model a line at a time, a long line a few sentences at a
+  time. Formatting and links go with it as the model's own tags; names, hashtags and
+  code are not shown to it, and come back as they were (`markup.go`).
+
+The model takes some 110 MB of memory with two pairs of languages, which are as many
+as stay loaded, once for all windows and accounts, and is let go two minutes after
+its last use. On a virtual machine of an i5-12500H a message of a sentence or two
+takes about a second, and a post of 650 characters 6 seconds, its first words after
+one. Translations are kept in memory, those of secret chats not at all.
+The module's loops come back to Go as the recognizer's do. Where the sandbox only
+interprets, the card says that there is no translation here, and a browser has none
+of this yet.
+
+`KOMARUGRAM_TRANSLATION_DIR=DIR go test -v -run LiveModel ./internal/messenger/translation`
+downloads four languages into `DIR`, translates a few texts, and fails if formatting
+is lost or the program is held.
 
 ## The external player
 

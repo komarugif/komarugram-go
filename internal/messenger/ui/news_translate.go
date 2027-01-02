@@ -256,15 +256,28 @@ func (p *newsPage) requestTranslation(a *App, posts []*newsPost, to string, auto
 		p.auto.busy = true
 	}
 	done := p.translated
+	work, limit := translator.TranslateNewsPosts, 30*time.Second
+	if tools := a.translate; tools.device() {
+		from := make([]string, len(messages))
+		for i, post := range owners {
+			if post.langState == newsLangKnown {
+				from[i] = post.lang
+			}
+		}
+		work = func(ctx context.Context, messages []model.Message, to string) ([]model.TranslatedText, error) {
+			return tools.messages(ctx, messages, from, to)
+		}
+		limit = deviceTranslateTime
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		finish := func(texts []model.TranslatedText, err error) {
 			done <- newsTranslated{posts: sent, owners: owners, language: to, auto: auto, messages: messages, texts: texts, err: err}
 			a.window.Invalidate()
 		}
 		defer crash.Recover("translate news", func(err *crash.Panic) { finish(nil, err) })
-		texts, err := translator.TranslateNewsPosts(ctx, messages, to)
+		texts, err := work(ctx, messages, to)
 		finish(texts, err)
 	}()
 }
@@ -315,7 +328,12 @@ func (p *newsPage) applyTranslation(gtx layout.Context, a *App, r newsTranslated
 	}
 	if r.err != nil {
 		if !r.auto {
-			a.toast.Show(l.T("translate.failed"))
+			var lacks translateLacks
+			if errors.As(r.err, &lacks) {
+				a.translate.get.open(lacks.codes, func() { p.requestTranslation(a, r.posts, r.language, false) })
+				return
+			}
+			a.toast.Show(translateError(l, r.err))
 			return
 		}
 		for _, post := range r.posts {
@@ -498,6 +516,7 @@ func (p *newsPage) autoTranslate(gtx layout.Context, a *App) {
 		first, last = 0, max(last, 30)
 	}
 	var batch []*newsPost
+	device := a.translate.device()
 	messages, length := 0, 0
 	for i := max(first, 0); i < min(last, len(v.posts)); i++ {
 		post := v.posts[i]
@@ -514,6 +533,15 @@ func (p *newsPage) autoTranslate(gtx layout.Context, a *App) {
 			// Over the limit, as Telegram Desktop leaves it.
 			post.translation.failed = s.TranslateTo
 			continue
+		}
+		if device {
+			// One at a time, each shown once it is done, and none whose
+			// language is not there.
+			if lacks, ok := a.translate.lacks(post.lang, s.TranslateTo); !ok || len(lacks) > 0 {
+				continue
+			}
+			batch = append(batch, post)
+			break
 		}
 		if messages+n > newsTranslateCount || length+size > newsTranslateLength {
 			break

@@ -53,6 +53,7 @@ import (
 	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/speech"
+	"komarugram/internal/messenger/translation"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/pagevideo"
@@ -166,6 +167,8 @@ type App struct {
 	emojiPacks *emojipacks.Store
 	// speech recognizes speech on the device.
 	speech *speechTools
+	// translate translates on the device.
+	translate *translateTools
 
 	section section
 	// beforeSearch is the section search was opened from; opening search
@@ -655,6 +658,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			log.Printf("save settings: %v", err)
 		}
 	}
+	a.translate = newTranslateTools(translation.Open(translationDir(services.Preferences)), func() preferences.Translation { return a.preferences.Global().Translation }, w.Invalidate)
+	a.settings.deviceTranslation.tools = a.translate
+	a.settings.deviceTranslation.save = func(device bool) {
+		v := a.preferences.Global().Translation
+		v.Device = device
+		if err := services.Preferences.SetTranslation(v); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
 	a.settings.emojiView.files = a.settings.fontsView.files
 	a.settings.emojiView.setFiles = a.settings.fontsView.setFiles
 	a.settings.emojiView.store = a.emojiPacks
@@ -684,7 +696,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			ps, ok := a.store.(model.PremiumSource)
 			return ok && ps.Premium().Active
 		},
-		toast: &a.settings.toast,
+		device: func() bool { return a.translate.device() },
+		toast:  &a.settings.toast,
 	}
 	a.settings.notifyView.get = func() preferences.Notify { return a.preferences.Global().Notify }
 	a.settings.notifyView.set = func(n preferences.Notify) {
@@ -1221,7 +1234,7 @@ func (a *App) dressPage(p *chatPage, w *appwindow.Window) {
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
 		return a.openBoxFiles(p, media, chat, current, items, closed)
 	}
-	p.speech = a.speech
+	p.speech, p.translate = a.speech, a.translate
 	if p.composer != nil {
 		p.composer.speech = a.speech
 	}
@@ -1494,6 +1507,7 @@ func (a *App) messageFilter() *messageFilter {
 func (a *App) Close() {
 	a.undo.close()
 	a.speech.close()
+	a.translate.close()
 	if a.chats != nil {
 		a.chats.selection.reset()
 	}
@@ -2941,6 +2955,8 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
 	a.settings.translation.layoutDialog(overlayGtx, a.catalog())
+	a.settings.deviceTranslation.layoutDialog(overlayGtx, a.catalog())
+	a.translate.get.layout(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
 	a.sessionEnded.Layout(overlayGtx, a.catalog())
 	a.connectionFailed.Layout(overlayGtx, a.catalog())

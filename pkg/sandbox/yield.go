@@ -10,7 +10,10 @@ import (
 
 // Yielding returns module with visits to the host put into its loops: it calls
 // the function it imports as name of from, which takes nothing and has nothing to
-// do, once in so many turns of them.
+// do, once in so many turns of them. Of a module that imports nothing, whose from and
+// name are empty, the loops ask for no more memory instead, which wazero does in Go
+// and which changes nothing; a recognizer of speech fell a second further behind
+// that way.
 //
 // Go stops the whole program to collect garbage, and waits for every goroutine to
 // come to a point where it can be stopped. Compiled WebAssembly has none: a call
@@ -28,6 +31,7 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 	out := append([]byte(nil), module[:8]...)
 	var types []int // the results of each type
 	host, results, globals := -1, 0, 0
+	grow, memory := from == "" && name == "", false
 	changed := false
 	r := reader{b: module, at: 8}
 	for r.at < len(r.b) {
@@ -56,6 +60,9 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 		case 2:
 			functions := 0
 			for range s.u32() {
+				if s.failed {
+					break
+				}
 				of, what := s.take(int(s.u32())), s.take(int(s.u32()))
 				switch kind := s.byte(); kind {
 				case 0:
@@ -69,6 +76,7 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 					s.limits()
 				case 2:
 					s.limits()
+					memory = true
 				case 3:
 					s.take(2)
 					globals++
@@ -76,6 +84,8 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 					return nil, errYield("an import of an unknown kind")
 				}
 			}
+		case 5:
+			memory = memory || s.u32() > 0
 		case 6:
 			// One more global counts the turns, after those there are.
 			n := s.u32()
@@ -87,10 +97,19 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 			body = append(body, 0x7f, 1, 0x41)
 			body = append(appendSigned(body, int64(every)), 0x0b)
 		case 10:
-			if host < 0 {
+			visit := []byte{0x41, 0, 0x40, 0, 0x1a} // i32.const 0, memory.grow, drop
+			switch {
+			case grow && !memory:
+				return nil, errYield("it has no memory")
+			case !grow && host < 0:
 				return nil, errYield("it imports no " + from + "." + name)
+			case !grow:
+				visit = append([]byte{0x10}, leb(uint32(host))...) // call
+				for range results {
+					visit = append(visit, 0x1a) // drop
+				}
 			}
-			visit := yieldCode(uint32(globals), uint32(host), results, every)
+			visit = yieldCode(uint32(globals), visit, every)
 			n := s.u32()
 			body = leb(n)
 			for range n {
@@ -119,8 +138,8 @@ func Yielding(module []byte, from, name string, every int32) ([]byte, error) {
 
 func errYield(why string) error { return errors.New("sandbox: yielding: " + why) }
 
-// yieldCode counts a turn, and visits the host at the last of them.
-func yieldCode(counter, host uint32, results int, every int32) []byte {
+// yieldCode counts a turn, and does visit at the last of them.
+func yieldCode(counter uint32, visit []byte, every int32) []byte {
 	b := append([]byte{0x23}, leb(counter)...) // global.get
 	b = append(b, 0x41, 1, 0x6b, 0x24)         // i32.const 1, i32.sub, global.set
 	b = append(b, leb(counter)...)
@@ -128,11 +147,7 @@ func yieldCode(counter, host uint32, results int, every int32) []byte {
 	b = append(b, 0x45, 0x04, 0x40, 0x41) // i32.eqz, if, i32.const
 	b = appendSigned(b, int64(every))
 	b = append(append(b, 0x24), leb(counter)...)
-	b = append(append(b, 0x10), leb(host)...) // call
-	for range results {
-		b = append(b, 0x1a) // drop
-	}
-	return append(b, 0x0b) // end
+	return append(append(b, visit...), 0x0b) // end
 }
 
 // yieldFunction puts visit at the head of the loops of a function that have a

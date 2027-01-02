@@ -3363,6 +3363,25 @@
 "speech.voice_locked" = "Download and choose a speech recognition model above to recognize on this device.";
 "speech.voice_telegram" = "Send to Telegram";
 
+"translation.add" = "Add languages";
+"translation.add_title" = "Languages to download";
+"translation.by" = "Message translation";
+"translation.by_about" = "On this device, translation needs no Telegram Premium and no network, and messages of secret chats can be translated too. Long texts take a few seconds.";
+"translation.by_device" = "Translate on this device";
+"translation.by_locked" = "Download a language above to translate on this device.";
+"translation.by_telegram" = "Send to Telegram";
+"translation.chats_about" = "A chat in another language gets a bar that translates it whole, on this device.";
+"translation.downloading" = "Downloading";
+"translation.failed" = "Could not download the language";
+"translation.languages" = "Translation languages";
+"translation.languages_about" = "Any two languages downloaded translate into each other on this device: texts are not sent anywhere. The model is small, and at times mistakes the meaning. Languages are downloaded from GitHub.";
+"translation.need" = "To translate on this device, download: {languages}. Size: {size}.";
+"translation.no_model" = "This device cannot translate this language: {language}.";
+"translation.on_device" = "Translated on this device";
+"translation.same" = "The text is already in the language needed: {language}.";
+"translation.unknown" = "Could not tell the language of the text.";
+"translation.unsupported" = "Texts cannot be translated on this device: the system does not allow the client to compile the translator.";
+
 "sticker_player.audio_hint" = "The WASM sandbox can play Opus, MP3, FLAC, WAV and M4A without other programs; anything else opens in the external player.";
 "sticker_player.audio_hint_system" = "Android's codecs play M4A only: Opus, MP3, FLAC and WAV play in the WASM sandbox either way. Without Android's codecs, the sandbox's M4A decoder is downloaded from GitHub when first used. Anything else opens in the external player.";
 "sticker_player.audio_system" = "Android codecs and the sandbox";

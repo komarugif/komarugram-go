@@ -247,6 +247,8 @@ type settingsPage struct {
 	emojiView *emojiSettings
 	// speech downloads and chooses the models that recognize speech.
 	speech *speechSettings
+	// deviceTranslation downloads the languages translated on the device.
+	deviceTranslation *deviceTranslationSettings
 	// composerStyle and setComposerStyle read and switch the composer
 	// style; without them the choice is hidden.
 	composerStyle    func() preferences.ComposerStyle
@@ -543,6 +545,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.fontsView = newFontSettings(invalidate)
 	p.emojiView = newEmojiSettings(invalidate)
 	p.speech = newSpeechSettings(invalidate)
+	p.deviceTranslation = newDeviceTranslationSettings()
 	p.chats = newChatsSettings(invalidate)
 	p.chats.toast = &p.toast
 	p.keepOpts = toggle.NewToggle([]string{"deleted", "edits"}, nil, func(values []string) {
@@ -950,6 +953,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.players.Update(gtx)
 		p.decoders.Update(gtx)
 		p.speech.update(gtx)
+		p.deviceTranslation.update(gtx, localization.For(language))
 		p.browser.Update(gtx)
 	}
 	if p.section == settingsDevices && p.sessions != nil {

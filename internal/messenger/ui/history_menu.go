@@ -276,6 +276,10 @@ func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
 	} else if m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
 		out = append(out, actionCopyText)
 	}
+	if p.translate.device() && m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		// Telegram is never given a text of a secret chat.
+		out = append(out, actionTranslate)
+	}
 	if !m.Sending && p.canSave(m) {
 		out = append(out, actionSave)
 	}
@@ -449,7 +453,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.source.(model.ReactionLister); ok && m.ReactionsListed {
 		out = append(out, actionReacted)
 	}
-	if _, ok := p.source.(model.Translator); ok && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	if p.addFilter != nil && p.menuSelectedText(m) != "" {
@@ -495,7 +499,7 @@ func (p *chatPage) versionActions(m model.Message) []menuAction {
 	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
 		out = append(out, actionEmojiPacks)
 	}
-	if _, ok := p.source.(model.Translator); ok && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -605,7 +609,7 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
 		switch a {
-		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks:
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks, actionTranslate:
 			// The same as in cloud chats, and on this device: of the sets of its
 			// emoji Telegram is asked by their names alone.
 		case actionReply:

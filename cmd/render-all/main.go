@@ -208,6 +208,7 @@ func screens() []render {
 		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
 		render{"gift-send", "TestRenderGiftSending", []string{"GIFT_SEND_PNG_DIR={out}/gift-send"}},
 		render{"speech", "TestRenderSpeech", []string{"SPEECH_PNG_DIR={out}/speech"}},
+		render{"device-translation", "TestRenderDeviceTranslation", []string{"DEVICE_TRANSLATE_PNG_DIR={out}/device-translation"}},
 		render{"gift-market", "TestRenderGiftMarket", []string{"GIFT_MARKET_PNG_DIR={out}/gift-market"}},
 		render{"stats", "TestRenderChannelStats", []string{"STATS_PNG_DIR={out}/stats"}},
 		render{"boosts", "TestRenderBoosts", []string{"BOOST_PNG_DIR={out}/boosts"}},

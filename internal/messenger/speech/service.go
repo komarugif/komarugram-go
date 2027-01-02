@@ -6,17 +6,21 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"komarugram/internal/messenger/modelstore"
 	"komarugram/internal/messenger/wasmmodule"
 	"komarugram/pkg/asr"
 	"komarugram/pkg/audio"
 )
+
+// ErrNoModel is returned where no model is chosen, or the one chosen is not
+// on the disk.
+var ErrNoModel = errors.New("speech: no model")
 
 // idle is how long the recognizer keeps its model after it was used last.
 const idle = 2 * time.Minute
@@ -75,16 +79,11 @@ func openEngine(ctx context.Context, files asr.Files) (Recognizer, error) {
 
 // Service is the models of a directory and the recognizer of the one in use.
 type Service struct {
-	dir     string
+	store   *modelstore.Store
 	catalog Catalog
-	client  *http.Client
 	open    func(context.Context, asr.Files) (Recognizer, error)
 
-	// files is held while the files of a model are replaced or read.
-	files sync.RWMutex
-
-	mu         sync.Mutex
-	installing map[string]bool
+	mu sync.Mutex
 	// heard is the language recognized last of each model, to begin with.
 	heard map[string]string
 
@@ -127,7 +126,7 @@ func Open(dir string) *Service {
 
 // New is a Service of its own, with a catalog and a recognizer given.
 func New(dir string, catalog Catalog, open func(context.Context, asr.Files) (Recognizer, error)) *Service {
-	return &Service{dir: dir, catalog: catalog, client: newClient(), open: open, installing: map[string]bool{}, heard: map[string]string{}}
+	return &Service{store: modelstore.New(dir, catalog.helpers(), catalog.packages()), catalog: catalog, open: open, heard: map[string]string{}}
 }
 
 // Supported reports whether speech can be recognized here.
@@ -135,6 +134,31 @@ func Supported() bool { return asr.Supported() }
 
 // Catalog are the models there are.
 func (s *Service) Catalog() Catalog { return s.catalog }
+
+// States are what there is of each model on the disk, and how much is to be downloaded
+// for it: itself, and what all models need unless it is there.
+func (s *Service) States() (states map[string]State, sizes map[string]int64) {
+	states, sizes = map[string]State{}, map[string]int64{}
+	look := s.store.Look()
+	for _, m := range s.catalog.Models {
+		states[m.ID], sizes[m.ID] = look.State(m.ID), look.DownloadSize(m.ID)
+	}
+	return states, sizes
+}
+
+// State tells of model m.
+func (s *Service) State(m Model) State { return s.store.Look().State(m.ID) }
+
+// DownloadSize is how much is to be downloaded for m.
+func (s *Service) DownloadSize(m Model) int64 { return s.store.Look().DownloadSize(m.ID) }
+
+// Install downloads m and what it needs (modelstore.Store.Install).
+func (s *Service) Install(ctx context.Context, m Model, progress func(done, total int64)) error {
+	return s.store.Install(ctx, m.ID, progress)
+}
+
+// Remove deletes m, and what all models need with the last of them.
+func (s *Service) Remove(m Model) error { return s.store.Remove(m.ID) }
 
 // Ready reports whether the model chosen can be used.
 func (s *Service) Ready(c Choice) bool {
@@ -155,9 +179,11 @@ func (s *Service) take(ctx context.Context, m Model) (*loaded, func(err error), 
 		if err != nil {
 			return nil, nil, err
 		}
-		s.files.RLock()
-		e, err := s.open(ctx, files)
-		s.files.RUnlock()
+		var e Recognizer
+		err = s.store.Read(func() (err error) {
+			e, err = s.open(ctx, files)
+			return err
+		})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -211,15 +237,16 @@ func (s *Service) dropCurrent() {
 }
 
 func (s *Service) paths(m Model) (asr.Files, error) {
-	model, _ := s.kept(m.File)
-	vad, _ := s.kept(s.catalog.VAD)
+	look := s.store.Look()
+	model, _ := look.Path(m.File)
+	vad, _ := look.Path(s.catalog.VAD)
 	if model == "" || vad == "" {
 		return asr.Files{}, ErrNoModel
 	}
 	files := asr.Files{Model: model, VAD: vad}
-	files.Paragraphs, _ = s.kept(s.catalog.Paragraphs)
+	files.Paragraphs, _ = look.Path(s.catalog.Paragraphs)
 	if len(m.Spoken()) > 1 {
-		files.Languages, _ = s.kept(s.catalog.Languages)
+		files.Languages, _ = look.Path(s.catalog.Languages)
 	}
 	return files, nil
 }

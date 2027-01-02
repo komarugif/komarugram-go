@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+
+	"komarugram/internal/messenger/modelstore"
 )
 
 //go:generate go run ../../../cmd/speech-models -o models.json
@@ -30,15 +32,11 @@ type Catalog struct {
 	Models                     []Model
 }
 
-// File is a file of the catalog, gzipped as it is downloaded.
-type File struct {
-	// Name is what it is kept as, unpacked.
-	Name string
-	URL  string
-	// Size and SHA256 are those of the file downloaded.
-	Size   int64
-	SHA256 string
-}
+// File is a file of the catalog, and State what there is of a model on the disk.
+type (
+	File  = modelstore.File
+	State = modelstore.State
+)
 
 // Model is a model of the catalog.
 type Model struct {
@@ -59,6 +57,14 @@ var Builtin = sync.OnceValue(func() Catalog {
 
 // helpers are the files every model needs.
 func (c Catalog) helpers() []File { return []File{c.VAD, c.Paragraphs, c.Languages} }
+
+func (c Catalog) packages() []modelstore.Package {
+	var out []modelstore.Package
+	for _, m := range c.Models {
+		out = append(out, modelstore.Package{ID: m.ID, Files: []File{m.File}})
+	}
+	return out
+}
 
 // Model returns the model of an ID.
 func (c Catalog) Model(id string) (Model, bool) {

@@ -95,10 +95,8 @@ func (s *speechSettings) row(id string) *speechModelRow {
 // look asks the disk what is there, once a second and after a change.
 func (s *speechSettings) look() {
 	if now := time.Now(); s.haveAt.IsZero() || now.Sub(s.haveAt) > time.Second {
-		s.have, s.sizes, s.haveAt = map[string]speech.State{}, map[string]int64{}, now
-		for _, m := range s.tools.service.Catalog().Models {
-			s.have[m.ID], s.sizes[m.ID] = s.tools.service.State(m), s.tools.service.DownloadSize(m)
-		}
+		s.have, s.sizes = s.tools.service.States()
+		s.haveAt = now
 	}
 }
 
@@ -282,11 +280,7 @@ func speechBase(l localization.Catalog, code string) string {
 	if name := langnames.Name(string(l.Language()), base); name != "" {
 		return name
 	}
-	switch base {
-	case "as", "ba", "yue":
-		return l.T("speech.language_" + base)
-	}
-	return base
+	return languageInText(l, base)
 }
 
 // speechTitle names a model by its languages.
