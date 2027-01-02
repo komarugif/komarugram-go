@@ -42,6 +42,7 @@ type pictureDecoder interface {
 // sound comes to it. The sound is the clock, as in Telegram Desktop: a
 // pause, a move or another speed of the sound moves the picture with it.
 type roundVideo struct {
+	timescale uint32
 	// rt is the sandbox of the decoder, nil for one of the system's.
 	rt    interface{ Close(context.Context) error }
 	video pictureDecoder
@@ -86,6 +87,7 @@ func openRound(ctx context.Context, data []byte) (*roundVideo, error) {
 	if err != nil {
 		return nil, err
 	}
+	round.timescale = file.Timescale
 	round.cover = true
 	return round, nil
 }
@@ -111,6 +113,7 @@ func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 	if err != nil {
 		return nil, err
 	}
+	round.timescale = file.Timescale
 	if meta, err := mp4.ReadMeta(f.r, f.size); err == nil {
 		round.turn = meta.Turn
 	}

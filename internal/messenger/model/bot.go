@@ -69,6 +69,7 @@ func ActiveKeyboard(messages []Message) (*ReplyKeyboard, MessageKey) {
 
 // BotCommand is a command of a bot, as its menu lists it.
 type BotCommand struct {
+	Ephemeral            bool
 	Command, Description string
 }
 

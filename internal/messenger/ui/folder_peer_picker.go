@@ -91,6 +91,10 @@ func (v *folderSettings) layoutPeers(gtx layout.Context, l localization.Catalog)
 			p.modal.Close()
 		}
 	}
+	if p.confirmed() {
+		p.modal.enter()
+	}
+	p.modal.confirms(&p.apply.click)
 	shown := p.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(420)), max(0, min(gtx.Constraints.Max.Y-gtx.Dp(32), gtx.Dp(560)))))
 		return p.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

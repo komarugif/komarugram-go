@@ -108,7 +108,14 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 	}
 	if r.Tab == model.PickerEmoji {
 		if s.stickers != nil {
-			page.Packs = []model.PickerPack{s.stickers.emojiPack()}
+			page.Packs = append(page.Packs, s.stickers.emojiPack())
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.packAdded(demoEmojiPack) {
+			page.Packs = append(page.Packs, demoEmoji())
+		} else if r.Query == "" && r.ChatID == DemoForum {
+			page.Featured = []model.PickerPack{demoEmoji()}
 		}
 		return page, nil
 	}
@@ -141,9 +148,20 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	if err := out.Validate(); err != nil {
 		return err
 	}
+	if chat == DemoEphemeral && (out.ReplyTo < 0 || demoPrivateCommand(chat, out.Text)) {
+		return s.sendPrivate(out)
+	}
+	if chat == DemoGigaMember {
+		if err := s.SendPermissions(chat).Check(model.SendText); err != nil {
+			return err
+		}
+	}
 	s.History(chat)
 	// Aside: a video is read for its first picture.
 	previews := videoPreviews(ctx, out)
+	if !out.Schedule.IsZero() {
+		defer s.tellChanged()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sent == nil {
@@ -194,7 +212,7 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 		if s.files == nil {
 			s.files = map[string][]byte{}
 		}
-		key := fmt.Sprintf("demo/sent/%d/%d", chat, id)
+		key := sentMediaID(chat, id, out)
 		s.files[key], s.files[key+"/thumb"] = data, r.Thumbnail
 		m.Kind = model.MessageRound
 		m.Media = &model.MessageMedia{ID: key, MIMEType: "video/mp4", Width: r.Side, Height: r.Side, Size: int64(len(data)), Duration: r.Duration,
@@ -202,7 +220,7 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	} else if out.Voice != nil {
 		// A voice message, as Telegram returns one: no name, its duration.
 		m.Kind = model.MessageVoice
-		m.Media = &model.MessageMedia{ID: fmt.Sprintf("demo/sent/%d/%d", chat, id), MIMEType: "audio/ogg", Duration: out.Voice.Duration, Waveform: out.Voice.Waveform}
+		m.Media = &model.MessageMedia{ID: sentMediaID(chat, id, out), MIMEType: "audio/ogg", Duration: out.Voice.Duration, Waveform: out.Voice.Waveform}
 		if mime := voice.FileMIME(out.Path); mime != "" {
 			m.Media.MIMEType = mime
 		}
@@ -219,6 +237,10 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	}
 	for _, task := range out.Tasks {
 		m.Text += "\n☐ " + task
+	}
+	if !out.Schedule.IsZero() {
+		s.schedule(chat, out.Schedule, []model.Message{m})
+		return nil
 	}
 	if !s.isBot(chat) {
 		// It goes as a message to Telegram would: on its way, then taken,

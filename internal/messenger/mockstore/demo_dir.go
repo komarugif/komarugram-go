@@ -51,6 +51,9 @@ type demoDir struct {
 	packs    []model.PickerPack
 	// video is what stands for the demo's own video, nil for none.
 	video *model.MessageMedia
+	// clock is the ticks of a second of its picture, the demo's own when
+	// not known.
+	clock uint32
 }
 
 // UseDir shows the files of dir in the demo. It is for a store just made,
@@ -98,7 +101,10 @@ func (s *Store) UseDir(dir string) error {
 		d.messages = append(d.messages, m)
 		d.paths[m.Media.ID] = filepath.Join(root, filepath.FromSlash(name))
 		if name == assetVideo {
-			d.video = m.Media
+			d.video, d.clock = m.Media, demoVideoClock
+			if meta, err := readMeta(d.paths[m.Media.ID], m.Media.Size, mp4.ReadMeta); err == nil {
+				d.clock = meta.Timescale
+			}
 		}
 		if m.Kind == model.MessageSticker {
 			of := path.Dir(name)
@@ -251,6 +257,10 @@ func (d *demoDir) fit(messages []model.Message) {
 		case "demo/video", "demo/gifv", "demo/round":
 			// The demo's thumbnail is of its own video's shape.
 			m.Width, m.Height, m.Size, m.Duration, m.Thumbnail = d.video.Width, d.video.Height, d.video.Size, d.video.Duration, nil
+			for i := range m.RoundShapes {
+				e := &m.RoundShapes[i]
+				e.PTS = e.PTS * int64(d.clock) / demoVideoClock
+			}
 		}
 	}
 	for i := range messages {

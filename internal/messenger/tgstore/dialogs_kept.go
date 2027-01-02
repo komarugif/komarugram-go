@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sort"
@@ -138,7 +139,7 @@ func (s *Store) withKept(l *list, archive, complete bool) ([]model.Chat, map[int
 		return true
 
 	})
-	return chats, entries
+	return s.migratedDialogs(chats, entries, l), entries
 }
 
 // folderList is the folders filters make, over chats whose entries are
@@ -167,13 +168,40 @@ func (s *Store) applyUnreadMark(u *tg.UpdateDialogUnreadMark) {
 		return
 	}
 	id := peerID(p.Peer)
+	s.setUnreadMark(id, u.Unread)
+}
+
+func (s *Store) MarkedUnread(chat int64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.entries[chat].unreadMark
+}
+
+func (s *Store) SetMarkedUnread(ctx context.Context, chat int64, unread bool) error {
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	ok, err := api.MessagesMarkDialogUnread(ctx, &tg.MessagesMarkDialogUnreadRequest{Peer: peer.dialogPeer(), Unread: unread})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("changing unread mark refused")
+	}
+	s.setUnreadMark(chat, unread)
+	return ifRoom(s.persistDialogs(ctx))
+}
+
+func (s *Store) setUnreadMark(id int64, unread bool) {
 	s.publish(func() {
 		entries := maps.Clone(s.entries)
 		if entries == nil {
 			entries = map[int64]entry{}
 		}
 		e := entries[id]
-		e.unreadMark = u.Unread
+		e.unreadMark = unread
 		entries[id] = e
 		s.entries = entries
 		s.folders = folderList(s.filterSelf, s.filters.Filters, entries)
@@ -270,7 +298,7 @@ func (s *Store) addDialogs(chats []int64) {
 				entries[added.ID] = l.entries[added.ID]
 			}
 			model.SortChats(chats)
-			s.chats, s.entries = chats, entries
+			s.chats, s.entries = s.migratedDialogs(chats, entries, l), entries
 			s.folders = folderList(s.filterSelf, s.filters.Filters, entries)
 		})
 		if moved {

@@ -11,6 +11,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -42,6 +43,8 @@ const (
 	// giftReorder puts the gifts pinned in another order, by a drag
 	// (gift_reorder.go): no item of a menu.
 	giftReorder = giftActions
+	// giftToStars gives the gift back for its Stars (gift_convert.go).
+	giftToStars = giftActions + 1
 )
 
 // label is the action's item in a gift's menu.
@@ -181,6 +184,10 @@ func (m *giftManage) start(failed giftDone, invalidate func(), call func(context
 // giftCall asks Telegram for a on g, of the profile of chat.
 func giftCall(ctx context.Context, store model.GiftManager, chat int64, a giftAction, g model.Gift) giftDone {
 	next := g
+	if a == giftToStars {
+		next.Converted = true
+		return giftDone{action: a, gift: next, err: store.ConvertGift(ctx, chat, g)}
+	}
 	if a == giftShow || a == giftHide {
 		show := a == giftShow
 		err := store.ShowGift(ctx, chat, g, show)
@@ -228,6 +235,10 @@ func (p *chatInfo) updateGiftManage(l localization.Catalog) {
 		toast = p.gift.modal.Toast
 	}
 	if r.err != nil {
+		if r.action == giftToStars {
+			toast(giftConvertError(r.err, l))
+			return
+		}
 		toast(mediaErrorText(r.err))
 		if r.action == giftReorder && m.chat == p.chat.ID {
 			// The order shown at the drop goes back to Telegram's.
@@ -236,6 +247,10 @@ func (p *chatInfo) updateGiftManage(l localization.Catalog) {
 		return
 	}
 	if m.chat != p.chat.ID {
+		return
+	}
+	if r.action == giftToStars {
+		p.giftConverted(r.gift, m.channel, l)
 		return
 	}
 	if text := r.action.done(l, m.channel); text != "" {
@@ -305,6 +320,9 @@ func (d *giftDialog) layoutManage(gtx layout.Context, l localization.Catalog) la
 // layoutAction draws the dialog's action, of a gift the account manages:
 // the button that shows it on the profile, or hides it from there.
 func (d *giftDialog) layoutAction(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if d.offer != nil {
+		return d.offer.layout(gtx, l)
+	}
 	if d.manage == nil || d.message.Gift == nil {
 		return layout.Dimensions{}
 	}
@@ -385,8 +403,12 @@ func (p *chatInfo) giftMenuUpdate(gtx layout.Context) {
 		return
 	}
 	for {
-		if _, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press}); !ok {
+		ev, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape})
+		if !ok {
 			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State != key.Press {
+			continue
 		}
 		m.open = false
 	}

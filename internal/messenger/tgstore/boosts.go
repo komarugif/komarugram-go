@@ -268,7 +268,7 @@ func (s *Store) ApplyBoosts(ctx context.Context, chat int64, slots []int) error 
 	s.rememberPeers(mine.Users, mine.Chats)
 	if !p.Rights.Broadcast {
 		// Boosts may let the account write where the group's members may not.
-		_ = s.RefreshSendPermissions(ctx, chat)
+		_ = s.refreshPermissions(ctx, chat, true)
 	}
 	return nil
 }
@@ -314,7 +314,7 @@ func (s *Store) BoostRules(ctx context.Context, chat int64) (out model.BoostRule
 	if p.Kind != "channel" || p.Rights.Broadcast {
 		return out, model.ErrChatInaccessible
 	}
-	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	res, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
 	if err != nil {
 		return out, boostError(err)
 	}
@@ -327,7 +327,7 @@ func (s *Store) BoostRules(ctx context.Context, chat int64) (out model.BoostRule
 	for _, raw := range res.Chats {
 		if ch, ok := raw.(*tg.Channel); ok && ch.ID == p.ID {
 			out.Can = ch.Creator || ch.AdminRights.BanUsers
-			out.Limited = ch.SlowmodeEnabled || bannedKinds(ch.DefaultBannedRights) != 0
+			out.Limited = ch.SlowmodeEnabled || (model.ChannelManage{Restrictions: groupRestrictions(ch.DefaultBannedRights), SlowMode: full.SlowmodeSeconds}).HasSendRestrictions()
 		}
 	}
 	return out, nil
@@ -342,7 +342,7 @@ func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) err
 		return err
 	}
 	defer done()
-	if p.Kind != "channel" || p.Rights.Broadcast {
+	if m, ok := p.management(); !ok || m.Kind != model.Supergroup || !m.CanEditPermissions() {
 		return model.ErrChatInaccessible
 	}
 	updates, err := api.ChannelsSetBoostsToUnblockRestrictions(ctx, &tg.ChannelsSetBoostsToUnblockRestrictionsRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Boosts: boosts})

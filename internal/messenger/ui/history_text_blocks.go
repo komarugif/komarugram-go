@@ -47,6 +47,8 @@ type messageTextBlock struct {
 	// scratch is what textFlow works out of the block in every frame, kept
 	// to be filled again rather than made anew.
 	scratch flowScratch
+	// place is where a leaf of an article lies (article_flow.go).
+	place flowPlace
 	// The block's part of the row's profile (row_profile.go), as the layout
 	// that took it left it: the pieces of its flow's spans, how wide the
 	// flow was and how far in, how much higher than its lines the block is,
@@ -318,6 +320,13 @@ func (p *chatPage) quoteBlock(gtx layout.Context, r *messageRow, b *messageTextB
 		limit = 3
 	}
 	b.foldLines = limit
+	if limit > 0 && r.capture.on {
+		// The row's profile takes the whole text, not the lines shown: they
+		// would fill fewer in a wider history.
+		draw(0)
+		r.capture.on = false
+		defer func() { r.capture.on = true }()
+	}
 	call, dims := draw(limit)
 	target := dims.Size.Y + 2*top
 	size := image.Pt(gtx.Constraints.Max.X, b.height.Value(gtx, target, animate && wdk.AnimationAllowed(gtx, wdk.AnimationMessageContent)))

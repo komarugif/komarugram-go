@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -167,7 +168,7 @@ func (c *messageComposer) layoutSuggestions(gtx layout.Context, p *chatPage, pad
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		overlayFill(gtx, p.menuBackdrop(), size, rect.Min, sc.SurfaceContainerHigh, radius)
 		inRect(gtx, image.Rectangle{Max: size}.Inset(gap), func(gtx layout.Context) layout.Dimensions {
-			return b.list.Layout(gtx, len(b.rows), func(gtx layout.Context, i int) layout.Dimensions {
+			return keynav.PlainList(gtx, &b.list, len(b.rows), func(gtx layout.Context, i int) layout.Dimensions {
 				row := b.rows[i]
 				bot := row.bot
 				name := "@" + bot.Username

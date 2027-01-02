@@ -277,7 +277,7 @@ func (a *articleWindow) article(gtx layout.Context, l localization.Catalog, anim
 		return layout.Dimensions{}
 	}
 	// The article is the window's one item, under its margin.
-	r.viewTop, r.viewKnown = gtx.Dp(articleWindowMargin)-a.list.Position.Offset, true
+	r.viewTop, r.viewKnown, r.viewExact = gtx.Dp(articleWindowMargin)-a.list.Position.Offset, true, true
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			dims := p.articleLayout(gtx, r, m, l, animate)

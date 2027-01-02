@@ -101,6 +101,7 @@ func (a *Account) MediaPath() string { return a.media }
 // Manager holds the accounts of the client.
 type Manager struct {
 	identity Identity
+	language func() string
 	// readOnly is what SetReadOnly asked for.
 	readOnly bool
 	security *security.Manager
@@ -232,6 +233,7 @@ func newManager(identity Identity, protection *security.Manager, dir, lockDir st
 	if protection != nil {
 		protection.SetMigration(m.protectSessions)
 		protection.SetUnmigration(m.unprotectSessions)
+		protection.SetSecretCheck(m.checkSecretStores)
 		protection.SetSwitchCheck(m.checkSwitch)
 		protection.SetTurn(m.protectionTurn)
 	}
@@ -436,6 +438,11 @@ func (m *Manager) commitLocked(pending string, rec record) (*Account, error) {
 		}
 	}
 	dir := filepath.Join(m.accountsDir, rec.ID)
+	if present, err := hasSecretStore(dir); err != nil {
+		return nil, err
+	} else if present {
+		return nil, security.ErrSecretChats
+	}
 	// A directory left by an account that was never listed — a crash while
 	// adding it — holds nothing anyone can use.
 	if err := os.RemoveAll(dir); err != nil {
@@ -520,7 +527,7 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	if m.readOnly {
 		chain = append([]telegram.Middleware{readonly.Middleware()}, chain...)
 	}
-	identity := m.identity.withTimeZone(time.Now())
+	identity := m.connectionIdentity()
 	resolver := m.resolverOf(a.ID)
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
 		WireTracer:     wireUsage{traffic.App, a.ID},
@@ -535,6 +542,19 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	return client.Run(ctx, func(ctx context.Context) error {
 		return f(ctx, client)
 	})
+}
+
+// SetLanguage supplies the interface language for Telegram's initConnection.
+// Set it before any accounts run. A language change applies to new clients,
+// including sign-in, without interrupting an active session.
+func (m *Manager) SetLanguage(language func() string) { m.language = language }
+
+func (m *Manager) connectionIdentity() Identity {
+	id := m.identity.withTimeZone(time.Now())
+	if m.language != nil {
+		id.Device.LangCode = m.language()
+	}
+	return id
 }
 
 // SetReadOnly has the accounts opened from now on send Telegram nothing but
@@ -557,7 +577,7 @@ func (m *Manager) Add(ctx context.Context, p Prompter) (*Account, error) {
 	defer os.RemoveAll(pending)
 	storage := m.fileStorage(filepath.Join(pending, "session.json"))
 
-	identity := m.identity.withTimeZone(time.Now())
+	identity := m.connectionIdentity()
 	resolver, proxyChanged := m.proxyState()
 	updates, tokenAccepted := onLoginToken()
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
@@ -672,6 +692,9 @@ func (m *Manager) Remove(a *Account) error {
 			os.Remove(m.lockPath(a))
 		}
 	}()
+	if m.security != nil {
+		defer m.security.CheckSecretChats()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.registry.remove(a.ID); err != nil {

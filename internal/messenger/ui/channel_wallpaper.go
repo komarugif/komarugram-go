@@ -42,7 +42,7 @@ func (m *managePage) wallpaper() {
 }
 
 func (m *managePage) confirmPaper(choice model.WallpaperChoice, l localization.Catalog) {
-	text := l.T("manage.choosePaper")
+	text := m.text(l, "choosePaper")
 	if choice.Theme == "" && choice.File == nil && choice.Paper == nil {
 		text = l.T("manage.removePaper") + "?"
 	}

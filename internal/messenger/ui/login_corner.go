@@ -292,6 +292,7 @@ func (d *proxyDialog) Layout(gtx layout.Context, l localization.Catalog) {
 		}
 	}
 	sc := scheme(gtx)
+	d.modal.confirms(&d.done.click)
 	d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(480))
 		gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-gtx.Dp(48), 0)

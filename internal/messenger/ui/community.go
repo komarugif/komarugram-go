@@ -124,8 +124,10 @@ func communityRow(community model.Chat, members []model.Chat, l localization.Cat
 
 // communityPage draws the community that is open.
 type communityPage struct {
-	list scroll.List
-	rows map[int64]*chatRow
+	addChat, manage settingsItem
+	management      bool
+	list            scroll.List
+	rows            map[int64]*chatRow
 	// collapse is the switch that shows the community as one chat.
 	collapse *toggle.Toggle[string]
 	// community is the one the page was last drawn for.
@@ -240,8 +242,24 @@ func (a *App) layoutCommunity(gtx layout.Context, c model.Chat, l localization.C
 	}
 	head := c
 	head.Members = len(info.Peers)
-	if head.Title == "" {
+	if info.Title != "" {
 		head.Title = info.Title
+	}
+	store, hasCommunities := a.store.(model.CommunityManager)
+	manager, hasManager := a.store.(model.ChannelManager)
+	p.management = hasCommunities && hasManager && a.info != nil
+	if p.management {
+		settings := p.manage.click.Clicked(gtx) && info.Admin
+		if p.addChat.click.Clicked(gtx) || settings {
+			a.info.Open(head)
+			m := &managePage{info: a.info, store: manager, id: head.ID, communityToast: a.toast.Show}
+			a.info.manage = m
+			if settings {
+				m.communitySettings(store, info, func() { a.open(chatPick{}) })
+			} else {
+				m.communityCandidates(store, info)
+			}
+		}
 	}
 	return layoutChatPage(gtx, head, l, a.layoutAvatar, a.badges, a.returnButton(), func(gtx layout.Context) layout.Dimensions {
 		return p.layout(gtx, info, a.chats, l, func(peer model.CommunityPeer) { a.openCommunityPeer(c, peer, l) })
@@ -272,7 +290,19 @@ func (p *communityPage) layout(gtx layout.Context, info model.Community, rows *c
 		it := items[i]
 		switch {
 		case it.toggle:
-			return p.layoutToggle(gtx, info.About, l)
+			var actions []layout.Widget
+			actions = append(actions, func(gtx layout.Context) layout.Dimensions { return p.layoutToggle(gtx, info.About, l) })
+			if p.management {
+				if info.Admin {
+					actions = append(actions, func(gtx layout.Context) layout.Dimensions {
+						return p.manage.Layout(gtx, iconSettings, l.T("community.manage"), "")
+					})
+				}
+				actions = append(actions, func(gtx layout.Context) layout.Dimensions {
+					return p.addChat.Layout(gtx, iconAddNews, l.T("community.addChat"), "")
+				})
+			}
+			return manageColumn(gtx, actions...)
 		case it.heading != "":
 			return layoutHeading(gtx, it.heading)
 		}
@@ -437,7 +467,7 @@ func drawCommunityBadge(gtx layout.Context, click *widget.Clickable, avatar imag
 	corner := avatar.Add(image.Pt(px-inner+gtx.Dp(3)-border, px-inner+gtx.Dp(3)-border))
 	offset(gtx, corner, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(outer, outer))
-		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return clickTarget(gtx, click, outer/2, func(gtx layout.Context) layout.Dimensions {
 			wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			fillRounded(gtx, ring, image.Pt(outer, outer), outer/2)

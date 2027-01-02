@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"time"
 
 	"github.com/gotd/td/tg"
 
@@ -43,7 +44,7 @@ func (s *Store) ReadContents(m model.Message) {
 // reactions seen in them off the chats' counts. Outside channels Telegram
 // names no chat, 0 here: the ids are the account's own there, and the
 // message is in one of the chats that are not channels.
-func (s *Store) contentsRead(chat int64, ids []int) {
+func (s *Store) contentsRead(chat int64, ids []int, date int) {
 	s.marksGone(chat, ids)
 	chats := []int64{chat}
 	if chat == 0 {
@@ -59,7 +60,7 @@ func (s *Store) contentsRead(chat int64, ids []int) {
 	}
 	for _, chat := range chats {
 		for _, id := range ids {
-			s.markListened(chat, id)
+			s.markListened(chat, id, date)
 		}
 	}
 }
@@ -67,19 +68,34 @@ func (s *Store) contentsRead(chat int64, ids []int) {
 // markListened takes the mark off message id of chat where it is shown. A
 // message only the cache has keeps the mark until it is loaded again: the
 // cache is not searched for ids that name no chat.
-func (s *Store) markListened(chat int64, id int) {
+func (s *Store) markListened(chat int64, id, date int) {
 	c := s.history
 	c.mu.Lock()
 	marked := false
+	var timed model.Message
 	if h := c.histories[chat]; h != nil {
 		for _, m := range h.Messages {
 			if int(m.Key.MessageID) == id {
 				marked = m.MediaUnread
+				if m.TimedMedia() {
+					timed = m
+				}
 				break
 			}
 		}
 	}
 	c.mu.Unlock()
+	if timed.Media != nil {
+		// A different device opened the attachment. An echo of our own
+		// receipt must neither close the current view nor extend its life.
+		now := time.Now()
+		if date > 0 && int64(date) < now.Unix() {
+			now = time.Unix(int64(date), 0)
+		}
+		if _, first, _ := s.startMediaTimer(timed, now); first && timed.MediaTTL == model.ViewOnce {
+			s.CloseTimedMedia(timed.Key)
+		}
+	}
 	if marked {
 		s.changeMessage(chat, id, func(m *model.Message) { m.MediaUnread = false })
 	}

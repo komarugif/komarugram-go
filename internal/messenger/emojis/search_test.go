@@ -85,3 +85,11 @@ func TestEmojiKeywordsCoverSections(t *testing.T) {
 		t.Errorf("%d emoji have no English name", missing)
 	}
 }
+
+func TestUkrainianEmojiSearch(t *testing.T) {
+	for query, want := range map[string]string{"кіт": "🐈", "прапор Україна": "🇺🇦", "cat": "🐈"} {
+		if got := foundEmoji(query, "uk"); emojiAt(got, want) < 0 {
+			t.Errorf("%s did not find %s", query, want)
+		}
+	}
+}

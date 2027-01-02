@@ -290,7 +290,7 @@ func (s *emojiSettings) Layout(gtx layout.Context, l localization.Catalog) layou
 		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.layoutRow(gtx, l.T("emojipacks.none"), []string{l.T("emojipacks.none_hint")}, nil, files.EmojiPack == "", &s.none, nil, l)
+			return settingsPackRow(gtx, l.T("emojipacks.none"), []string{l.T("emojipacks.none_hint")}, nil, files.EmojiPack == "", &s.none, nil, l.T("emojipacks.used"), l)
 		}),
 	}
 	for _, p := range shown {
@@ -346,7 +346,7 @@ func (s *emojiSettings) Layout(gtx layout.Context, l localization.Catalog) layou
 			if has {
 				use = &row.use
 			}
-			return s.layoutRow(gtx, p.Name, lines, failed, has && files.EmojiPack == p.ID, use, buttons, l)
+			return settingsPackRow(gtx, p.Name, lines, failed, has && files.EmojiPack == p.ID, use, buttons, l.T("emojipacks.used"), l)
 		}))
 	}
 	switch {
@@ -368,14 +368,14 @@ type emojiPackButton struct {
 	text  string
 }
 
-// layoutRow draws a choice: its title, the lines about it, those of what
+// settingsPackRow draws a choice of something downloaded: its title, the lines about it, those of what
 // failed, and its buttons. use chooses it, unless it is chosen already or
-// cannot be.
-func (s *emojiSettings) layoutRow(gtx layout.Context, title string, lines, failed []string, chosen bool, use *surface, buttons []emojiPackButton, l localization.Catalog) layout.Dimensions {
+// cannot be, and used says that it is chosen.
+func settingsPackRow(gtx layout.Context, title string, lines, failed []string, chosen bool, use *surface, buttons []emojiPackButton, used string, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, title, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
+			return label(gtx, title, token.TypestyleTitleSmall, sc.Surface.OnColor, 3)
 		}),
 	}
 	for _, text := range lines {
@@ -394,7 +394,7 @@ func (s *emojiSettings) layoutRow(gtx layout.Context, title string, lines, faile
 		case chosen:
 			row = append(row, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("emojipacks.used"), token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
+					return label(gtx, used, token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
 				})
 			}))
 		case use != nil:

@@ -153,7 +153,7 @@ func TestSharedMenuDeletesAndGoes(t *testing.T) {
 	if !p.renderer.deletion.modal.Shown() || !slices.Equal(p.renderer.deletion.ids, []model.MessageID{first.Key.MessageID}) {
 		t.Fatalf("delete asks for %v", p.renderer.deletion.ids)
 	}
-	p.renderer.deleteSelected(false)
+	p.renderer.deleteSelected(false, localization.For("en"))
 	deadline := time.Now().Add(3 * time.Second)
 	for len(p.messages) == total && time.Now().Before(deadline) {
 		h.frame()

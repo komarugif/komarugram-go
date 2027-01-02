@@ -201,8 +201,8 @@ func TestCornerCycles(t *testing.T) {
 	if nextTheme(themeAuto) != themeLight || nextTheme(themeLight) != themeDark || nextTheme(themeDark) != themeAuto {
 		t.Error("the theme does not go round auto, light, dark")
 	}
-	codes := []string{"ru", "en"}
-	if nextLanguage("ru", codes) != "en" || nextLanguage("en", codes) != "ru" {
+	codes := languageCodes()
+	if nextLanguage("ru", codes) != "en" || nextLanguage("en", codes) != "uk" || nextLanguage("uk", codes) != "ru" {
 		t.Error("the language does not go round")
 	}
 	if got := nextLanguage("xx", codes); got != "ru" {

@@ -4,6 +4,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/widget/toggle"
 	"gioui.org/layout"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -31,7 +33,7 @@ func (m *managePage) dirty() bool {
 // takeFields brings what is typed into the draft. A field nobody changed is no
 // edit, whatever it makes of the text.
 func (m *managePage) takeFields() {
-	if !m.draft.Can(model.AdminInfo) {
+	if !m.draft.CanEditInfo() {
 		return
 	}
 	m.draft.Title, m.draft.About = m.original.Title, m.original.About
@@ -48,18 +50,33 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 	if !m.ready {
 		return
 	}
-	if m.draft.Can(model.AdminInfo) {
+	if t := m.top().toggles["forum"]; t != nil {
+		t.Update(gtx)
+	}
+	if m.draft.CanEditInfo() {
 		m.title.Submitted(gtx)
 		m.about.Submitted(gtx)
 		m.takeFields()
 	}
-	if !m.dirty() && m.revision != m.store.ManageRevision(m.id) {
-		m.read()
+	if m.revision != m.store.ManageRevision(m.id) {
+		if s, ok := m.store.(model.GroupMigration); ok && m.original.Kind == model.BasicGroup {
+			if to := s.MigratedGroup(m.id); to != 0 {
+				m.adoptGroup(to, nil)
+				return
+			}
+		}
+		if !m.dirty() {
+			m.read()
+		}
 	}
 }
 
 func (m *managePage) save() {
 	if m.busy() || !m.dirty() {
+		return
+	}
+	if m.awaitingGroup {
+		m.top().reload()
 		return
 	}
 	for len(m.stack) > 1 {
@@ -77,6 +94,11 @@ func (m *managePage) save() {
 func (m *managePage) sendNext() {
 	b := m.draft
 	k := m.original.NextEdit(b)
+	if k == model.ChannelMigrate {
+		m.saving = false
+		m.upgrade(func() { m.saving = true; m.sendNext() })
+		return
+	}
 	if k == model.ChannelLink && (b.Discussion.Basic || b.Discussion.Hidden) {
 		manageJob(m, func(ctx context.Context) (model.DiscussionGroup, error) {
 			return m.store.(model.ChannelDiscussions).PrepareDiscussion(ctx, m.id, b.Discussion)
@@ -96,6 +118,9 @@ func (m *managePage) sendNext() {
 		m.saving = false
 		p := m.info
 		p.chat.Title = b.Title
+		if b.Group() {
+			p.chat.Forum = b.Forum
+		}
 		p.stopManagement()
 		p.loadProfile()
 		return
@@ -126,7 +151,51 @@ func (m *managePage) toast(err error, l localization.Catalog) {
 		m.info.modal.Toast(levelText(l, int(level)))
 		return
 	}
-	m.info.modal.Toast(linksErrorText(err, l))
+	m.info.modal.Toast(m.errorText(err, l))
+}
+
+func (m *managePage) errorText(err error, l localization.Catalog) string {
+	if m.info.chat.Kind == model.KindGroup {
+		var key string
+		switch {
+		case errors.Is(err, model.ErrChatInaccessible), tgerr.Is(err, "CHAT_ADMIN_REQUIRED", "CHAT_WRITE_FORBIDDEN", "RIGHT_FORBIDDEN", "CHANNEL_PRIVATE", "BROADCAST_ID_INVALID", "CHANNEL_INVALID", "CHAT_ID_INVALID", "MEGAGROUP_ID_INVALID"):
+			key = "denied"
+		case tgerr.Is(err, "USER_PRIVACY_RESTRICTED", "USER_NOT_MUTUAL_CONTACT"):
+			key = "privacy"
+		case tgerr.Is(err, "USER_ADMIN_INVALID", "CHAT_ADMIN_INVITE_REQUIRED", "FRESH_CHANGE_ADMINS_FORBIDDEN"):
+			key = "cantEdit"
+		case tgerr.Is(err, "USER_ALREADY_PARTICIPANT"):
+			key = "alreadyMember"
+		case tgerr.Is(err, "USER_NOT_PARTICIPANT"):
+			key = "notMember"
+		case tgerr.Is(err, "USER_CHANNELS_TOO_MUCH"):
+			key = "tooManyChats"
+		case tgerr.Is(err, "USER_KICKED", "USER_BANNED_IN_CHANNEL"):
+			key = "blockedInvite"
+		case errors.Is(err, model.ErrGroupTooSmall), tgerr.Is(err, "PARTICIPANTS_TOO_FEW", "CHAT_TOO_SMALL"):
+			key = "tooSmall"
+		case tgerr.Is(err, "CHAT_DISCUSSION_UNALLOWED"):
+			key = "forumLinked"
+		case tgerr.Is(err, "FORUM_ENABLED", "CHAT_LINK_EXISTS", "LINK_NOT_MODIFIED", "MEGAGROUP_PREHISTORY_HIDDEN", "CHAT_PUBLIC_REQUIRED"):
+			key = "settingsChanged"
+		case tgerr.Is(err, "USERS_TOO_MUCH"):
+			key = "full"
+		case tgerr.Is(err, "ADMINS_TOO_MUCH"):
+			key = "tooManyAdmins"
+		case tgerr.Is(err, "BOTS_TOO_MUCH"):
+			key = "tooManyBots"
+		case tgerr.Is(err, "BOT_GROUPS_BLOCKED", "BOT_CHANNELS_NA"):
+			key = "bot"
+		case tgerr.Is(err, "INVITE_REQUEST_MISSING", "HIDE_REQUESTER_MISSING"):
+			key = "requestGone"
+		case tgerr.Is(err, "INVITE_HASH_EXPIRED", "INVITE_HASH_INVALID"):
+			key = "invalidLink"
+		}
+		if key != "" {
+			return m.text(l, key)
+		}
+	}
+	return linksErrorText(err, l)
 }
 
 func levelText(l localization.Catalog, n int) string {
@@ -139,7 +208,7 @@ func (m *managePage) fields(l localization.Catalog) layout.Widget {
 		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return v.heights[0].Card(gtx, func(gtx layout.Context) layout.Dimensions {
 				return manageColumn(gtx, func(gtx layout.Context) layout.Dimensions {
-					return m.title.Layout(gtx, l.T("manage.name"), strings.TrimSpace(m.title.Text()) == "")
+					return m.title.Layout(gtx, m.text(l, "name"), strings.TrimSpace(m.title.Text()) == "")
 				}, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return m.about.Layout(gtx, l.T("info.description"), false) })
 				}, func(gtx layout.Context) layout.Dimensions {
@@ -227,7 +296,7 @@ func (m *managePage) dialog(gtx layout.Context, l localization.Catalog) {
 		negative = l.T("sessions.no")
 	}
 	if unsaved {
-		question, positive, negative = l.T("manage.unsaved"), l.T("page.save"), l.T("folders.no_save")
+		question, positive, negative = m.text(l, "unsaved"), l.T("page.save"), l.T("folders.no_save")
 	}
 	if m.question.closing {
 		gtx = gtx.Disabled()
@@ -247,6 +316,7 @@ func (m *managePage) dialog(gtx layout.Context, l localization.Catalog) {
 	if unsaved && m.stay.Clicked(gtx) {
 		m.question.Close()
 	}
+	m.question.confirms(&m.yes.click)
 	m.question.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		return m.question.Card(gtx, func(gtx layout.Context) layout.Dimensions {

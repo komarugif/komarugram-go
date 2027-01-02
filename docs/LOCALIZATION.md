@@ -8,7 +8,7 @@ How the client words its interface, and how to add a language.
 
 | File | What |
 |---|---|
-| `languages/ru.strings`, `languages/en.strings` | The client's texts, a file a language, in the format of Telegram's language packs: `"key" = "text";` a line, `//` comments. `\n`, `\t`, `\"`, `\\` are escapes. Keys are sorted, a blank line between their prefixes. |
+| `languages/ru.strings`, `languages/en.strings`, `languages/uk.strings` | The client's texts, a file a language, in the format of Telegram's language packs: `"key" = "text";` a line, `//` comments. `\n`, `\t`, `\"`, `\\` are escapes. Keys are sorted, a blank line between their prefixes. |
 | `telegram_keys.strings` | The client's keys whose text Telegram Desktop has: `"history.photo" = "lng_in_dlg_photo";`. Only keys whose placeholders the client fills as tdesktop does. |
 | `strings.go` | The table of languages the client comes with (`bundled`) and the parser. |
 | `plural.go` | CLDR's plural rules for whole numbers, by language. |
@@ -25,6 +25,12 @@ Telegram key mapped to it brings too.
 Every language has `language.name` (its name in itself, for the settings)
 and `number.decimal`; `language.rtl` = `"true"` marks one written right to
 left.
+
+The Ukrainian catalog uses the [Ukrainian Telegram Desktop translation](https://translations.telegram.org/uk/tdesktop)
+for shared texts and Unicode CLDR 46 for country names. The client also
+ships its own Ukrainian texts for features specific to KomaruGram.
+To render the settings in Ukrainian, set `SETTINGS_LANGUAGE=uk` alongside
+`SETTINGS_PNG` and `SETTINGS_SECTION` in the settings render test.
 
 ## How a text is found
 
@@ -83,7 +89,12 @@ messages and reactions the store keeps, in the language of the moment.
 2. Add it to `bundled` in `strings.go`, with its `//go:embed` line: the
    settings offer it in that order.
 3. If CLDR's plural rule for it is not in `plural.go`, add it there.
-4. `go test ./internal/messenger/localization`: the files must parse, and
+4. Add the language to `keywordLanguages` in `cmd/emoji-sections` and regenerate
+   the emoji search data with the Unicode and CLDR versions named there.
+5. Draw the profile hint with `go run ./cmd/hint-images -font Caveat.ttf`.
+6. Check the browser startup and window texts in `web/loader.js` and
+   `web/windows.js`, and the permission prompts in `assets/macos/Resources`.
+7. `go test ./internal/messenger/localization`: the files must parse, and
    every key must have a Russian text.
 
 Telegram's pack for the language is loaded by itself; the texts it has take

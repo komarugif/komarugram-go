@@ -17,12 +17,15 @@ import (
 )
 
 type Store struct {
-	channelPaper    model.WallpaperChoice
-	linksDemo       []model.ChannelInvite
-	requestsDemo    []model.ChannelPerson
-	nextInvite      int
-	roster          []model.ChannelPerson
-	managed         *model.ChannelManage
+	communities map[int64]*demoCommunity
+	// withheld is what was deleted and may still be undone: see withhold.go.
+	withheld        model.Withholding
+	nextCommunityID int64
+	privateRows     []model.Message
+	privateSeq      model.MessageID
+	channelPaper    map[int64]model.WallpaperChoice
+	paperRevision   map[int64]uint64
+	managed         map[int64]*managedChat
 	boosts          *demoBoosts
 	clearedProfiles map[model.StorageShare]bool
 	// clearedMessages are 1 for the accounts whose messages were cleared.
@@ -34,6 +37,7 @@ type Store struct {
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts
 	giftSales     demoGiftShop // What the demo sells as gifts (gift_send.go).
+	giftResale    demoMarket   // What others sell (gift_market.go).
 	newsInterests []int
 	newsRead      model.NewsPosition
 	newsHeld      map[uint64]model.Message
@@ -56,13 +60,18 @@ type Store struct {
 	// stickers are those of the chat of stickers, nil for none (UseStickers).
 	stickers *stickerChat
 
-	sent map[int64]bool
+	sent              map[int64]bool
+	scheduled         map[int64][]model.ScheduledMessage
+	scheduledRevision uint64
+	scheduledLast     map[int64]model.ScheduledID
 	// music is the playlist of the demo's account, as it changed it; nil
 	// until it does (ownMusicLocked).
 	music []model.MessageMedia
 	// usernames are the links of the demo's channels, as the account
 	// changed them; nil until it does (channelUsernames).
-	usernames map[int64][]model.Username
+	usernames            map[int64][]model.Username
+	collectibleBackdrops map[string]*model.CollectibleBackdrop
+	unreadMarks          map[int64]bool
 	// archived are the messages the demo's saving of a chat brought.
 	archived map[int64]int
 	// downloads are the files downloaded in the demo.
@@ -88,7 +97,9 @@ type Store struct {
 	archiveMute     bool
 	forumRead       bool
 	views           map[int64]model.Viewport
-	me              model.Profile
+	// plainViews is whether views are of messages without bubbles.
+	plainViews bool
+	me         model.Profile
 	// recent is the search history; query, the search asked for last, and
 	// found the messages it found.
 	recent []model.Chat
@@ -96,6 +107,14 @@ type Store struct {
 	found  []model.FoundMessage
 	// pinnedHidden are the chats whose pinned messages were hidden.
 	pinnedHidden map[int64]bool
+	// unpinned are the messages of chats unpinned since the start.
+	unpinned map[int64]map[model.MessageID]bool
+	// pinnedMore are those pinned since, in chats, beside demoPinned.
+	pinnedMore map[int64][]model.MessageID
+	// pinLists are the chats and topics whose lists of pinned messages were
+	// opened, by the lists' ids, and pinEpoch goes up with what is pinned.
+	pinLists map[int64]int64
+	pinEpoch uint64
 	// created is when the store was made, which the times of its forum's
 	// topics count back from.
 	created time.Time
@@ -170,14 +189,15 @@ func New(now time.Time, extra int) *Store {
 	s := &Store{recentInline: []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot}, chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
 		// A chat of the demo has a theme set for all in it, as from Telegram.
 		chatThemes: map[int64]string{2: "🌷"}, me: model.Profile{
-			ID:        5000000001,
-			DC:        2,
-			FirstName: "Алексей",
-			LastName:  "Петров",
-			Username:  "alexey_petrov",
-			Phone:     "+7 900 000-00-00",
-			Bio:       "Пишу интерфейсы на Go и Gio.",
-			Badges:    model.Badges{Premium: true},
+			ID:               5000000001,
+			DC:               2,
+			FirstName:        "Алексей",
+			LastName:         "Петров",
+			Username:         "alexey_petrov",
+			EditableUsername: "alexey_petrov",
+			Phone:            "+7 900 000-00-00",
+			Bio:              "Пишу интерфейсы на Go и Gio.",
+			Badges:           model.Badges{Premium: true},
 		}}
 	s.markDemo()
 	return s
@@ -224,7 +244,8 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 		return model.ErrUsernameTaken
 	}
 	s.mu.Lock()
-	s.me.FirstName, s.me.LastName, s.me.Username, s.me.Bio = e.FirstName, e.LastName, e.Username, e.Bio
+	s.me.FirstName, s.me.LastName, s.me.Bio = e.FirstName, e.LastName, e.Bio
+	s.editUsername(e.Username)
 	s.mu.Unlock()
 	return nil
 }
@@ -232,7 +253,7 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 func (s *Store) Folders() []model.Folder {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.folders
+	return s.withheld.Folders(s.folders)
 }
 
 func demoFolders() []model.Folder {
@@ -291,7 +312,7 @@ func (s *Store) ReorderFolders(ctx context.Context, previous, next []int64) erro
 		return err
 	}
 	s.mu.Lock()
-	folders, err := model.ReorderedFolders(s.folders, previous, next, s.me.Premium)
+	folders, err := model.ReorderedFolders(s.folders, s.withheld.FolderOrder(s.folders, previous), s.withheld.FolderOrder(s.folders, next), s.me.Premium)
 	if err == nil {
 		s.folders = folders
 	}
@@ -352,8 +373,8 @@ func (s *Store) unreadInFolder(id int64, archive bool) []model.FolderReadChat {
 	}
 	var chats []model.FolderReadChat
 	for _, c := range s.chats {
-		if c.Kind != model.KindCommunity && (c.Unread > 0 || c.UnreadMentions > 0) && matches(c) {
-			chats = append(chats, model.FolderReadChat{ID: c.ID, Top: c.Last.ID, Unread: c.Unread, Mentions: c.UnreadMentions, Forum: c.Forum})
+		if c.Kind != model.KindCommunity && (c.Unread > 0 || c.UnreadMentions > 0 || s.unreadMarks[c.ID]) && matches(c) {
+			chats = append(chats, model.FolderReadChat{ID: c.ID, Top: c.Last.ID, Unread: c.Unread, Mentions: c.UnreadMentions, Forum: c.Forum, Marked: s.unreadMarks[c.ID]})
 		}
 	}
 	return chats
@@ -375,6 +396,7 @@ func (s *Store) ReadFolderChats(ctx context.Context, targets []model.FolderReadC
 				s.forumRead = true
 			}
 			chats[i].Unread, chats[i].UnreadMentions = 0, 0
+			delete(s.unreadMarks, c.ID)
 			chats[i].ReadInbox = max(c.ReadInbox, top)
 		}
 	}
@@ -393,8 +415,9 @@ func (s *Store) Chats() []model.Chat {
 
 func (s *Store) FolderDialogs() []model.Chat {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.chats
+	chats := s.chats
+	s.mu.Unlock()
+	return s.withheld.Chats(chats, s.lastNotWithheld)
 }
 
 func (s *Store) SetChatArchived(ctx context.Context, chat int64, archived bool) error {
@@ -460,9 +483,33 @@ func (s *Store) ReorderPinned(ctx context.Context, order []int64) error {
 }
 
 // MarkChatRead implements model.ChatListActions.
+func (s *Store) MarkedUnread(chat int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unreadMarks[chat]
+}
+
+func (s *Store) SetMarkedUnread(ctx context.Context, chat int64, unread bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.unreadMarks == nil {
+		s.unreadMarks = make(map[int64]bool)
+	}
+	s.unreadMarks[chat] = unread
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
+}
+
 func (s *Store) MarkChatRead(chat int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.unreadMarks, chat)
 	chats := append([]model.Chat(nil), s.chats...)
 	for i := range chats {
 		if chats[i].ID == chat {

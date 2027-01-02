@@ -25,6 +25,7 @@ import (
 	"gio-mw/exp/animation"
 	"gio-mw/exp/powersave"
 
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/shortcuts"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
@@ -256,6 +257,8 @@ type Global struct {
 	// plays them in the sandbox or with FFmpeg as AnimationPlayer chooses,
 	// external for the external player.
 	VideoPlayer string `json:"video_player,omitempty"`
+	// Speech is the recognition of speech on the device.
+	Speech Speech `json:"speech,omitzero"`
 	// VoiceSpeed is the speed voice messages, and music long enough to be
 	// a podcast, play at: 0 for their own, as 1 is.
 	VoiceSpeed float64 `json:"voice_speed,omitempty"`
@@ -435,6 +438,9 @@ type Look struct {
 	// deleted messages; empty for the default ones.
 	EditedMark  string `json:"edited_mark,omitempty"`
 	DeletedMark string `json:"deleted_mark,omitempty"`
+	// Plain draws others' messages without bubbles, as Telegram Desktop's
+	// plain mode.
+	Plain bool `json:"plain,omitempty"`
 }
 
 // Fonts are the paths of font files the user pointed at, by what they
@@ -709,6 +715,9 @@ type Translation struct {
 	// Skip are the languages never translated, the Do Not Translate list;
 	// empty: the interface's language.
 	Skip []string `json:"skip,omitempty"`
+	// Device has messages translated on the device once it has the languages
+	// (internal/messenger/translation), and not by Telegram.
+	Device bool `json:"device,omitempty"`
 }
 
 // ChatTranslation is a chat's translation, as the user left it: On shows
@@ -1265,7 +1274,7 @@ func validate(g Global) error {
 	if g.Theme < ThemeAuto || g.Theme > ThemeDark {
 		return errors.New("invalid theme")
 	}
-	if g.Language != "ru" && g.Language != "en" {
+	if !localization.Language(g.Language).Bundled() {
 		return errors.New("invalid language")
 	}
 	if g.MotionMode < powersave.ModeAuto || g.MotionMode > powersave.ModeOff {
@@ -1318,6 +1327,9 @@ func validate(g Global) error {
 	}
 	if g.VideoPlayer != "" && g.VideoPlayer != "internal" && g.VideoPlayer != "external" {
 		return errors.New("invalid video player")
+	}
+	if g.Speech.Voice != "" && g.Speech.Voice != SpeechDevice {
+		return errors.New("invalid speech recognition")
 	}
 	if d := g.Graphics.GIFDecoder; d != GIFDecoderAuto && d != GIFDecoderHardware && d != GIFDecoderSoftware {
 		return errors.New("invalid GIF decoder")
@@ -1572,6 +1584,25 @@ const (
 	GraphicsOpenGL = "opengl"
 	GraphicsVulkan = "vulkan"
 )
+
+// Speech is the recognition of speech on the device (internal/messenger/speech).
+type Speech struct {
+	// Model is the ID of the model chosen, "" for none: nothing is recognized
+	// here then.
+	Model string `json:"model,omitempty"`
+	// Language is the code of the language spoken, one of the model's, "" to
+	// tell it by ear.
+	Language string `json:"language,omitempty"`
+	// Voice is what recognizes voice messages: SpeechDevice, or "" for
+	// Telegram.
+	Voice string `json:"voice,omitempty"`
+}
+
+// SpeechDevice is the value of Speech.Voice that keeps recordings on the device.
+const SpeechDevice = "device"
+
+// SetSpeech chooses what recognizes speech.
+func (s *Store) SetSpeech(v Speech) error { return s.change(func(g *Global) { g.Speech = v }) }
 
 // Graphics is how windows are drawn where there is a choice (Gio's
 // app.Graphics).

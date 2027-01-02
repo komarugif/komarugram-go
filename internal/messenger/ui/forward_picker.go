@@ -45,6 +45,7 @@ type forwardPicker struct {
 	omitAlbumCaptions        map[model.MessageID]bool
 	dropAuthor, dropCaptions *checkbox.Checkboxes[string]
 	back, confirm            surface
+	sendMenu                 *sendMenu
 	chatPickerList
 	modal   modal
 	cancel  surface
@@ -72,6 +73,14 @@ type forwardPicker struct {
 	// messages, they are sent anew, as Telegram Desktop sends a saved
 	// music item (SendExistingDocument).
 	songs []model.Message
+	// secret are the account's secret chats, which take copies of the
+	// messages: secrets brings them, read as the picker opens, unless
+	// noSecret is set. forced is set while the author is left out for them,
+	// as they are all there is.
+	secret   []model.Chat
+	secrets  chan []model.Chat
+	noSecret bool
+	forced   bool
 }
 
 // forwardResult is what a forward brought: the chats it did not go to, and
@@ -87,6 +96,10 @@ func (f *forwardPicker) several() bool { return !f.inline && f.shareURL == "" }
 
 // open opens the picker, its search empty; the search takes the keyboard.
 func (f *forwardPicker) open(gtx layout.Context) {
+	f.sendMenu = nil
+	if _, ok := f.source.(model.ScheduledMessagesStore); ok && (f.allowOptions || len(f.songs) > 0) && !f.inline && !f.prepared && f.shareURL == "" {
+		f.sendMenu = new(sendMenu)
+	}
 	f.goToMessage = false
 	f.goTo = checkbox.NewCheckboxes([]string{"go"}, nil, func(values []string) {
 		f.goToMessage = len(values) > 0
@@ -126,6 +139,7 @@ func (f *forwardPicker) open(gtx layout.Context) {
 		return false
 	}
 	f.reset()
+	f.askSecret()
 	if f.several() {
 		f.chatPickerList.selection = map[int64]bool{}
 	}
@@ -142,7 +156,7 @@ func (f *forwardPicker) open(gtx layout.Context) {
 func (f *forwardPicker) prepare(source any, from int64, parts []model.Message) bool {
 	f.from, f.ids, f.songs = from, f.ids[:0], nil
 	f.source, f.parts, f.origin = source, parts, model.ForwardSource{Chat: from}
-	f.selection, f.omitAlbumCaptions, f.hasMedia = false, nil, false
+	f.selection, f.omitAlbumCaptions, f.hasMedia, f.noSecret = false, nil, false, false
 	for _, m := range parts {
 		f.hasMedia = f.hasMedia || m.Media != nil
 		if m.Playlist {
@@ -169,13 +183,17 @@ func (f *forwardPicker) forwardTo(ctx context.Context, source any, invalidate fu
 		}
 		send := composer.Send
 		paced := len(f.chosen) > 1
+		options := f.options
 		if queue, ok := source.(model.OutboxStore); ok && paced {
 			send = queue.QueueMessage
 		}
 		f.send(ctx, func(ctx context.Context, to int64) error {
+			if model.IsSecretDialog(to) {
+				return forwardToSecret(ctx, source, songs, to, options)
+			}
 			for _, song := range songs {
 				item := &model.PickerItem{ID: song.Media.ID, Media: song}
-				if err := send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item, Paced: paced}); err != nil {
+				if err := send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item, Paced: paced, Schedule: options.Schedule, Silent: options.Silent}); err != nil {
 					return err
 				}
 			}
@@ -187,11 +205,14 @@ func (f *forwardPicker) forwardTo(ctx context.Context, source any, invalidate fu
 	if !ok {
 		return
 	}
-	from, ids := f.from, slices.Clone(f.ids)
+	from, ids, parts := f.from, slices.Clone(f.ids), slices.Clone(f.parts)
 	options := f.options
 	options.DropAlbumCaptions = f.omitAlbumCaptions
 	options.Paced = len(f.chosen) > 1
 	f.send(ctx, func(ctx context.Context, to int64) error {
+		if model.IsSecretDialog(to) {
+			return forwardToSecret(ctx, source, parts, to, options)
+		}
 		return forwardWithOptions(ctx, forwarder, from, ids, to, options)
 	}, invalidate)
 }
@@ -241,16 +262,25 @@ func (f *forwardPicker) result(l localization.Catalog) (told string, done bool) 
 	}
 	f.busy, f.results = false, nil
 	if len(r.failed) == len(f.chosen) {
-		f.modal.Toast(l.T("history.forward_failed") + ": " + mediaErrorText(r.err))
+		f.modal.Toast(l.T("history.forward_failed") + ": " + forwardErrorText(r.err, l))
 		return "", true
 	}
 	f.modal.Close()
 	if len(r.failed) > 0 {
 		var names []string
 		for _, c := range r.failed {
-			names = append(names, l.ChatTitle(c))
+			names = append(names, recipientTitle(l, c))
 		}
-		return l.Format("history.forward_failed_to", map[string]string{"chats": strings.Join(names, ", "), "error": mediaErrorText(r.err)}), true
+		return l.Format("history.forward_failed_to", map[string]string{"chats": strings.Join(names, ", "), "error": forwardErrorText(r.err, l)}), true
+	}
+	if !f.options.Schedule.IsZero() {
+		return scheduledNotice(f.options.Schedule, l), true
+	}
+	if slices.ContainsFunc(f.chosen, isSecret) && slices.ContainsFunc(f.parts, model.SecretFile) {
+		if f.goToMessage && f.navigate != nil && len(f.chosen) == 1 {
+			f.navigate(f.chosen[0])
+		}
+		return l.T("history.forward_secret_files"), true
 	}
 	if len(f.chosen) > 1 {
 		return l.Count("history.forwarding", len(f.chosen), nil), true
@@ -274,7 +304,12 @@ func (f *forwardPicker) recipients(gtx layout.Context, chats []model.Chat, right
 			f.filters = append(f.filters, pickerFilter{folder: &folders[i], id: folder.ID, title: title, match: folder.Contains})
 		}
 	}
-	return f.targets(gtx, chats, rights, l)
+	select {
+	case f.secret = <-f.secrets:
+		f.secrets = nil
+	default:
+	}
+	return f.targets(gtx, model.ByLastTime(chats, f.secret), rights, l)
 }
 
 // pick adds c to the chats picked, or takes it out of them.
@@ -285,6 +320,8 @@ func (f *forwardPicker) pick(c model.Chat, l localization.Catalog) {
 		f.chosen = slices.DeleteFunc(f.chosen, func(t model.Chat) bool { return t.ID == c.ID })
 	case len(f.chosen) >= model.ForwardChatsMost:
 		f.modal.Toast(l.Count("history.forward_most", model.ForwardChatsMost, nil))
+	case isSecret(c) && !f.secretTakes():
+		f.modal.Toast(l.T("history.forward_secret_refused"))
 	default:
 		f.chatPickerList.selection[c.ID] = true
 		f.chosen = append(f.chosen, c)
@@ -293,6 +330,7 @@ func (f *forwardPicker) pick(c model.Chat, l localization.Catalog) {
 
 func (f *forwardPicker) confirmTargets() {
 	f.confirming = true
+	f.forceCopies(!slices.ContainsFunc(f.chosen, func(c model.Chat) bool { return !isSecret(c) }))
 	f.modal.field, f.modal.focus = nil, true
 }
 
@@ -328,6 +366,10 @@ func (f *forwardPicker) layout(gtx layout.Context, l localization.Catalog, targe
 		return f.layoutConfirmation(gtx, l, avatar)
 	}
 	sc := scheme(gtx)
+	if f.confirmed() {
+		f.modal.enter()
+	}
+	f.modal.confirms(&f.next.click)
 	shown := f.modal.Layout(gtx, f.busy, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y-gtx.Dp(48), gtx.Dp(560))
@@ -396,7 +438,7 @@ func (f *forwardPicker) heading(l localization.Catalog) string {
 	if len(f.chosen) == 0 {
 		return ""
 	}
-	chat := map[string]string{"chat": l.ChatTitle(f.chosen[0]), "url": f.shareURL}
+	chat := map[string]string{"chat": recipientTitle(l, f.chosen[0]), "url": f.shareURL}
 	switch {
 	case f.shareURL != "":
 		return l.Format("folder_links.share_confirm", chat)
@@ -405,12 +447,32 @@ func (f *forwardPicker) heading(l localization.Catalog) string {
 	case len(f.chosen) > 1:
 		return l.Count("history.forward_confirm_several", len(f.chosen), nil)
 	}
+	if isSecret(f.chosen[0]) {
+		return l.Format("history.forward_confirm_secret", chat)
+	}
 	return l.Format("history.forward_confirm", chat)
 }
 
 // layoutConfirmation asks before sending, keeping the picker and its search,
 // with the chats picked, when they are several, and what goes to them.
 func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Catalog, avatar avatarLayout) bool {
+	top := gtx
+	if m := f.sendMenu; m != nil && !f.busy && !f.modal.closing {
+		target := sendTarget{source: f.source, allowed: len(f.chosen) > 0, repeat: len(f.ids)+len(f.songs) == 1, undated: slices.ContainsFunc(f.chosen, isSecret) || len(f.parts) > 0 && f.parts[0].Ephemeral != nil}
+		if len(f.chosen) == 1 {
+			target.kind, target.chat = f.chosen[0].Kind, f.chosen[0].ID
+		}
+		confirmed := false
+		if m.update(gtx, target, l, &f.confirm, func(choice delivery) {
+			f.options.Schedule, f.options.Silent = choice.when, choice.silent
+			confirmed = true
+		}) {
+			if confirmed {
+				return true
+			}
+			gtx = gtx.Disabled()
+		}
+	}
 	input := gtx
 	if f.busy {
 		input = input.Disabled()
@@ -430,10 +492,12 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 			f.modal.back()
 		}
 		if f.confirm.Clicked(gtx) && f.confirming {
+			f.options.Schedule, f.options.Silent = model.Schedule{}, false
 			return true
 		}
 	}
 	sc := scheme(gtx)
+	f.modal.confirms(&f.confirm.click)
 	shown := f.modal.Layout(gtx, f.busy, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Max.Y = max(0, gtx.Constraints.Max.Y-gtx.Dp(48))
@@ -465,7 +529,7 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 					}
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if f.mustDropAuthor() {
+							if f.mustDropAuthor() || f.forced {
 								defer paint.PushOpacity(gtx.Ops, .38).Pop()
 							}
 							return f.dropAuthor.Layout(gtx, map[string]string{"author": l.T("history.forward_no_author")})
@@ -477,6 +541,14 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 							return f.dropCaptions.Layout(gtx, map[string]string{"captions": l.T("history.forward_no_caption")})
 						}),
 					)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !slices.ContainsFunc(f.chosen, isSecret) {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, l.T("history.forward_secret_hint"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if f.navigate == nil || len(f.chosen) > 1 {
@@ -506,7 +578,12 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return textButton(gtx, &f.back, l.T("history.forward_back"))
 						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &f.confirm, text) }),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if f.sendMenu != nil {
+								return f.sendMenu.button(gtx, &f.confirm, text)
+							}
+							return textButton(gtx, &f.confirm, text)
+						}),
 					)
 				}),
 			)
@@ -514,6 +591,8 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 	})
 	if !shown {
 		f.preview.close()
+	} else if f.sendMenu != nil {
+		f.sendMenu.over(top, l, &f.modal)
 	}
 	return false
 }
@@ -522,7 +601,7 @@ func forwardWithOptions(ctx context.Context, source model.MessageForwarder, from
 	if s, ok := source.(model.MessageForwarderWithOptions); ok {
 		return s.ForwardMessagesWithOptions(ctx, from, ids, to, options)
 	}
-	if options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
+	if !options.Schedule.IsZero() || options.Silent || options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
 		return errors.New("forwarding options are not supported")
 	}
 	return source.ForwardMessages(ctx, from, ids, to)

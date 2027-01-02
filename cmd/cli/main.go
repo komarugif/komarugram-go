@@ -293,6 +293,7 @@ func openAccounts(proxyLink string, readOnly bool) (*accounts, error) {
 	if readOnly {
 		manager.SetReadOnly()
 	}
+	manager.SetLanguage(func() string { return prefs.Global().Language })
 	manager.SetPremiumMedia(prefs.PremiumMediaOf)
 	h := &accounts{prefs: prefs, protection: protection, manager: manager, readOnly: readOnly}
 	if h.proxies, err = accountrun.OpenProxies(manager, protection, proxyLink); err != nil {

@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // chatMessages is the last row of the info's card of details: how many
@@ -75,7 +76,7 @@ func (j *archiveJob) state() model.ArchiveProgress {
 
 // messagesShown tells whether the info has the row of the chat's messages.
 func (p *chatInfo) messagesShown() bool {
-	return p.archiver != nil && p.chat.ID != 0 && !p.closed && p.chat.Kind != model.KindCommunity
+	return p.private.id == 0 && p.archiver != nil && p.chat.ID != 0 && !p.closed && p.chat.Kind != model.KindCommunity
 }
 
 // askMessageCounts has the counts of the chat's messages read: the cache's at
@@ -169,9 +170,9 @@ func (p *chatInfo) messagesText(l localization.Catalog) string {
 		return ""
 	}
 	if total < 0 {
-		return l.Count("info.messages_cached", cached, map[string]string{"count": groupDigits(cached)})
+		return l.Count("info.messages_cached", cached, map[string]string{"count": settingrules.GroupDigits(cached)})
 	}
-	return l.Count("info.messages", total, map[string]string{"count": groupDigits(total), "cached": groupDigits(cached)})
+	return l.Count("info.messages", total, map[string]string{"count": settingrules.GroupDigits(total), "cached": settingrules.GroupDigits(cached)})
 }
 
 // startArchive begins saving the chat's messages, and opens the dialog.
@@ -243,9 +244,9 @@ func archiveStatus(p model.ArchiveProgress, l localization.Catalog) string {
 	case p.Wait > 0:
 		return l.Format("archive.waiting", map[string]string{"time": waitText(p.Wait, l)})
 	case p.Total > 0:
-		return l.Format("archive.status", map[string]string{"cached": groupDigits(p.Cached), "total": groupDigits(p.Total)})
+		return l.Format("archive.status", map[string]string{"cached": settingrules.GroupDigits(p.Cached), "total": settingrules.GroupDigits(p.Total)})
 	}
-	return l.Format("archive.status_unknown", map[string]string{"cached": groupDigits(p.Cached)})
+	return l.Format("archive.status_unknown", map[string]string{"cached": settingrules.GroupDigits(p.Cached)})
 }
 
 // layoutArchive draws the dialog of the saving over the info while it is

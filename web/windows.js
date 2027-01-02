@@ -30,6 +30,10 @@
 		lang: "ru", back: "Назад", fold: "Свернуть в заголовок", restore: "Восстановить", maximize: "Развернуть", close: "Закрыть",
 		reader_on: "Включить поддержку программ чтения с экрана", reader_off: "Выключить поддержку программ чтения с экрана",
 		earlier: "Прокрутить назад", later: "Прокрутить дальше", space: "пробел", line: "новая строка", end: "конец текста",
+	} : /^uk\b/i.test(navigator.language) ? {
+		lang: "uk", back: "Назад", fold: "Згорнути в заголовок", restore: "Відновити", maximize: "Розгорнути", close: "Закрити",
+		reader_on: "Увімкнути підтримку програм читання з екрана", reader_off: "Вимкнути підтримку програм читання з екрана",
+		earlier: "Прокрутити назад", later: "Прокрутити далі", space: "пробіл", line: "новий рядок", end: "кінець тексту",
 	} : {
 		lang: "en", back: "Back", fold: "Fold into the title bar", restore: "Restore", maximize: "Maximize", close: "Close",
 		reader_on: "Turn on screen reader support", reader_off: "Turn off screen reader support",

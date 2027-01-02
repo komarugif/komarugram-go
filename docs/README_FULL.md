@@ -213,6 +213,7 @@ Windows, `~/.config/komarugram-go` on Linux):
 | `accounts.db.plain` / `accounts.db.secure` | The registry: one row per account — user id, home DC, auth key fingerprint, order, name, username, phone and the 160 px profile photo as a BLOB |
 | `accounts/<id>/session.json` | The account's gotd session, mode 0600 |
 | `accounts/<id>/history.db.*` | The account's history, media and update-state cache |
+| `accounts/<id>/secret.db` and `secret.db.required` | Encrypted secret chat storage and its empty presence marker, separate from the cache. |
 | `settings.json` | Preferences, including the last active account |
 
 The registry is SQLite: plaintext until protection is enabled, encrypted
@@ -306,6 +307,19 @@ the configuration anew at their turn, and connect no account once the other
 has switched it. Protection is not switched while another process has an
 account open: that one would go on writing the session with a key that is
 gone.
+
+An account with [secret chat storage](SECRET_CHATS.md) requires local
+protection. While any such store exists the client blocks the switch to
+plaintext across all accounts. Logging out removes the store with its
+account. Signing in again cannot restore the local secret history.
+For the [Android interoperability check](SECRET_CHATS.md#5-integrate-the-desktop-ui-and-verify-on-android),
+open a user's profile and choose **Start secret chat**. Invitations and
+local conversations appear with a green lock in All Chats. The standard
+chat screen can search protected history and reopen cached media offline.
+Text, replies and [attachments](SECRET_CHATS.md#6-encrypted-media) sent
+offline wait in the protected outbox, and an unsent draft is kept there too.
+A chat the other side closes stays readable until it is deleted here. Use
+dedicated test accounts only.
 
 The same card offers visual window locking after a selected period of
 inactivity, on minimize, and on closing an account window to the tray. The
@@ -994,6 +1008,15 @@ bug, a failed test or a wrong first guess at least once.
 - *Minimum constraints travel down.* `layout.W`/`E` keep `Min.Y`; a vertical
   `Flex` inside then stretches to it and puts its children at the top. Zero
   `gtx.Constraints.Min` before content that should take its own size.
+- *Cut a shape with curves, never with a polygon.* For each piece of a path
+  Gio adds or takes away all that is under it, down to the path's bottom,
+  and every piece leaves a small error. The outline of a shaped video
+  message was 360 short lines: many of them share a column of pixels at the
+  steep sides, and faint vertical streaks showed below the shape, on real
+  GPUs too, and the frame took longer. `roundOutline.path` is 36 `QuadTo`,
+  as clean as `clip.Ellipse`. A `clip.Stroke` is made of many pieces as
+  well: draw it inside the shape's own clip. To see such streaks, raise the
+  contrast of a dark render eight times.
 - *A Baseline-aligned `Flex` scatters its children under a tall `Min.Y`.*
   The balance of the wallet card vanished from the profile's card view while
   the Money section showed it fine. `layoutWalletBalance` is a horizontal

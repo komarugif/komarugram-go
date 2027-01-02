@@ -72,6 +72,11 @@ func (p *chatPage) jumpTo(id model.MessageID) {
 		p.invalidate()
 		return
 	}
+	// A quote from the previous group can only jump within loaded
+	// rows. Never ask Telegram for its view-local number.
+	if id < 0 && p.previous.chat != 0 {
+		return
+	}
 	if r, ok := p.source.(model.MessageRevealer); ok {
 		p.reveal(r, p.chat, id)
 	}
@@ -285,6 +290,8 @@ func (p *chatPage) heightOf(gtx layout.Context, i int, l localization.Catalog) i
 type messageTint struct {
 	chat int64
 	id   model.MessageID
+	// expandTranscript is consumed once, when a search hit is drawn.
+	expandTranscript bool
 	// since is when it began: once the message is loaded, zero before.
 	since time.Time
 }

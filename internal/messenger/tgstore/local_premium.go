@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -224,14 +225,15 @@ func (s *Store) reapplyLocalEmoji(ctx context.Context) {
 // HidesCustomEmoji implements model.LocalEmojiFilter: without Local Premium's
 // media or a subscription, the field shows the ordinary emoji in place of a paid
 // one. It is asked in frames: what is known is kept, and what is not asked again
-// after a while, and counts as paid, as localEmojiKinds does.
+// after a while, and counts as paid, as localEmojiKinds does. In a secret chat
+// Local Premium has no part: the message is what the other side gets.
 func (s *Store) HidesCustomEmoji(chat, id int64) bool {
-	if s.local().Media || s.Premium().Active || s.savedChat(chat) {
+	if s.localMediaIn(chat) || s.Premium().Active || s.savedChat(chat) {
 		return false
 	}
 	if kept, ok := s.emojiPaid.Load(id); ok {
 		if k := kept.(emojiPaid); k.known || time.Since(k.at) < emojiPaidAgain {
-			return k.paid
+			return k.paid && !s.sharedEmoji(chat, k.set)
 		}
 	}
 	k := emojiPaid{paid: true, at: time.Now()}
@@ -239,21 +241,30 @@ func (s *Store) HidesCustomEmoji(chat, id int64) bool {
 		var doc model.Message
 		if found, _ := cache.Get(context.Background(), emojiKey(id), &doc); found && doc.Media != nil && doc.Media.PremiumKnown {
 			k.known, k.paid = true, doc.Media.Premium
+			if doc.Media.StickerSet != nil {
+				k.set = doc.Media.StickerSet.ID
+			}
 		}
 	}
 	s.emojiPaid.Store(id, k)
-	return k.paid
+	return k.paid && !s.sharedEmoji(chat, k.set)
 }
 
 // CannotSendPaid implements model.LocalEmojiFilter: a subscription and Local
 // Premium's media send them, and paid emoji go to Saved Messages from anyone.
 func (s *Store) CannotSendPaid(chat int64, emoji bool) bool {
-	return !s.local().Media && !s.Premium().Active && !(emoji && s.savedChat(chat))
+	return !s.localMediaIn(chat) && !s.Premium().Active && !(emoji && s.savedChat(chat))
+}
+
+// localMediaIn tells whether Local Premium shows paid media sent to chat.
+func (s *Store) localMediaIn(chat int64) bool {
+	return s.local().Media && !model.IsSecretDialog(chat)
 }
 
 // emojiPaid is what HidesCustomEmoji keeps of a custom emoji.
 type emojiPaid struct {
 	known, paid bool
+	set         int64
 	at          time.Time
 }
 
@@ -270,7 +281,17 @@ func (s *Store) local() model.LocalPremium {
 // LocalPinsEnabled implements model.LocalPremiumSource.
 func (s *Store) LocalPinsEnabled() bool { return s.local().Pins }
 
-func (s *Store) localEmojiKinds(ctx context.Context, entities []model.Entity) map[int64]bool {
+// Only the document's pack is cached globally. The right to use it
+// without Premium belongs to the group and can change at any time.
+func (s *Store) sharedEmoji(chat, set int64) bool {
+	if set == 0 {
+		return false
+	}
+	pack, _ := s.GroupEmoji(chat)
+	return pack.Ref.ID == set
+}
+
+func (s *Store) localEmojiKinds(ctx context.Context, chat int64, entities []model.Entity) map[int64]bool {
 	kinds := map[int64]bool{}
 	cache := s.Cache()
 	for _, entity := range entities {
@@ -285,7 +306,11 @@ func (s *Store) localEmojiKinds(ctx context.Context, entities []model.Entity) ma
 		if cache != nil {
 			known, _ = cache.Get(ctx, emojiKey(entity.DocumentID), &doc)
 		}
-		kinds[entity.DocumentID] = !known || doc.Media == nil || !doc.Media.PremiumKnown || doc.Media.Premium
+		local := !known || doc.Media == nil || !doc.Media.PremiumKnown || doc.Media.Premium
+		if local && doc.Media != nil && doc.Media.StickerSet != nil && s.sharedEmoji(chat, doc.Media.StickerSet.ID) {
+			local = false
+		}
+		kinds[entity.DocumentID] = local
 	}
 	return kinds
 }
@@ -526,6 +551,67 @@ func (s *Store) applyLocalEmoji(ctx context.Context, m model.Message) model.Mess
 		}
 	}
 	return m
+}
+
+func scheduledEmojiKey(chat int64, id int) string {
+	return fmt.Sprintf("local-premium/scheduled-emoji/%d/%d", chat, id)
+}
+
+// keepScheduledEmoji keeps the local emoji of what is scheduled as id, whose
+// ids are not the history's, until sentScheduledEmoji.
+func (s *Store) keepScheduledEmoji(ctx context.Context, chat int64, id int, text string, local []model.Entity) error {
+	if len(local) == 0 {
+		return s.Cache().DeleteKey(ctx, scheduledEmojiKey(chat, id))
+	}
+	return s.Cache().Put(ctx, scheduledEmojiKey(chat, id), localEmoji{Text: text, Entities: local})
+}
+
+func (s *Store) applyScheduledEmoji(ctx context.Context, chat int64, item model.ScheduledMessage) model.Message {
+	m := item.Message
+	var local localEmoji
+	if !s.local().Media || m.Text == "" {
+		return m
+	}
+	if ok, err := s.Cache().Get(ctx, scheduledEmojiKey(chat, int(item.ID)), &local); ok && err == nil && local.Text == m.Text {
+		m.Entities = mergeLocalEmoji(m.Entities, local.Entities)
+		m.ContentRevision = model.Revision(m)
+	}
+	return m
+}
+
+// sentScheduledEmoji gives the local emoji of scheduled messages to those
+// Telegram made of them. It goes before the updates that bring them are
+// applied. A message that repeats keeps them the first time only: nothing
+// ties its next id to this one.
+func (s *Store) sentScheduledEmoji(ctx context.Context, all []tg.UpdateClass) {
+	cache := s.Cache()
+	if cache == nil {
+		return
+	}
+	for _, u := range all {
+		u, ok := u.(*tg.UpdateDeleteScheduledMessages)
+		if !ok {
+			continue
+		}
+		chat := peerID(u.Peer)
+		sent, _ := u.GetSentMessages()
+		for i, id := range u.Messages {
+			key := scheduledEmojiKey(chat, id)
+			var local localEmoji
+			if ok, err := cache.Get(ctx, key, &local); !ok || err != nil {
+				continue
+			}
+			if i < len(sent) && sent[i] > 0 {
+				if err := s.keepLocalEmoji(ctx, chat, sent[i], local.Text, local.Entities); err != nil {
+					log.Printf("scheduled emoji: %v", err)
+					continue
+				}
+			}
+			if err := cache.DeleteKey(ctx, key); err != nil {
+				log.Printf("scheduled emoji: %v", err)
+			}
+		}
+	}
 }
 
 func (s *Store) keepLocalSticker(ctx context.Context, e *outgoingEntry) error {

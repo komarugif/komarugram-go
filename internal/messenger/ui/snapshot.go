@@ -172,6 +172,7 @@ func (d *shotDialog) layout(gtx layout.Context, p *chatPage, l localization.Cata
 		}
 		d.themes.Update(gtx)
 	}
+	d.modal.confirms(&d.save.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(520))
 		height := min(gtx.Constraints.Max.Y, gtx.Dp(720))

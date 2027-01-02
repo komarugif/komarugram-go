@@ -18,8 +18,9 @@ import (
 type Language string
 
 const (
-	Russian Language = "ru"
-	English Language = "en"
+	Russian   Language = "ru"
+	English   Language = "en"
+	Ukrainian Language = "uk"
 )
 
 // Languages are the languages the client comes with.

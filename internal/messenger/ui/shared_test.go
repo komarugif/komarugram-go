@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
@@ -229,6 +230,9 @@ func TestGiftCardsRestorePointerStateAfterScrimCloses(t *testing.T) {
 			}
 			// No movement or extra frame between the dismissal and this click.
 			click(card)
+			// The info takes the keyboard back as the click comes, which has
+			// the router hand the click over in the frame after.
+			frame()
 			if p.gift == nil {
 				t.Fatal("the first click after dismissal did not open the gift")
 			}
@@ -954,7 +958,7 @@ func TestChatInfoSavesMessagesToTheCache(t *testing.T) {
 	awaitShared(t, p)
 	total, _ := store.MessageTotal(context.Background(), 4)
 	cached, _ := store.CachedMessages(context.Background(), 4)
-	want := l.Count("info.messages", total, map[string]string{"count": groupDigits(total), "cached": groupDigits(cached)})
+	want := l.Count("info.messages", total, map[string]string{"count": settingrules.GroupDigits(total), "cached": settingrules.GroupDigits(cached)})
 	until("the counts", func() bool { return p.messagesText(l) == want })
 	if cached >= total {
 		t.Fatalf("the demo chat has all its %d messages cached", total)
@@ -980,7 +984,7 @@ func TestChatInfoSavesMessagesToTheCache(t *testing.T) {
 		t.Fatal("no saving after one was stopped")
 	}
 	until("all saved", func() bool { return p.msgs.dialog.job == nil && p.msgs.cached == total })
-	if text := p.messagesText(l); !strings.Contains(text, "("+groupDigits(total)+" in the local cache)") {
+	if text := p.messagesText(l); !strings.Contains(text, "("+settingrules.GroupDigits(total)+" in the local cache)") {
 		t.Fatalf("row %q once all are saved", text)
 	}
 }

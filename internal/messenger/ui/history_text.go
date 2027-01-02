@@ -231,28 +231,7 @@ func (p *chatPage) textEvents(gtx layout.Context, r *messageRow, animate bool) {
 	}
 }
 
-func (r *messageRow) selectedText() string {
-	if r.noCopy {
-		return ""
-	}
-
-	lo, hi := min(r.text.anchor, r.text.caret), max(r.text.anchor, r.text.caret)
-	var result strings.Builder
-	offset := 0
-	for _, run := range r.runs {
-		runes := []rune(run.Text)
-		start, end := max(0, lo-offset), min(len(runes), hi-offset)
-		if start < end {
-			if run.Spoiler && !r.revealed {
-				result.WriteString("[•••]")
-			} else {
-				result.WriteString(string(runes[start:end]))
-			}
-		}
-		offset += len(runes)
-	}
-	return result.String()
-}
+func (r *messageRow) selectedText() string { return r.selectedRich().Text }
 
 func (p *chatPage) keyboardEvents(gtx layout.Context, catalog ...localization.Catalog) {
 	l := localization.For("en")

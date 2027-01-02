@@ -253,6 +253,10 @@ func (p *chatPage) stickyAvatars(gtx layout.Context, cover int) {
 	joined := func(i int, flag bubbleJoin) bool { return i < len(p.joins) && p.joins[i]&flag != 0 }
 	for i := first; i < len(p.messages) && top(i) < gtx.Constraints.Max.Y; i++ {
 		msg := p.messages[i]
+		if p.bubbleless(&msg) {
+			p.plainAvatarBeside(gtx, i, top(i))
+			continue
+		}
 		id := p.senderAvatar(msg)
 		if id == 0 {
 			continue
@@ -286,7 +290,7 @@ func (p *chatPage) stickyAvatars(gtx layout.Context, cover int) {
 				dims := p.avatar(gtx, id, model.KindUser, p.avatarName(msg), 34)
 				if p.senderOpens(msg) && p.selectionCount() == 0 {
 					gtx.Constraints = layout.Exact(image.Pt(size, size))
-					r.avatar.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					clickTarget(gtx, &r.avatar, size/2, func(gtx layout.Context) layout.Dimensions {
 						pointer.CursorPointer.Add(gtx.Ops)
 						return layout.Dimensions{Size: gtx.Constraints.Max}
 					})

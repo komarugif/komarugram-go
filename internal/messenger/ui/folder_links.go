@@ -274,7 +274,9 @@ func (v *folderSettings) layoutLinks(gtx layout.Context, l localization.Catalog)
 					d.recipients.open(gtx)
 				}
 			case linkForm:
-				d.name.Submitted(gtx)
+				if d.name.Submitted(gtx) {
+					d.modal.enter()
+				}
 				for _, p := range d.data.Peers {
 					id := p.Chat.ID
 					if b := d.picker.rows[id]; b != nil && b.Clicked(gtx) && (p.CanInvite || d.picker.selection[id]) {
@@ -300,6 +302,7 @@ func (v *folderSettings) layoutLinks(gtx layout.Context, l localization.Catalog)
 			}
 		}
 	}
+	d.modal.confirms(&d.confirm.click, &d.save.click)
 	shown := d.modal.Layout(gtx, d.pending != nil, func(gtx layout.Context) layout.Dimensions {
 		w := min(gtx.Constraints.Max.X, gtx.Dp(440))
 		gtx.Constraints.Max.X = w

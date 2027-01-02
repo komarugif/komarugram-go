@@ -30,18 +30,18 @@ func init() {
 
 // searchVersion changes whenever what is indexed does, so that the index is
 // built again.
-const searchVersion = 1
+const searchVersion = 2
 
 // searchBatch is how many messages one step of building the index reads,
 // so that the cache is not held for long.
 const searchBatch = 2000
 
-// searchText is what is indexed of a payload: the text, the names of files
+// searchText is what is indexed of a payload: the text and transcript, the names of files
 // and music, and the link preview's title, site and address. Ё is indexed
 // as Е, which Russian text uses for it interchangeably.
 func searchText(payload string) string {
 	p := "CAST(" + payload + " AS TEXT)"
-	fields := []string{"$.Text", "$.Media.FileName", "$.Media.Title", "$.Media.Performer", "$.WebPage.Title", "$.WebPage.Site", "$.WebPage.URL"}
+	fields := []string{"$.Text", "$.Transcript.Text", "$.Media.FileName", "$.Media.Title", "$.Media.Performer", "$.WebPage.Title", "$.WebPage.Site", "$.WebPage.URL"}
 	parts := make([]string, len(fields))
 	for i, f := range fields {
 		parts[i] = fmt.Sprintf("json_extract(%s,'%s')", p, f)

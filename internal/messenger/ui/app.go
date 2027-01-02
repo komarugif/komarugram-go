@@ -21,10 +21,12 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/widget/button"
+	"gio-mw/widget/checkbox"
 	"gio-mw/widget/overlay"
 
 	"gioui.org/app"
 	"gioui.org/gpu"
+	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -48,9 +50,12 @@ import (
 	"komarugram/internal/messenger/peerbadges"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/settingrules"
+	"komarugram/internal/messenger/speech"
 	"komarugram/internal/messenger/storeprefs"
+	"komarugram/internal/messenger/translation"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/pagevideo"
@@ -62,6 +67,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	secrets       secretPage
 	recentFor     int64
 	journal       *accountJournal
 	quit          func()
@@ -96,6 +102,8 @@ type App struct {
 	windowFx windowEffects
 
 	preferences *preferences.Store
+	// layouts is the layout of messages the histories are kept in.
+	layouts layoutKept
 	// softwareChecked is set once the window was found drawn by a software
 	// rasterizer, and animations were turned off if their mode was not set.
 	softwareChecked bool
@@ -159,6 +167,10 @@ type App struct {
 	pageWindows pageWindows
 	// emojiPacks keeps the emoji packs installed, beside the settings.
 	emojiPacks *emojipacks.Store
+	// speech recognizes speech on the device.
+	speech *speechTools
+	// translate translates on the device.
+	translate *translateTools
 
 	// panel is the panel of commands, by F1.
 	panel commandPanel
@@ -230,7 +242,9 @@ type App struct {
 	// gifts sends gifts, in dialogs over the window; nil where the store
 	// cannot.
 	gifts *giftSend
-	stats *channelStats
+	// market is the Gift Market section, nil where the store has none.
+	market *giftMarketPage
+	stats  *channelStats
 	// boosts are the dialogs about the boosts of a chat.
 	boosts *boostDialogs
 	// giftPeers brings the chat of a peer of a gift's table, one at a time.
@@ -286,8 +300,12 @@ type App struct {
 	autoRead autoRead
 	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
 	// store that cannot.
-	removal  chatRemoval
-	blocking *userBlocking
+	removal chatRemoval
+	// undo offers to undo the last action of the window.
+	undo undoBar
+	// secretRemoval is the same of the secret chats.
+	secretRemoval secretRemoval
+	blocking      *userBlocking
 
 	// signIn is the sign-in window shown instead of everything else until
 	// the account is signed in; nil when no sign-in is needed.
@@ -425,15 +443,24 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.profile = newProfilePage(editor)
 	a.profile.premium, _ = store.(model.PremiumSource)
 	a.removal.store, _ = store.(model.ChatRemover)
-	a.removal.invalidate, a.removal.avatar, a.removal.removed = w.Invalidate, a.layoutAvatar, a.chatRemoved
+	a.undo.invalidate, a.undo.tell = w.Invalidate, a.tellOver
+	a.undo.editor, a.undo.held = a.chatField, a.viewerShown
+	a.removal.invalidate, a.removal.avatar, a.removal.take = w.Invalidate, a.layoutAvatar, a.takeChats
 	if blocker, ok := store.(model.Blocker); ok {
 		a.blocking = newUserBlocking(blocker, w.Invalidate)
 		a.chats.menu.blocker, a.chats.menu.block = blocker, a.askBlock
 	}
 	a.chats.menu.marker, _ = store.(model.UnreadMarker)
 	a.chats.menu.remover, a.chats.menu.remove = a.removal.store, a.removal.open
+	a.secretRemoval = secretRemoval{page: &a.secrets, invalidate: w.Invalidate, avatar: a.layoutAvatar, toast: &a.chats.toast}
+	a.chats.menu.secrets, a.chats.menu.secret = &a.secrets, &a.secretRemoval
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
+	a.chats.menu.selection = &a.chats.selection
+	a.chats.selection.take = a.takeChats
+	a.chats.queue.source, _ = store.(model.WorkQueue)
+	a.chats.queue.invalidate = w.Invalidate
+	a.chats.menu.pinnedOrder, a.chats.menu.unpinned, a.chats.menu.archived = a.pinnedOrder, a.chatsUnpinned, a.chatsArchived
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
 	if a.chats.menu.folderStore != nil {
 		// The menu is updated as the list is laid out: the editor opens
@@ -643,6 +670,22 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 	}
 	a.emojiPacks = emojipacks.Open(emojiPackDir(services.Preferences))
+	a.speech = newSpeechTools(speech.Open(speechDir(services.Preferences)), func() preferences.Speech { return a.preferences.Global().Speech }, a.catalog, w.Invalidate)
+	a.settings.speech.tools = a.speech
+	a.settings.speech.save = func(v preferences.Speech) {
+		if err := services.Preferences.SetSpeech(v); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+	a.translate = newTranslateTools(translation.Open(translationDir(services.Preferences)), func() preferences.Translation { return a.preferences.Global().Translation }, w.Invalidate)
+	a.settings.deviceTranslation.tools = a.translate
+	a.settings.deviceTranslation.save = func(device bool) {
+		v := a.preferences.Global().Translation
+		v.Device = device
+		if err := services.Preferences.SetTranslation(v); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
 	a.settings.emojiView.files = a.settings.fontsView.files
 	a.settings.emojiView.setFiles = a.settings.fontsView.setFiles
 	a.settings.emojiView.store = a.emojiPacks
@@ -672,7 +715,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			ps, ok := a.store.(model.PremiumSource)
 			return ok && ps.Premium().Active
 		},
-		toast: &a.settings.toast,
+		device: func() bool { return a.translate.device() },
+		toast:  &a.settings.toast,
 	}
 	a.settings.notifyView.get = func() preferences.Notify { return a.preferences.Global().Notify }
 	a.settings.notifyView.set = func(n preferences.Notify) {
@@ -961,6 +1005,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.settings.menus = newMenuSettings(a.menuPrefs, a.preferences.SetMenus, menuCatalogs, &a.settings.toast)
 	a.security = a.settings.security
+	if private, ok := store.(secretStore); ok {
+		a.secrets = secretPage{store: private, invalidate: w.Invalidate, dirty: true}
+	}
 	if services.Security != nil {
 		a.unsubscribe = append(a.unsubscribe, services.Security.Subscribe(w.Invalidate))
 	}
@@ -971,6 +1018,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		chats := a.settings.chats
 		chats.chats = func() preferences.ChatLook { return a.preferences.Global().Chats }
 		chats.setChats = services.Preferences.SetChats
+		chats.look, chats.setLook = a.settings.lookView.look, a.settings.lookView.setLook
 		chats.dark = a.dark
 		chats.setDark = func(dark bool) {
 			if dark {
@@ -1026,6 +1074,31 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}, chatmedia.New(source, w.Invalidate), &a.images)
 			a.wallet.avatar = a.layoutAvatar
 			a.wallet.invalidate = w.Invalidate
+			if profiles, ok := source.(model.PeerProfileSource); ok {
+				page := &chatPage{source: source, images: &a.images, invalidate: w.Invalidate, linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil),
+					openSite: a.openTrustedSite, trustSite: a.trustSite, siteBrowser: a.siteBrowser}
+				linker, _ := source.(model.UsernameLinker)
+				a.wallet.names = func() collectibleHost {
+					return collectibleHost{profiles: profiles, store: store, linker: linker, page: page, avatar: a.layoutAvatar, private: a.private,
+						openPeer: func(c model.Chat) { a.openLinked(nil, c) }, invalidate: w.Invalidate}
+				}
+			}
+		}
+		if market, ok := store.(model.GiftMarket); ok {
+			a.market = newGiftMarketPage(source, market, store.Me, &a.images, w.Invalidate)
+			a.market.avatar, a.market.chats = a.layoutAvatar, store.Chats
+			if sender, ok := store.(model.GiftSender); ok {
+				a.market.taker = sender.GiftTaker
+				a.market.askTaker = func(ctx context.Context, chat int64) (model.GiftTaker, error) {
+					offer, err := sender.GiftOffer(ctx, chat)
+					return offer.Taker, err
+				}
+			}
+			if a.walletConfig().Available {
+				a.market.openWallet = a.openWallet
+			}
+			a.market.page.openGiftPeer, a.market.page.avatar = a.openGiftPeer, a.layoutAvatar
+			a.market.page.openSite, a.market.page.trustSite, a.market.page.siteBrowser = a.openTrustedSite, a.trustSite, a.siteBrowser
 		}
 		a.downloadMessages = make(chan downloadMessage, 1)
 		a.playlists = make(chan model.Chat, 1)
@@ -1076,7 +1149,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		// One player for the window: what plays goes on in another chat,
 		// and in the comments.
 		a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
-		a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+		a.tuneAudio(a.history.audio)
 		a.history.audio.setOrder(repeatOf(global.MusicRepeat), global.MusicShuffle)
 		a.history.audio.saveOrder = func(repeat musicRepeat, shuffle bool) {
 			if err := services.Preferences.SetMusicOrder(repeatName(repeat), shuffle); err != nil {
@@ -1084,22 +1157,6 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}
 		}
 		a.history.audio.setTransitions(global.MusicAppearance.Transitions())
-		a.history.audio.saveMusicSpeed = func(speed float64) {
-			if err := services.Preferences.SetMusicSpeed(speed); err != nil {
-				log.Printf("save music speed: %v", err)
-			}
-		}
-		a.history.audio.saveSpeed = func(speed float64) {
-			if err := services.Preferences.SetVoiceSpeed(speed); err != nil {
-				log.Printf("save settings: %v", err)
-			}
-		}
-		a.history.audio.setVolume(float64(global.AudioVolume)/100, false)
-		a.history.audio.saveVolume = func(volume float64) {
-			if err := services.Preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
-				log.Printf("save settings: %v", err)
-			}
-		}
 		if a.comments != nil {
 			a.comments.audio = a.history.audio
 			// The avatars in the comments and in a forum's topics open
@@ -1174,6 +1231,77 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	return a
 }
 
+// dressPage gives p, a page of ordinary chats or of a secret one, what is of
+// the window and of the settings alone: how it looks, its players, its
+// message field. Nothing here is told whose messages it shows.
+func (a *App) dressPage(p *chatPage, w *appwindow.Window) {
+	p.shortcuts = a.shortcutPrefs
+	p.composer.shortcuts = a.shortcutPrefs
+	p.composer.clipboardAttachment = w.ClipboardAttachment
+	p.composer.menus = a.menuPrefs
+	p.stickers.menus = a.menuPrefs
+	p.frozen = a.frozen
+	p.images = &a.images
+	p.classic = func() bool { return a.composerStyle() == preferences.ComposerClassic }
+	p.deleteEffect = func() preferences.DeleteEffect { return a.preferences.Global().DeleteEffect }
+	p.blur = func() bool { return a.preferences.Global().ComposerBlur && w.Motion.AnimationsEnabled() }
+	p.overlays = a.overlayPrefs
+	p.player = a.settings.players.chosen
+	p.playerPaths = a.settings.players.paths
+	p.appearance = a.themes
+	p.videoEngine = a.videoEngine
+	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
+		return a.openBoxFiles(p, media, chat, current, items, closed)
+	}
+	p.speech, p.translate = a.speech, a.translate
+	if p.composer != nil {
+		p.composer.speech = a.speech
+	}
+	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
+	if p.media != nil {
+		p.media.SetRelease(w.MemoryReleaser())
+	}
+	p.setTouch(&a.touch)
+	if p.composer != nil {
+		p.composer.confirmations = func() (bool, bool) {
+			g := a.preferences.Global()
+			return g.ConfirmSticker, g.ConfirmGIF
+		}
+		p.composer.input = func() (bool, bool) {
+			g := a.preferences.Global()
+			return g.ManualFocus, g.PickerOnClick
+		}
+		p.composer.control.window = &a.roundLayer
+		p.composer.control.video = a.preferences.Global().RoundVideo
+		p.composer.control.save = a.saveRecordMode
+		p.composer.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
+		p.composer.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
+	}
+}
+
+// tuneAudio has v play as the settings say, and keep there what is changed
+// while it plays.
+func (a *App) tuneAudio(v *audioPlayer) {
+	global := a.preferences.Global()
+	v.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+	v.saveSpeed = func(speed float64) {
+		if err := a.preferences.SetVoiceSpeed(speed); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+	v.saveMusicSpeed = func(speed float64) {
+		if err := a.preferences.SetMusicSpeed(speed); err != nil {
+			log.Printf("save music speed: %v", err)
+		}
+	}
+	v.setVolume(float64(global.AudioVolume)/100, false)
+	v.saveVolume = func(volume float64) {
+		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+}
+
 // newChatPage is a page of a chat's history, set up as every one in this
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
@@ -1181,11 +1309,13 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	if a.lentOut.following {
 		p.composer.lent = a.lentOut
 	}
+	a.dressPage(p, w)
 	// One player for the window: what plays goes on in another chat, and
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
 	p.prefs, p.account = a.preferences, a.accountID
+	p.canPlain = true
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -1202,26 +1332,13 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openGiftPeer, p.me = a.openGiftPeer, store.Me
 	p.menus = a.menuPrefs
-	p.shortcuts = a.shortcutPrefs
-	p.composer.shortcuts = a.shortcutPrefs
-	p.composer.clipboardAttachment = w.ClipboardAttachment
-	p.composer.menus = a.menuPrefs
-	p.stickers.menus = a.menuPrefs
 	p.removeChat, p.blockUser = a.removal.open, a.askBlock
+	p.undo, p.restricted = &a.undo, a.restrictionsGiven
 	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
-	p.frozen = a.frozen
 	p.chats = a.folderDialogs
 	p.forwarding.folders = store.Folders
-	p.images = &a.images
-	p.classic = func() bool { return a.composerStyle() == preferences.ComposerClassic }
-	p.deleteEffect = func() preferences.DeleteEffect { return a.preferences.Global().DeleteEffect }
-	p.blur = func() bool { return a.preferences.Global().ComposerBlur && w.Motion.AnimationsEnabled() }
-	p.overlays = a.overlayPrefs
-	p.player = a.settings.players.chosen
 	p.setPlayer = a.settings.players.choose
-	p.playerPaths = a.settings.players.paths
 	p.audioExternal = func() bool { return !pagevideo.Supported && a.preferences.Global().AudioPlayer == "external" }
-	p.appearance = a.themes
 	p.avatar = a.layoutAvatar
 	p.forwarding.navigate = a.openForwarded
 	if a.avatars != nil {
@@ -1243,7 +1360,22 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.openFromHere(chatPick{ID: chat, Message: id})
 		}
 	}
+	p.editGroupPack = func(emoji bool) {
+		c, ok := a.selectedChat()
+		if !ok || c.Kind != model.KindGroup || a.info == nil || p.chat != c.ID && !p.topic {
+			return
+		}
+		a.info.Open(c)
+		a.info.openManagement()
+		if m := a.info.manage; m != nil {
+			m.openPack = m.groupStickers
+			if emoji {
+				m.openPack = m.groupEmoji
+			}
+		}
+	}
 	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
+	p.newPinnedPage = func() *chatPage { return a.newPinnedPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
 		// What plays among the versions of a message is of that message.
 		m = m.Original()
@@ -1260,6 +1392,10 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
+		if p.queue != nil || p.templates != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
+			return
+		}
 		a.viewer.Open(p.chat, m, p.viewerItems())
 	}
 	p.openVideo = func(m model.Message, at time.Duration) {
@@ -1268,9 +1404,12 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			a.news.openMedia(a.viewer, m, at)
 			return
 		}
+		if p.queue != nil || p.templates != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), at)
+			return
+		}
 		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
 	}
-	p.videoEngine = a.videoEngine
 	p.openAlone = func(m model.Message) { a.viewer.OpenAlone(p.chat, m) }
 	p.openStory = func(m model.Message) { a.viewer.OpenChatStories(p.chat, m, p.viewerItems()) }
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
@@ -1278,6 +1417,10 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		if a.section.kind == sectionNews && p == a.history {
 			a.news.reportNewsEvent(a, m, "open_media", "gif")
 			a.news.openMedia(a.viewer, m, -1)
+			return
+		}
+		if p.queue != nil || p.templates != nil {
+			a.viewer.OpenQueue(p.chat, m, p.viewerItems(), -1)
 			return
 		}
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
@@ -1290,14 +1433,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenRounds(m, known)
 	}
-	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
-		return a.openBoxFiles(p, media, chat, current, items, closed)
-	}
-	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
-	if p.media != nil {
-		p.media.SetRelease(w.MemoryReleaser())
-	}
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
@@ -1308,22 +1444,6 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
 	p.siteBrowser = a.siteBrowser
-	p.setTouch(&a.touch)
-	if p.composer != nil {
-		p.composer.confirmations = func() (bool, bool) {
-			g := a.preferences.Global()
-			return g.ConfirmSticker, g.ConfirmGIF
-		}
-		p.composer.input = func() (bool, bool) {
-			g := a.preferences.Global()
-			return g.ManualFocus, g.PickerOnClick
-		}
-		p.composer.control.window = &a.roundLayer
-		p.composer.control.video = a.preferences.Global().RoundVideo
-		p.composer.control.save = a.saveRecordMode
-		p.composer.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
-		p.composer.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
-	}
 	p.addFilter = func(pattern preferences.FilterPattern) {
 		a.changeVisibility(func(v *preferences.Visibility) {
 			v.Filters.Patterns = append(slices.Clone(v.Filters.Patterns), pattern)
@@ -1337,6 +1457,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 // avatars and its media open as p's do.
 func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	e := a.newChatPage(source, store, w)
+	// The versions of a message are in bubbles, whoever wrote it, as Telegram
+	// Desktop's journal of a chat's admins is.
+	e.canPlain = false
 	if p.openSender != nil {
 		e.openSender = func(m model.Message) { p.openSender(m.Original()) }
 	}
@@ -1346,17 +1469,28 @@ func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store mo
 	return e
 }
 
+// newPinnedPage is the page of the list of p's pinned messages, which opens
+// what p does.
+func (a *App) newPinnedPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
+	e := a.newChatPage(source, store, w)
+	// Nothing is written here.
+	e.composer = nil
+	e.openSender, e.openReturning, e.openComments = p.openSender, p.openReturning, p.openComments
+	e.openMusic, e.openArticle, e.openSourceWindow = p.openMusic, p.openArticle, p.openSourceWindow
+	e.sendGift, e.boosts = p.sendGift, p.boosts
+	return e
+}
+
 // chatPages are the pages of chats the window has: the chat's, its comments'
 // or topic's, and the histories of edits open over them.
 func (a *App) chatPages() []*chatPage {
 	var out []*chatPage
-	for _, p := range []*chatPage{a.history, a.comments} {
+	for _, p := range []*chatPage{a.history, a.comments, a.secrets.page} {
 		if p == nil {
 			continue
 		}
-		out = append(out, p)
-		if top := p.top(); top != p {
-			out = append(out, top)
+		for ; p != nil; p = p.pageOver() {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -1375,6 +1509,9 @@ func (a *App) editsOver() *chatPage {
 	if p == nil || p.top() == p {
 		return nil
 	}
+	for p.pageOver().pageOver() != nil {
+		p = p.pageOver()
+	}
 	return p
 }
 
@@ -1390,6 +1527,13 @@ func (a *App) messageFilter() *filters.Filter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.undo.close()
+	a.speech.close()
+	a.translate.close()
+	if a.chats != nil {
+		a.chats.selection.reset()
+	}
+	a.secrets.clear()
 	a.closeJournal()
 	for i := range a.mediaLeases {
 		a.mediaLeases[i].drop()
@@ -1449,6 +1593,10 @@ func (a *App) Close() {
 	if a.gifts != nil {
 		a.gifts.dismiss()
 		a.gifts.page.media.Close()
+	}
+	if a.market != nil {
+		a.market.leave()
+		a.market.page.media.Close()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
@@ -1671,6 +1819,9 @@ func hostTheme(mode themeMode) appwindow.Theme {
 
 // Update implements appwindow.Content.
 func (a *App) Update(gtx layout.Context) {
+	if a.windowLocked != nil && a.windowLocked.Load() {
+		a.secrets.clear()
+	}
 	if a.quitShortcut(gtx) {
 		return
 	}
@@ -1689,6 +1840,11 @@ func (a *App) Update(gtx layout.Context) {
 	if a.security != nil && a.security.manager != nil {
 		state := a.security.manager.State()
 		if state.Enabled && !state.Unlocked {
+			// First-use migration temporarily shows the encryption progress
+			// screen. Return to the confirmation once the form finishes.
+			if !(state.Encrypting && a.secrets.screen == "setup" && a.secrets.setup.running) {
+				a.secrets.clear()
+			}
 			if a.wallet != nil {
 				a.wallet.dismissOverlays()
 			}
@@ -1699,6 +1855,7 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	if a.updateVisualLock(gtx) {
+		a.secrets.clear()
 		if a.wallet != nil {
 			a.wallet.dismissOverlays()
 		}
@@ -1723,6 +1880,17 @@ func (a *App) Update(gtx layout.Context) {
 		// close it.
 		a.panel.update(gtx, a)
 		a.shortcutEvents(gtx)
+	}
+	if a.secrets.prompting() && a.openChat.Load() != nil {
+		// What asks to be opened, a notification clicked say, comes before
+		// the prompt over the window.
+		a.secrets.leave()
+	}
+	if a.secrets.update(a, gtx) {
+		return
+	}
+	if v := a.secrets.viewer; v != nil && v.blocksInput() {
+		return
 	}
 	if d := a.inline.dialog; d != nil {
 		d.picker.modal.Update(gtx, d.picker.busy)
@@ -1760,6 +1928,7 @@ func (a *App) Update(gtx layout.Context) {
 	if pick := a.openChat.Swap(nil); pick != nil {
 		a.open(*pick)
 	}
+	a.followGroup()
 	select {
 	case r := <-a.usernames:
 		a.takeUsername(r)
@@ -1784,7 +1953,11 @@ func (a *App) Update(gtx layout.Context) {
 	default:
 	}
 	a.updateReturn(gtx)
-	a.shownChat.Store(a.selected)
+	if a.secrets.inChat() {
+		a.shownChat.Store(a.secrets.chat.ID)
+	} else {
+		a.shownChat.Store(a.selected)
+	}
 	a.shortcutEvents(gtx)
 	folders := a.store.Folders()
 	if t := a.chats.tags; t != nil {
@@ -1846,6 +2019,10 @@ func (a *App) Update(gtx layout.Context) {
 			if pick.Community {
 				a.openCommunity(pick.ID)
 			} else {
+				if a.chats.holdsKeyboard(gtx) {
+					// The chat's message field takes the keyboard.
+					gtx.Execute(key.FocusCmd{})
+				}
 				a.open(pick)
 			}
 		}
@@ -1882,6 +2059,9 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
+	}
+	if a.market != nil && a.section.kind == sectionMarket {
+		a.market.Update(gtx, a.catalog())
 	}
 	if a.wallet != nil {
 		if a.section.kind == sectionMoney {
@@ -1959,7 +2139,7 @@ func (a *App) openWallet(gtx layout.Context) {
 // layoutDrawer is the content of the drawer overlay item.
 func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	slots := a.navigationSlots()
-	entries := navigationEntries(slots, a.store.Folders(), a.folderDialogs(), a.section.kind == sectionArchive, a.catalog())
+	entries := navigationEntries(slots, a.store.Folders(), a.secrets.counted(a.folderDialogs()), a.section.kind == sectionArchive, a.catalog())
 	entries = a.withWalletEntry(entries)
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
@@ -1978,6 +2158,9 @@ func (a *App) navigationSlots() []drawerEntry {
 	slots := navigationSlots(a.dark(), a.visibility().Ghost.On, a.catalog())
 	if !a.visibility().Journal.Sidebar {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionJournal })
+	}
+	if a.market == nil || !a.market.store.GiftMarketTerms().Available {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionMarket })
 	}
 	if !a.newsAvailable() {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
@@ -2006,6 +2189,9 @@ func (a *App) openNavigation(gtx layout.Context, sec section) {
 }
 
 func (a *App) openSection(gtx layout.Context, sec section) {
+	if a.secrets.inChat() && sec.kind != sectionAll {
+		a.secrets.leave()
+	}
 	if !sec.showsChats() {
 		a.cancelRecordings()
 	}
@@ -2014,6 +2200,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if a.chats != nil {
 		a.chats.menu.close()
+		if a.section != sec {
+			a.chats.selection.reset()
+		}
 	}
 	if a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsFolders && a.settings.folders != nil && a.settings.folders.draft {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
@@ -2052,6 +2241,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	if sec.kind != sectionMoney && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
+	if a.section.kind == sectionMarket && sec.kind != sectionMarket {
+		a.market.leave()
+	}
 	if a.section.kind == sectionNews && sec.kind != sectionNews {
 		a.news.preview = holdPreview{}
 		a.news.menuOpen = false
@@ -2072,6 +2264,10 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	case sectionDownloads:
 		if a.downloads != nil {
 			a.downloads.open()
+		}
+	case sectionMarket:
+		if a.market != nil {
+			a.market.open()
 		}
 	}
 }
@@ -2114,14 +2310,30 @@ func (a *App) selectedChat() (model.Chat, bool) {
 // open opens the chat picked in the chat list, at the message picked when a
 // search found one.
 func (a *App) cancelRecordings() {
-	for _, p := range []*chatPage{a.history, a.comments} {
-		if p != nil && p.composer != nil {
+	for _, p := range a.chatPages() {
+		if p.composer != nil {
 			p.composer.cancelRecording()
 		}
 	}
 }
 
 func (a *App) open(pick chatPick) {
+	if model.IsSecretDialog(pick.ID) {
+		// Notification clicks can arrive before the first local snapshot.
+		for _, d := range a.secrets.dialogs {
+			if d.ID == pick.ID {
+				a.secrets.open(d.Chat, d.state, "chat")
+				return
+			}
+		}
+		if a.secrets.enabled && (a.secrets.results != nil || !a.secrets.provisioned) {
+			a.openChat.CompareAndSwap(nil, &pick)
+		}
+		return
+	}
+	if a.secrets.inChat() {
+		a.secrets.leave()
+	}
 	if a.history != nil {
 		// Over the same chat too: its message is what is asked for.
 		a.history.closeEdits()
@@ -2156,6 +2368,7 @@ func (a *App) open(pick chatPick) {
 	}
 	if pick.Message != 0 && a.history != nil {
 		a.history.openAt(pick.ID, pick.Message)
+		a.history.tint.expandTranscript = pick.Transcript
 	}
 }
 
@@ -2192,6 +2405,16 @@ func (a *App) openGiftSend(chat model.Chat) {
 func (a *App) openGifted(chat model.Chat) {
 	a.openChat.Store(&chatPick{ID: chat.ID, Chat: &chat, End: true})
 	a.window.Invalidate()
+}
+
+// The private viewer follows the same input and animation passes as the
+// ordinary one. Look it up again after layout, which can expire its photo.
+func (a *App) chatViewers() [2]*mediaViewer {
+	viewers := [2]*mediaViewer{a.viewer}
+	if a.secrets.inChat() {
+		viewers[1] = a.secrets.viewer
+	}
+	return viewers
 }
 
 // Layout implements appwindow.Content.
@@ -2252,7 +2475,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		transparent = a.window.LayoutDesktop(gtx, scheme(gtx).Surface.Color.AsNRGBA(), float32(a.preferences.Global().WindowTransparency)/100)
 	}
 	withWindowSurfaceOpacity(gtx, a.preferences.Global().WindowTransparency, transparent)
-	withLook(gtx, a.preferences.Global().Look)
+	withLook(gtx, a.keptLook(gtx))
 	withCalm(gtx, a.visibility().Calm)
 	withFrameNumber(gtx, &a.frame)
 	withShadowIntensity(gtx, a.preferences.Global().Overlays.Shadow)
@@ -2317,6 +2540,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.comments.media)()
 	}
 	for _, p := range a.chatPages() {
+		if p.secret != nil {
+			configureMedia(p.media)
+		}
 		if p.overChat != nil {
 			configureMedia(p.media)
 			defer mediaFrame(gtx, p.media)()
@@ -2328,6 +2554,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.gifts.shown() {
 		configureMedia(a.gifts.page.media)
 		defer mediaFrame(gtx, a.gifts.page.media)()
+	}
+	if a.market != nil && a.section.kind == sectionMarket {
+		configureMedia(a.market.page.media)
+		defer mediaFrame(gtx, a.market.page.media)()
 	}
 	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
 		if a.news.panelOpen {
@@ -2384,6 +2614,15 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.compaction.Layout(gtx, a.catalog())
 		return
 	}
+	if a.secrets.screen != "" && !a.secrets.inChat() {
+		a.news.hideSite()
+		a.slide.forget()
+		a.drop = fileDrop{}
+		pagevideo.Cover(gtx, true)
+		a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
+		a.secrets.layout(gtx, a.catalog())
+		return
+	}
 	a.tellGhost()
 	a.autoRead.update(gtx, a)
 	if a.thread != nil {
@@ -2400,7 +2639,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// Leaving can remove the selected dialog before its history is laid out.
 	// Drain the completed operation even when the right pane is now empty.
 	a.history.updateMembership(a.selected, a.catalog())
+	a.undo.update(inlineGtx)
 	a.updateChatDialogs(gtx)
+	a.chats.selection.drain(&a.chats.toast, a.catalog())
 	a.history.filter = a.messageFilter()
 	if a.comments != nil {
 		a.comments.filter = a.history.filter
@@ -2413,8 +2654,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 	}
 	animate := a.window.Motion.AnimationsEnabled()
-	if a.viewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-		a.viewer.openPointer.update(gtx)
+	trackTiles := animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment)
+	if trackTiles {
+		for _, v := range a.chatViewers() {
+			if v != nil {
+				v.openPointer.update(gtx)
+			}
+		}
 	}
 	if a.viewer != nil && a.history.headAvatar.Clicked(gtx) {
 		if c, ok := a.selectedChat(); ok {
@@ -2448,16 +2694,19 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.history.themeShown, a.history.manageShown = false, false
 	}
 	overlayGtx := gtx
-	if a.viewer != nil {
-		a.viewer.updateOpening(gtx, animate)
-		a.viewer.updateClosingInput(gtx)
+	for _, v := range a.chatViewers() {
+		if v != nil {
+			v.updateOpening(gtx, animate)
+			v.updateClosingInput(gtx)
+		}
 	}
-	if a.info != nil && a.info.visible {
+	privateViewer := a.secrets.viewer != nil && a.secrets.viewer.open
+	if privateViewer || a.info != nil && a.info.visible {
 		gtx = gtx.Disabled()
 	}
 	// What takes all of the window lies on a shade over the rest: the videos
 	// the page plays stand still there.
-	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
+	shaded := privateViewer || a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
 	pagevideo.Cover(overlayGtx, shaded || a.info != nil && a.info.visible)
 	// The window's toast, when toasts blur, blurs all that is drawn under
 	// it: recorded while it is drawn, as a chat's rows are for its overlays.
@@ -2491,7 +2740,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	x := 0
 	if !a.compact {
 		slots := a.navigationSlots()
-		entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
+		entries := navigationEntries(slots, folders, a.secrets.counted(chats), a.section.kind == sectionArchive, a.catalog())
 		shown, overflow := splitSidebarEntries(a.withWalletEntry(entries))
 		a.compact = toDp(size.Y) < sidebarNeededHeight(len(shown), len(overflow) > 0)
 		if !a.compact {
@@ -2511,6 +2760,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	hasList := a.section.showsChats() || newsIndex
 	// In one column the list and the chat take turns.
 	listShown := hasList && !(a.oneColumn && a.chatOpen())
+	if !listShown || newsIndex {
+		a.chats.selection.reset()
+	}
 	pageShown := !(a.oneColumn && hasList && listShown)
 	diskTold := false
 	if hasList && !listShown && a.chats.menu.open {
@@ -2542,7 +2794,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
-		if !newsIndex && a.frozen.Frozen() && !narrow {
+		if !newsIndex && a.frozen.Told() && !narrow {
 			bar := gtx.Dp(56)
 			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.frozen.layoutBar(gtx, a.catalog())
@@ -2576,6 +2828,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			if newsIndex {
 				return a.news.layoutIndex(gtx, a, narrow)
 			}
+			a.chats.secrets = &a.secrets
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
 		})
 		x += listPx
@@ -2601,6 +2854,17 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 
 	// Before the page, which shows the chat list's toast in this frame.
 	a.relayListToast()
+	undoPage := a.toastPage()
+	if !pageShown {
+		undoPage = nil
+	}
+	a.toast.raise = 0
+	if undoPage != nil {
+		// The page's toasts show over the one that undoes.
+		undoPage.toast.raise = a.undo.height()
+	} else {
+		a.toast.raise = a.undo.height()
+	}
 	pageTop := 0
 	if a.compact && !hasList {
 		// Without the chat list, the menu button gets a bar over the page.
@@ -2678,11 +2942,17 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if asked != nil {
 		viewerGtx = viewerGtx.Disabled()
 	}
-	if a.viewer != nil {
-		if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)
+	for _, v := range a.chatViewers() {
+		if v == nil {
+			continue
 		}
-		a.viewer.Layout(viewerGtx, a.catalog(), animate)
+		if trackTiles {
+			trackViewerRelease(overlayGtx, &v.openPointer, size)
+		}
+		v.Layout(viewerGtx, a.catalog(), animate)
+		if v == a.secrets.viewer && v.open {
+			a.secrets.viewerTimer(viewerGtx, animate)
+		}
 	}
 	a.layoutBoxViewer(viewerGtx)
 	if asked != nil {
@@ -2710,12 +2980,16 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.removal.layout(overlayGtx, a.catalog())
+	a.chats.selection.layoutConfirm(overlayGtx, &a.chats.menu, a.catalog())
+	a.secretRemoval.layout(overlayGtx, a.catalog())
 	if a.blocking != nil {
 		a.blocking.layout(overlayGtx, a.catalog())
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
 	a.settings.translation.layoutDialog(overlayGtx, a.catalog())
+	a.settings.deviceTranslation.layoutDialog(overlayGtx, a.catalog())
+	a.translate.get.layout(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
 	a.sessionEnded.Layout(overlayGtx, a.catalog())
 	a.connectionFailed.Layout(overlayGtx, a.catalog())
@@ -2732,6 +3006,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
+	a.market.layoutDialogs(inlineGtx, a.catalog(), animate)
 	a.stats.layout(inlineGtx, a.catalog())
 	a.boosts.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
@@ -2745,6 +3020,12 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.toast.bd = newBackdrop(call, overlays.opacity)
 	}
 	a.toast.Layout(overlayGtx, image.Rectangle{Max: size})
+	undoArea := image.Rectangle{Max: size}
+	if undoPage != nil {
+		undoArea = image.Rect(a.pageOrigin.X, pageTop, size.X, size.Y-undoPage.toastLift)
+	}
+	a.undo.layout(inlineGtx, undoArea, a.toast.bd)
+	a.undo.shortcut(inlineGtx)
 	a.updateBackKey(gtx)
 }
 
@@ -2768,14 +3049,22 @@ func (a *App) relayListToast() {
 // pageToast is the toast of the chat page layoutPage draws, nil when it
 // draws none.
 func (a *App) pageToast() *toast {
+	if p := a.toastPage(); p != nil {
+		return &p.toast
+	}
+	return nil
+}
+
+// toastPage is the chat page layoutPage draws, nil when it draws none.
+func (a *App) toastPage() *chatPage {
 	if !a.section.showsChats() {
 		return nil
 	}
 	if a.thread != nil && a.comments != nil {
-		return &a.comments.top().toast
+		return a.comments.top()
 	}
 	if c, chat := a.selectedChat(); chat && !a.listPage(c) && a.history != nil {
-		return &a.history.top().toast
+		return a.history.top()
 	}
 	return nil
 }
@@ -2783,6 +3072,11 @@ func (a *App) pageToast() *toast {
 // layoutPage draws the page right of the chat list: a chat's, its
 // comments, or a section's.
 func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
+	if a.secrets.inChat() {
+		// A slide keeps the last page's drawing commands for replay.
+		a.slide.forget()
+		return a.secrets.layoutConversation(a, gtx, a.catalog(), a.window.Motion.AnimationsEnabled())
+	}
 	return a.slide.layout(gtx, a.pageOpen)
 }
 
@@ -2793,6 +3087,13 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 		// Taken before the page is chosen: the channel is drawn in this
 		// frame, not after an empty one.
 		a.closeComments()
+	}
+	// Close before choosing the page: a forum returns directly to its
+	// topic list without opening the unfiltered group history for a frame.
+	if a.section.showsChats() && a.history != nil {
+		if v := &a.history.welcome; v.open() && clickedAway(gtx, v.back) {
+			v.close()
+		}
 	}
 	c, chat := a.selectedChat()
 	// Taken before the page is drawn: a click in it opens another, which
@@ -2812,8 +3113,8 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 		path.over = a.comments.over
 		return path
 	case a.section.showsChats() && chat && !a.listPage(c):
-		if a.history.takesFiles() {
-			a.drop.page = a.history
+		if page := a.history.top(); page.takesFiles() {
+			a.drop.page = page
 		}
 		layoutChatPage(gtx, c, l, a.viewerAvatar(&a.history.headAvatar), a.badges, a.returnButton(), func(gtx layout.Context) layout.Dimensions {
 			if a.history != nil {
@@ -2844,6 +3145,8 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 			return layoutEmptyPage(gtx, l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
+		case a.section.kind == sectionMarket && a.market != nil:
+			return a.market.Layout(gtx, l, a.private(), a.window.Motion.AnimationsEnabled() && !a.market.dialogShown())
 		case a.section.kind == sectionMoney && a.wallet != nil:
 			return a.wallet.Layout(gtx, l, a.private())
 		case chat && c.Kind == model.KindCommunity:
@@ -2859,7 +3162,7 @@ func (a *App) pageOpen(gtx layout.Context) pagePath {
 // listPage reports whether c opens as a list in place of a history: a
 // forum's topics, a community's chats.
 func (a *App) listPage(c model.Chat) bool {
-	return c.Forum && a.forum != nil || c.Kind == model.KindCommunity
+	return c.Forum && a.forum != nil && (a.history == nil || !a.history.welcome.open()) || c.Kind == model.KindCommunity
 }
 
 // withAudioBar draws the bar of what plays over a page that is not a chat's,
@@ -2914,7 +3217,7 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 	barGtx := gtx
 	barGtx.Constraints = layout.Exact(image.Pt(max(size.X-menuWidth, 0), size.Y))
 	offset(barGtx, image.Pt(menuWidth, 0), func(gtx layout.Context) layout.Dimensions {
-		return a.folderBar.Layout(gtx, a.section, folders, chats, a.catalog())
+		return a.folderBar.Layout(gtx, a.section, folders, a.secrets.counted(chats), a.catalog())
 	})
 	return layout.Dimensions{Size: size}
 }
@@ -2954,8 +3257,11 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.comments != nil {
 		a.comments.media.Release()
 	}
+	if v := a.secrets.viewer; v != nil {
+		v.Release()
+	}
 	for _, p := range a.chatPages() {
-		if p.overChat != nil {
+		if p.overChat != nil || p.secret != nil {
 			p.media.Release()
 		}
 		if preview := p.forwarding.preview.page; preview != nil {
@@ -2997,6 +3303,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.gifts != nil {
 		a.gifts.page.media.Release()
+	}
+	if a.market != nil {
+		a.market.page.media.Release()
 	}
 	if a.stats != nil {
 		a.stats.host.previews.media.Release()
@@ -3097,14 +3406,14 @@ func (a *App) Showing() (chat int64, focused bool) {
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
 	if !focused {
-		for _, p := range []*chatPage{a.history, a.comments} {
-			if p != nil && p.composer != nil {
+		for _, p := range a.chatPages() {
+			if p.composer != nil {
 				p.composer.control.cancelHold()
 			}
 		}
 	}
 	if !focused && a.wallet != nil {
-		a.wallet.dismissOverlays()
+		a.wallet.dismissMoney()
 	}
 	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil {
 		if a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
@@ -3119,6 +3428,7 @@ func (a *App) SetFocused(focused bool) {
 	if focused {
 		a.autoRead.retry()
 		a.gifts.returned()
+		a.market.returned()
 	}
 	a.tellGhost()
 	// A frame drawn now pauses the animations, or plays them again.
@@ -3185,6 +3495,7 @@ func (a *App) SetMinimized(minimized bool) {
 	// minimized and as suspended, and with each change of it meanwhile.
 	if minimized && !a.outOfSight {
 		a.LockHidden()
+		a.secrets.hideEffects()
 	}
 	a.outOfSight = minimized
 }
@@ -3205,6 +3516,8 @@ func (a *App) LockHidden() bool {
 		return false
 	}
 	a.windowLocked.Store(true)
+	// Out of sight there may be no frame to do it in.
+	a.secrets.clear()
 	a.window.SetTitle(a.catalog().T("app.title"))
 	a.music.CloseWindow()
 	a.viewerWindows.closeAll()
@@ -3330,7 +3643,7 @@ func (a *App) takeUsername(r usernameResult) {
 // dialogOver tells whether a dialog drawn over the whole window, with input of
 // its own, is shown.
 func (a *App) dialogOver() bool {
-	return a.gifts.shown() || a.stats.shown() || a.boosts.shown() || a.panel.modal.Shown()
+	return a.gifts.shown() || a.market.dialogShown() || a.stats.shown() || a.boosts.shown() || a.panel.modal.Shown()
 }
 
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
@@ -3338,11 +3651,27 @@ func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menu
 // configureInfo wires p, the info of a profile, to the window: the
 // dialog of a chat's, or the page of the account's own.
 func (a *App) configureInfo(p *chatInfo, store model.Store) {
+	if a.secrets.store != nil && p == a.info {
+		p.secretView = &a.secrets
+		p.offerSecret = func(c model.Chat) bool {
+			ok, _, _ := a.secrets.store.SecretStatus()
+			return ok && c.Kind == model.KindUser && c.ID > 0 && c.ID != store.Me().ID && c.Title != "" && !a.secrets.inChat()
+		}
+		p.startSecret = func(c model.Chat) {
+			a.secrets.open(model.Chat{Kind: model.KindSecret, SecretPeer: c.ID, Title: c.Title}, secretchat.Chat{}, "start")
+		}
+	}
 	p.manageDelete = func(c model.Chat) {
 		if a.removal.store != nil && !a.removal.busy {
 			a.removal.open(c, false)
 			a.removal.deleteChannel = true
 		}
+	}
+	p.manageWelcome = func(c model.Chat, read welcomeRead) {
+		if a.selected != c.ID || a.thread != nil {
+			a.openFromHere(chatPick{ID: c.ID, Chat: &c})
+		}
+		a.history.openWelcome(c, read)
 	}
 	p.manageOpen = func(c model.Chat, recent bool) {
 		if a.selected != c.ID {
@@ -3375,8 +3704,10 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.renderer.avatar = a.layoutAvatar
 	p.renderer.tileViewer = a.viewer
 	p.renderer.openGiftPeer = a.openGiftPeer
+	p.openLinked = a.openLinked
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
+	p.renderer.undo, p.renderer.restricted = &a.undo, a.restrictionsGiven
 	p.renderer.files = a.attachments
 	// A link to a site this client opens in the browser its Mini Apps run
 	// in, as a collectible username's page on Fragment, opens there too.

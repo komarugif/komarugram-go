@@ -20,6 +20,11 @@ than assignable application commands. Remapping the composer's enhanced paste
 changes the attachment-aware route; the text widget retains ordinary text paste.
 At least one settings menu entry or settings shortcut must remain accessible.
 
+Navigation is not among the commands either, and cannot be assigned: Tab,
+the arrows, Page Up and Page Down, Home and End, Enter and Space over buttons,
+lists, menus and dialogs, and Escape, which gives the keyboard back
+(`UI_COMPONENTS.md`, "Navigation with the keyboard").
+
 ## Physical positions and text
 
 `key.Event.Physical` and `key.Filter.Physical` in the local Gio fork identify the

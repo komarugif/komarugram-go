@@ -78,6 +78,7 @@ func (d *connectionFailedDialog) Layout(gtx layout.Context, l localization.Catal
 		return
 	}
 	sc := scheme(gtx)
+	d.modal.confirms(d.retry.Clickable())
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

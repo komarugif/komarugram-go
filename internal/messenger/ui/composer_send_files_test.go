@@ -19,6 +19,9 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+
+	"gioui.org/layout"
+	"gioui.org/op"
 )
 
 // gradientPNG is a picture of w by h whose colors follow seed.
@@ -192,6 +195,46 @@ func TestFilesBoxSendsWhatWasChosen(t *testing.T) {
 	}
 }
 
+func TestFilesBoxCloudTimer(t *testing.T) {
+	h := newMenuHarness(t, nil)
+	c, l := h.page.composer, english()
+	b := &c.files
+	b.addPaths(c, boxPaths(t, "photo", "photo", "file"), false)
+	settleBox(t, h)
+	button := l.T("secret_chat.file_timer")
+	for _, kind := range []model.ChatKind{model.KindGroup, model.KindBot, model.KindChannel, model.KindSaved} {
+		h.kind = kind
+		h.frame()
+		if len(semanticsOf(&h.router).labeled(button)) != 0 {
+			t.Fatalf("attachment timer offered in chat kind %d", kind)
+		}
+	}
+	h.kind = model.KindUser
+	h.frame()
+	if n := len(semanticsOf(&h.router).labeled(button)); n != 2 {
+		t.Fatalf("got %d clocks for two photos and a document", n)
+	}
+	clickLabel(t, &h.router, button, 0)
+	h.frame()
+	clickLabel(t, &h.router, l.T("files.timer_once"), 0)
+	waitFor(t, "single view selected", h.frame, func() bool { return b.timer == nil && !b.modal.focus })
+	if b.files[0].ttl != model.ViewOnce || len(semanticsOf(&h.router).labeled(l.T("files.group"))) != 0 {
+		t.Fatal("single view was not selected or grouping is still offered")
+	}
+	b.mode.tabs[filesDocumentTab].click.Click()
+	h.frame()
+	if b.way.Documents || b.files[0].ttl != model.ViewOnce {
+		t.Fatal("document mode silently removed the timer")
+	}
+	b.files[1].hide.click.Click()
+	h.frame()
+	b.send.click.Click()
+	files := waitSent(t, h, 1)[0].Files
+	if files == nil || files.Group || !slices.Equal(files.TTLs, []int{model.ViewOnce, 0, 0}) || !slices.Equal(files.Spoilers, []int{1}) {
+		t.Fatalf("sent %+v", files)
+	}
+}
+
 func TestFilesBoxTabsSwitchPreviewAndDelivery(t *testing.T) {
 	h := newMenuHarness(t, nil)
 	c := h.page.composer
@@ -256,6 +299,32 @@ func TestFilesBoxRemovesFiles(t *testing.T) {
 	h.frames(60)
 	if c.files.Shown() {
 		t.Fatal("the box stayed open with no files")
+	}
+}
+
+// A file taken out is put back in its place while the box is open.
+func TestFilesBoxUndoesRemoval(t *testing.T) {
+	h := newMenuHarness(t, nil)
+	h.page.undo = &undoBar{}
+	u, c := h.page.undo, h.page.composer
+	c.files.addPaths(c, boxPaths(t, "photo", "photo", "file"), false)
+	settleBox(t, h)
+	before := slices.Clone(c.files.files)
+	c.files.files[1].remove.click.Click()
+	h.frames(3)
+	if u.offered == nil || len(c.files.files) != 2 {
+		t.Fatalf("offered %v, %d files left", u.offered != nil, len(c.files.files))
+	}
+	u.takeBack(layout.Context{Ops: new(op.Ops)})
+	if !slices.Equal(c.files.files, before) {
+		t.Fatal("the file is not back in its place")
+	}
+	c.files.files[0].remove.click.Click()
+	h.frames(3)
+	c.files.close()
+	u.update(layout.Context{Ops: new(op.Ops)})
+	if u.offered != nil {
+		t.Fatal("a file of a box that is closed is offered still")
 	}
 }
 

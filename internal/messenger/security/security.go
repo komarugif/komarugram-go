@@ -43,8 +43,9 @@ var (
 	// ErrInUse refuses to switch the protection while another process has an
 	// account open, and ErrChanged is for a process whose key is not that of
 	// the local data any more: see SetTurn.
-	ErrInUse   = errors.New("security: another client uses the local data")
-	ErrChanged = errors.New("security: another client switched the protection of the local data")
+	ErrInUse       = errors.New("security: another client uses the local data")
+	ErrChanged     = errors.New("security: another client switched the protection of the local data")
+	ErrSecretChats = errors.New("security: secret chats require local protection")
 )
 
 var envelopeMagic = []byte("KTGRM-AEAD\x00\x01")
@@ -65,7 +66,9 @@ type State struct {
 	// unlocked then, though Unlocked is false until they are.
 	Encrypting bool
 	Busy       bool
-	Problem    string
+	// SecretChats tells settings to explain why protection is required.
+	SecretChats bool
+	Problem     string
 	// NoRoom is how many bytes the disk lacked for the switch of the
 	// protection that Problem tells of, 0 for any other problem.
 	NoRoom int64
@@ -114,6 +117,8 @@ type Manager struct {
 	problem      string
 	migrate      func() error
 	unmigrate    func() error
+	secretCheck  func() error
+	secretChats  bool
 	switchCheck  func(enable bool) error
 	turn         func() (release func(), err error)
 	noRoom       int64
@@ -201,6 +206,15 @@ func (m *Manager) SetUnmigration(unmigrate func() error) {
 	m.mu.Unlock()
 }
 
+// SetSecretCheck installs the account store's veto before the persistent
+// disable marker and before any live cache can be copied to plaintext.
+func (m *Manager) SetSecretCheck(check func() error) {
+	m.mu.Lock()
+	m.secretCheck = check
+	m.mu.Unlock()
+	_ = m.CheckSecretChats()
+}
+
 // Disabling reports that a crash-resumable transition to plaintext is active.
 func (m *Manager) Disabling() bool {
 	m.mu.Lock()
@@ -221,15 +235,16 @@ func (m *Manager) stateLocked() State {
 	}
 	_, usable := m.sealerLocked(m.config)
 	return State{
-		Available:  usable,
-		Hardware:   hardware,
-		Enabled:    m.config != nil,
-		Unlocked:   m.config == nil || m.ready || (m.disabling && len(m.key) == keySize),
-		Encrypting: m.encrypting,
-		Busy:       m.busy,
-		Problem:    m.problem,
-		NoRoom:     m.noRoom,
-		InUse:      m.inUse,
+		Available:   usable,
+		Hardware:    hardware,
+		Enabled:     m.config != nil,
+		Unlocked:    m.config == nil || m.ready || (m.disabling && len(m.key) == keySize),
+		Encrypting:  m.encrypting,
+		Busy:        m.busy,
+		SecretChats: m.secretChats,
+		Problem:     m.problem,
+		NoRoom:      m.noRoom,
+		InUse:       m.inUse,
 	}
 }
 
@@ -451,6 +466,9 @@ func (m *Manager) Disable(ctx context.Context, password string) error {
 		err = ErrChanged
 	}
 	if err == nil {
+		err = m.CheckSecretChats()
+	}
+	if err == nil {
 		err = m.checkSwitch(false)
 	}
 	if err == nil {
@@ -469,6 +487,27 @@ func (m *Manager) Disable(ctx context.Context, password string) error {
 		err = m.finishDisable()
 	}
 	m.finish(err)
+	return err
+}
+
+// CheckSecretChats refreshes the UI snapshot outside the frame loop.
+// Disable always repeats the check instead of trusting the snapshot.
+func (m *Manager) CheckSecretChats() error {
+	m.mu.Lock()
+	check := m.secretCheck
+	m.mu.Unlock()
+	if check == nil {
+		return nil
+	}
+	err := check()
+	present := errors.Is(err, ErrSecretChats)
+	m.mu.Lock()
+	changed := m.secretChats != present
+	m.secretChats = present
+	m.mu.Unlock()
+	if changed {
+		m.notify()
+	}
 	return err
 }
 
@@ -577,6 +616,9 @@ func (m *Manager) unlock(ctx context.Context, password string) error {
 			if err == nil && string(plain) != "disable" {
 				err = errors.New("security: invalid disable marker")
 			}
+		}
+		if err == nil {
+			err = m.CheckSecretChats()
 		}
 		if err != nil {
 			m.mu.Lock()

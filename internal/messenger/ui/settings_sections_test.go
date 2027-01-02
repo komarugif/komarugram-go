@@ -59,6 +59,7 @@ func TestSettingsOpenEverySection(t *testing.T) {
 	}{
 		{"ru", preferences.ThemeLight, "light", image.Pt(360, 640)},
 		{"en", preferences.ThemeDark, "dark", image.Pt(1280, 800)},
+		{"uk", preferences.ThemeLight, "light", image.Pt(360, 640)},
 	} {
 		t.Run(fmt.Sprintf("%s/%s/%dx%d", c.language, c.themeName, c.size.X, c.size.Y), func(t *testing.T) {
 			for _, s := range sections {

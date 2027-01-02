@@ -346,8 +346,8 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 		u.appsOpen = !u.appsOpen
 	}
 	if u.decoders.Clicked(gtx) {
-		// The decoders are set in the integrations; back comes here.
-		p.show(settingsIntegrations)
+		// The decoders are set with the players; back comes here.
+		p.show(settingsPlayers)
 		p.from = settingsStorage
 		return
 	}

@@ -57,8 +57,9 @@ func (m *MessageMedia) Whole() bool {
 // location/file_reference belongs in the account database adapter because it
 // can expire and must not leak into UI state.
 type MessageMedia struct {
-	Preview   []byte
-	Thumbnail *MessageMedia
+	RoundShapes []RoundShapeEvent `json:",omitempty"`
+	Preview     []byte
+	Thumbnail   *MessageMedia
 	// LocalPreview is a cached still made before upload. It keeps its ID
 	// when Telegram gives the attachment its own media and thumbnail IDs.
 	LocalPreview *MessageMedia `json:",omitempty"`
@@ -125,8 +126,14 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 // ContentRevision must change when anything affecting layout changes (an edit,
 // media metadata becoming available, reply preview update, and so on).
 type Message struct {
-	WebPage *WebPreview `json:",omitempty"`
-	Gift    *Gift       `json:",omitempty"`
+	// Ephemeral belongs to this session only, with a local row id.
+	Ephemeral *Ephemeral `json:"-"`
+	// WelcomeID is a template ID, never an ordinary history message ID.
+	WelcomeID int `json:"-"`
+	// Scheduled is set only on display copies in the scheduled messages page.
+	Scheduled *ScheduledMessage `json:"-"`
+	WebPage   *WebPreview       `json:",omitempty"`
+	Gift      *Gift             `json:",omitempty"`
 	// Place is the location or venue the message shows; Contact, the
 	// contact it shares.
 	Place   *Place   `json:",omitempty"`
@@ -142,7 +149,10 @@ type Message struct {
 	SenderID    int64
 	Kind        MessageKind
 	Text        string
-	SenderName  string
+	// Transcript is supplied with a voice or video message. It is not
+	// part of the caption, its entities or the text offered for editing.
+	Transcript *Transcript `json:",omitempty"`
+	SenderName string
 	// SenderBoosts is how many boosts its sender gave the group.
 	SenderBoosts int `json:",omitempty"`
 	Entities     []Entity
@@ -172,12 +182,21 @@ type Message struct {
 	GroupedID       int64
 	Media           *MessageMedia
 	ContentRevision uint64
+	// LocalStatus is a transient annotation beside the message time.
+	LocalStatus string `json:"-"`
+	// ExpiresAt is when a message of a secret chat goes, LifeTime seconds
+	// after its countdown began; zero while nothing counts.
+	ExpiresAt time.Time `json:"-"`
+	LifeTime  int       `json:"-"`
 	// NoForwards is set when the message protects its content: it cannot
 	// be forwarded or saved.
 	NoForwards bool `json:",omitempty"`
 	// MediaSpoiler marks media its sender hid under a spoiler, or one that
 	// destructs itself once seen.
 	MediaSpoiler bool `json:",omitempty"`
+	// MediaTTL is the lifetime of a cloud attachment after opening, in
+	// seconds, or ViewOnce. A spoiler alone has no lifetime.
+	MediaTTL int `json:",omitempty"`
 	// Post is set for a message a channel posted.
 	Post bool `json:",omitempty"`
 	// ForwardName is who the forwarded message came from, as a name.
@@ -235,6 +254,9 @@ type Message struct {
 	// see StreamedDrafts. Stoppable is set when the account may stop it.
 	Streaming bool `json:"-"`
 	Stoppable bool `json:"-"`
+	// Translated tells that the history shows a translation in place of the
+	// message's own text, which the interface alone does.
+	Translated Translated `json:"-"`
 	// Sending marks a message the account sent that Telegram has not taken
 	// yet, which only the history shows: it has an id of its own, below
 	// zero, until Telegram's comes.
@@ -251,14 +273,28 @@ type Message struct {
 	// message as it is among them, in the history of its edits (Versions):
 	// the id of that message, whose own is made up.
 	VersionOf MessageID `json:"-"`
+	// MigratedID is the original id of a basic group's read-only row in
+	// its successor's list. Only the view uses a separate row number.
+	MigratedID MessageID `json:"-"`
 }
 
-// Local reports whether m is not a message of Telegram's yet, but one the
-// client shows on its own: a draft a bot streams, a message on its way, or
-// a version of an edited one.
+// Local reports whether m is a row the client shows on its own, such as a
+// bot's draft, a pending send, an edit or a row from the previous group.
 // It is not one to reply to, select or keep the layout of.
 func (m Message) Local() bool {
-	return m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.LocalPremium && m.Key.MessageID < 0
+	return m.Ephemeral != nil || m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.MigratedID != 0 || m.LocalPremium && m.Key.MessageID < 0
+}
+
+// Transcript keeps the speech text separately from the message text.
+type Transcript struct {
+	Text   string
+	Stamps []TranscriptStamp `json:",omitempty"`
+}
+
+// TranscriptStamp points to a UTF-8 byte boundary in Transcript.Text.
+type TranscriptStamp struct {
+	Offset int
+	TimeMS int
 }
 
 // GeneralTopic is the id of the topic every forum has, whose messages have
@@ -302,6 +338,26 @@ func Revision(m Message) uint64 {
 	h.Write(b)
 	// 0 is reserved for "not set".
 	return h.Sum64()>>1 | 1
+}
+
+// TimedMedia is incoming cloud media whose opening consumes a view.
+// A retained local copy of a deleted message has already expired.
+func (m Message) TimedMedia() bool {
+	return m.MediaTTL > 0 && !m.Outgoing && !m.Deleted && m.Media != nil && m.Key.ChatID > 0 && m.Key.MessageID > 0
+}
+
+// ExpiredMedia is a timed attachment kept after its time was out: Telegram has
+// none of it to give any more, and what the account lacks of it stays lacking.
+func (m Message) ExpiredMedia() bool {
+	return m.MediaTTL > 0 && m.Deleted && m.Media != nil
+}
+
+// MediaTimers starts the clock at the first displayed frame or playback.
+// A zero deadline with an active timer means the view lasts until close.
+type MediaTimers interface {
+	OpenTimedMedia(Message) (time.Time, bool)
+	CloseTimedMedia(MessageKey)
+	MediaDeadline(MessageKey) (time.Time, bool)
 }
 
 // Reaction is one kind of reaction to a message and how many chose it.
@@ -371,8 +427,9 @@ type RenderEnvironment struct {
 	FontRevision   uint32
 	// LookRevision tells the parts of the look that change how wide a
 	// message's time is, and so whether it fits on the text's last line:
-	// its seconds and the marks of edited and deleted messages. Colors
-	// change no height and are not in it.
+	// its seconds and the marks of edited and deleted messages; and whether
+	// others' messages are plain, without bubbles. Colors change no height
+	// and are not in it.
 	LookRevision     uint32
 	RendererRevision uint32
 }
@@ -587,6 +644,15 @@ type HistoryReleaser interface {
 	ReleaseHistories()
 }
 
+// LayoutKeeper is a store that keeps how high the rows of histories are and
+// where each chat was left, all of one layout of messages: with bubbles, or
+// plain. KeepLayouts tells it the one messages are drawn in now; what it has
+// of the other goes, and the histories it loaded are to open anew: changed.
+// ok is false while the store cannot tell yet, and is to be asked again.
+type LayoutKeeper interface {
+	KeepLayouts(plain bool) (changed, ok bool)
+}
+
 // ConversationStore exposes asynchronous history without blocking a Gio frame.
 type ConversationStore interface {
 	OpenChat(int64)
@@ -627,6 +693,66 @@ type PinnedSource interface {
 	// as of any other.
 	PinnedMessages(chat int64) []MessageID
 	// HidePinned hides chat's pinned messages until another one is pinned,
-	// as Telegram Desktop does for a member who may not unpin them.
-	HidePinned(chat int64)
+	// as Telegram Desktop does for a member who may not unpin them. What it
+	// returns shows them again, unless they were hidden anew since; nil when
+	// there was nothing to hide.
+	HidePinned(chat int64) (undo func())
+}
+
+// PinnedListSource is a PinnedSource that shows the pinned messages of a chat
+// as a history of their own.
+type PinnedListSource interface {
+	// OpenPinnedList returns the chat whose history has the pinned messages
+	// of chat, which may be a topic's, loaded around message at, or from the
+	// newest for 0. What is asked of the chat is asked of the one the
+	// messages are in, and its pinned messages are those of chat. 0: there
+	// is no such list.
+	OpenPinnedList(chat int64, at MessageID) int64
+}
+
+// PinOptions are what goes with pinning a message.
+type PinOptions struct {
+	// Silent: the members are not notified.
+	Silent bool
+	// OnlyMe, in a private chat: the other one does not see it pinned.
+	OnlyMe bool
+}
+
+// MessagePinner is a Store that pins messages of a chat.
+type MessagePinner interface {
+	// CanPin tells whether message id of chat may be pinned by the account,
+	// and is not. One whose unpinning can be undone may not.
+	CanPin(chat int64, id MessageID) bool
+	// PinMessages pins ids, oldest first, with one notification for them all.
+	// They may wait in a queue, and show pinned meanwhile: it returns once the
+	// first was pinned, refused or put off, and a refusal later is told as a
+	// SendFailure.
+	PinMessages(ctx context.Context, chat int64, ids []MessageID, o PinOptions) error
+}
+
+// PinsLeft is what of a chat's messages waits to be pinned and unpinned.
+type PinsLeft struct {
+	Pin, Unpin int
+	// Until is when it goes on, where Telegram asked to wait.
+	Until time.Time
+}
+
+// PinQueue is a Store whose messages are pinned one after another.
+type PinQueue interface {
+	PinsQueued(chat int64) PinsLeft
+}
+
+// MessageUnpinner is a Store that takes messages off the pinned ones of a
+// chat, for everyone in it.
+type MessageUnpinner interface {
+	// CanUnpin tells whether message id of chat is pinned and the account
+	// may unpin it; for id 0, whether it may unpin any.
+	CanUnpin(chat int64, id MessageID) bool
+	// WithholdPinned leaves messages out of the pinned ones, ids or all when
+	// there are none, while unpinning them can be undone. What it returns
+	// shows them again, and is called when they are unpinned too.
+	WithholdPinned(chat int64, ids []MessageID) (release func())
+	// UnpinMessages unpins ids, or all of the chat's when there are none, as
+	// PinMessages pins.
+	UnpinMessages(ctx context.Context, chat int64, ids []MessageID) error
 }

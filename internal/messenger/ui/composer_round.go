@@ -104,27 +104,28 @@ type roundDeparture struct {
 }
 
 type recordControl struct {
-	preview                     image.Rectangle
-	departure                   roundDeparture
-	window                      *recordingLayer
-	local                       recordingLayer
-	dim                         wdk.FloatTween
-	shade                       float32
-	video, visible              bool
-	save                        func(bool)
-	capture                     roundCapture
-	released                    <-chan struct{}
-	phase                       recordPhase
-	held                        time.Time
-	pointer                     pointer.ID
-	suppressed                  bool
-	holdVideo                   bool
-	menu                        contextMenu
-	open                        bool
-	dismiss, choice, flip, play surface
-	tips                        tooltips
-	fade                        wdk.FloatTween
-	still                       *image.RGBA
+	preview            image.Rectangle
+	departure          roundDeparture
+	window             *recordingLayer
+	local              recordingLayer
+	dim                wdk.FloatTween
+	shade              float32
+	video, visible     bool
+	save               func(bool)
+	capture            roundCapture
+	released           <-chan struct{}
+	phase              recordPhase
+	held               time.Time
+	pointer            pointer.ID
+	suppressed         bool
+	holdVideo          bool
+	menu               contextMenu
+	open               bool
+	dismiss            wdk.ClickArea
+	choice, flip, play surface
+	tips               tooltips
+	fade               wdk.FloatTween
+	still              *image.RGBA
 }
 
 func newRecordControl() recordControl {
@@ -180,12 +181,11 @@ func (b *recordControl) cancelHold() {
 
 func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalog) {
 	b := &c.control
-	b.visible = true
 	clicked := false
 	for c.micClick.Clicked(gtx) {
 		clicked = true
 	}
-	allowed := c.canRecord(c.draft(c.chat))
+	allowed := !c.slow.active && c.canRecord(c.draft(c.chat))
 	if !allowed || b.phase == recordHolding && b.holdVideo != c.videoMode() {
 		b.cancelHold()
 	}
@@ -319,17 +319,17 @@ func roundError(err error) string {
 	return "record.video_problem"
 }
 
-func (c *messageComposer) sendRound(gtx layout.Context, s *roundSession) {
+func (c *messageComposer) sendRound(gtx layout.Context, s *roundSession, choice delivery) {
 	result := s.ready
 	s.ready = nil
 	s.cancel()
 	c.recording = nil
 	c.control.phase = recordSending
 	c.recorded[result.Path] = true
-	c.submit(c.chat, model.OutgoingMessage{Path: result.Path, Round: &model.RoundNote{Side: roundvideo.Side, Duration: result.Duration, Thumbnail: result.Thumbnail}})
+	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Path: result.Path, Round: &model.RoundNote{Side: roundvideo.Side, Duration: result.Duration, Thumbnail: result.Thumbnail}})
 	if c.draft(c.chat).sending {
 		b := &c.control
-		if b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
+		if choice.when.IsZero() && b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
 			b.departure = roundDeparture{chat: c.chat, from: b.preview, until: gtx.Now.Add(token.DurationMedium4)}
 		}
 	} else {
@@ -357,8 +357,8 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 			return
 		}
 		s.ready = &done.result
-		if !done.result.Full || b.phase == recordFinalizing {
-			c.sendRound(gtx, s)
+		if !c.slow.active && !c.recording.waiting && (!done.result.Full || b.phase == recordFinalizing) {
+			c.sendRound(gtx, s, delivery{})
 			return
 		}
 		b.phase = recordReview
@@ -367,7 +367,7 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 	default:
 	}
 	if send && s.ready != nil {
-		c.sendRound(gtx, s)
+		c.sendRound(gtx, s, delivery{})
 		return
 	}
 	if b.phase == recordReview {
@@ -376,7 +376,7 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 	}
 	flip := b.flip.Clicked(gtx)
 	if b.phase == recordActive {
-		if send {
+		if send || c.recording.waiting {
 			select {
 			case s.commands <- roundvideo.Finish:
 				b.phase = recordFinalizing
@@ -425,7 +425,14 @@ func (p *chatPage) layoutComposer(gtx layout.Context, chat int64, l localization
 	draw := func() {
 		c.Layout(gtx, chat, l, p, animate, backdrop)
 		c.layoutRecordOverlay(gtx, p, l, top)
-		b.tips.layout(gtx)
+		c.slow.hint(gtx, c.top, &b.tips)
+		// Video controls are replayed above the chat and its dialogs.
+		if r := c.recording; r != nil && r.menu != nil {
+			r.menu.layout(gtx, p.menuBackdrop(), image.Pt(gtx.Constraints.Max.X-gtx.Dp(16), c.top-gtx.Dp(4)), l)
+			if r.menu.dialog.modal.Shown() {
+				r.menu.dialog.layout(gtx, l)
+			}
+		}
 	}
 	if (c.recording == nil || c.recording.round == nil) && b.shade == 0 {
 		draw()
@@ -455,13 +462,13 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 	size := gtx.Constraints.Max
 	radius := gtx.Dp(12)
 	if b.open {
-		b.dismiss.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+		b.dismiss.Layout(gtx, size)
 	}
 	width := min(size.X, gtx.Dp(264))
 	right := max(width, size.X-gtx.Dp(16))
 	bottom := max(0, c.top-gtx.Dp(8))
 	rect := image.Rect(right-width, max(0, bottom-gtx.Dp(48)), right, bottom)
-	b.menu.Layout(gtx, b.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
+	b.menu.LayoutItems(gtx, b.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		overlayFill(gtx, p.menuBackdrop(), size, b.menu.bounds.Min, scheme(gtx).SurfaceContainerHigh, radius)

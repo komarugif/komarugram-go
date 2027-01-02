@@ -87,6 +87,11 @@ const (
 	settingsData
 	settingsStorage
 	settingsNetwork
+	// The pages of the external integrations: what plays media, the browser
+	// of Mini Apps, and speech recognized and texts translated on the device.
+	settingsPlayers
+	settingsBrowser
+	settingsRecognition
 )
 
 func settingsTitles(l localization.Catalog) map[settingsSection]string {
@@ -103,6 +108,7 @@ func settingsTitles(l localization.Catalog) map[settingsSection]string {
 		settingsVisibility: l.T("settings.visibility"),
 		settingsFolders:    l.T("folders.title"),
 		settingsGraphics:   l.T("settings.graphics"),
+		settingsPlayers:    playersTitle(l), settingsBrowser: l.T("program.browser"), settingsRecognition: l.T("settings.recognition"),
 	}
 }
 
@@ -114,16 +120,17 @@ var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsPremium: iconPremium,
 	// The section holds what the app hands over to other programs.
 	settingsIntegrations: iconIntegrations,
-	settingsDevices:      iconDevices,
-	settingsChats:        iconChats,
-	settingsNotify:       iconNotifications,
-	settingsProxy:        iconProxy,
-	settingsAbout:        iconInfo,
-	settingsMenuOrder:    iconReorder,
-	settingsShortcuts:    iconKeyboard,
-	settingsVisibility:   iconVisibility,
-	settingsFolders:      iconFolder,
-	settingsGraphics:     iconGraphics,
+	settingsPlayers:      iconPlayCircle, settingsBrowser: iconWidgets, settingsRecognition: iconTranslate,
+	settingsDevices:    iconDevices,
+	settingsChats:      iconChats,
+	settingsNotify:     iconNotifications,
+	settingsProxy:      iconProxy,
+	settingsAbout:      iconInfo,
+	settingsMenuOrder:  iconReorder,
+	settingsShortcuts:  iconKeyboard,
+	settingsVisibility: iconVisibility,
+	settingsFolders:    iconFolder,
+	settingsGraphics:   iconGraphics,
 }
 
 func motionShort(l localization.Catalog) map[powersave.Mode]string {
@@ -241,6 +248,10 @@ type settingsPage struct {
 	fontsView *fontSettings
 	// emojiView chooses the emoji pack; hidden without its functions.
 	emojiView *emojiSettings
+	// speech downloads and chooses the models that recognize speech.
+	speech *speechSettings
+	// deviceTranslation downloads the languages translated on the device.
+	deviceTranslation *deviceTranslationSettings
 	// composerStyle and setComposerStyle read and switch the composer
 	// style; without them the choice is hidden.
 	composerStyle    func() preferences.ComposerStyle
@@ -415,16 +426,17 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			settingsPower:        new(settingsItem),
 			settingsPremium:      new(settingsItem),
 			settingsIntegrations: new(settingsItem),
-			settingsAbout:        new(settingsItem),
-			settingsDevices:      new(settingsItem),
-			settingsChats:        new(settingsItem),
-			settingsNotify:       new(settingsItem),
-			settingsProxy:        new(settingsItem),
-			settingsMenuOrder:    new(settingsItem),
-			settingsShortcuts:    new(settingsItem),
-			settingsVisibility:   new(settingsItem),
-			settingsFolders:      new(settingsItem),
-			settingsGraphics:     new(settingsItem),
+			settingsPlayers:      new(settingsItem), settingsBrowser: new(settingsItem), settingsRecognition: new(settingsItem),
+			settingsAbout:      new(settingsItem),
+			settingsDevices:    new(settingsItem),
+			settingsChats:      new(settingsItem),
+			settingsNotify:     new(settingsItem),
+			settingsProxy:      new(settingsItem),
+			settingsMenuOrder:  new(settingsItem),
+			settingsShortcuts:  new(settingsItem),
+			settingsVisibility: new(settingsItem),
+			settingsFolders:    new(settingsItem),
+			settingsGraphics:   new(settingsItem),
 		},
 		back:          button.Text(),
 		motion:        m,
@@ -536,6 +548,8 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.lookView = newLookSettings()
 	p.fontsView = newFontSettings(invalidate)
 	p.emojiView = newEmojiSettings(invalidate)
+	p.speech = newSpeechSettings(invalidate)
+	p.deviceTranslation = newDeviceTranslationSettings()
 	p.chats = newChatsSettings(invalidate)
 	p.chats.toast = &p.toast
 	p.keepOpts = toggle.NewToggle([]string{"deleted", "edits"}, nil, func(values []string) {
@@ -691,7 +705,12 @@ func (p *settingsPage) show(section settingsSection) {
 			p.cloudPrivacy.refresh()
 		}
 	case settingsIntegrations:
-		p.refreshPrograms()
+		p.players.refresh()
+		p.refreshBrowsers()
+	case settingsPlayers:
+		p.refreshPlayers()
+	case settingsBrowser:
+		p.refreshBrowsers()
 	case settingsDevices:
 		p.sessions.refresh()
 	case settingsVisibility:
@@ -939,11 +958,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.pauseInactiveCheckbox.Update(gtx)
 	}
 	p.privacy.Update(gtx)
-	if p.section == settingsIntegrations {
-		p.players.Update(gtx)
-		p.decoders.Update(gtx)
-		p.browser.Update(gtx)
-	}
+	p.updateIntegrations(gtx, localization.For(language))
 	if p.section == settingsDevices && p.sessions != nil {
 		p.sessions.Update(gtx)
 	}
@@ -1012,33 +1027,19 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	p.layingOut = true
 	sc := scheme(gtx)
 	titles := settingsTitles(l)
+	view := gtx.Constraints.Max.Y
 	dims := p.layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		header := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			title := func(gtx layout.Context) layout.Dimensions {
-				text := titles[p.section]
-				if p.section == settingsFolders && p.folders.draft {
-					key := "folders.new"
-					if p.folders.base != nil {
-						key = "folders.edit"
-					}
-					text = l.T(key)
-				}
-				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork {
-					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
-				}
-				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
+		title, lines := titles[p.section], 1
+		if p.section == settingsFolders && p.folders.draft {
+			key := "folders.new"
+			if p.folders.base != nil {
+				key = "folders.edit"
 			}
-			if p.section == settingsMain {
-				return title(gtx)
-			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.back.LayoutIconOnly(gtx, l.T("settings.back"), iconBack)
-				}),
-				layout.Rigid(layout.Spacer{Width: backButtonGap}.Layout),
-				layout.Rigid(title),
-			)
-		})
+			title = l.T(key)
+		}
+		if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork || p.section.integration() {
+			lines = 2
+		}
 		var content layout.Widget
 		switch p.section {
 		case settingsData:
@@ -1207,6 +1208,12 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 			content = func(gtx layout.Context) layout.Dimensions { return p.layoutPremium(gtx, l) }
 		case settingsIntegrations:
 			content = func(gtx layout.Context) layout.Dimensions { return p.layoutIntegrations(gtx, l) }
+		case settingsPlayers:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutPlayers(gtx, l) }
+		case settingsBrowser:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutBrowser(gtx, l) }
+		case settingsRecognition:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutRecognition(gtx, l) }
 		case settingsDevices:
 			content = func(gtx layout.Context) layout.Dimensions { return p.sessions.Layout(gtx, l) }
 		case settingsFolders:
@@ -1229,8 +1236,13 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 				return p.layoutMain(gtx, mode, dark, l)
 			}
 		}
+		if p.section != settingsMain {
+			return p.layoutUnderHeader(gtx, view, title, lines, l, content)
+		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			header,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, title, token.TypestyleHeadlineSmall, sc.Surface.OnColor, lines)
+			}),
 			vspace(16),
 			layout.Rigid(content),
 		)
@@ -1994,6 +2006,7 @@ func (p *settingsPage) layoutAccountAvatar(gtx layout.Context, account model.Acc
 
 // settingsItem is a row of the main settings page that opens a section.
 type settingsItem struct {
+	wrapTitle bool
 	// alignValue places a short value on the right when both labels fit.
 	alignValue bool
 	surface
@@ -2038,7 +2051,11 @@ func (it *settingsItem) layoutWith(gtx layout.Context, leading layout.Widget, le
 	it.name = title
 	return it.layoutWidgets(gtx, leading, leadingPx, func(gtx layout.Context) layout.Dimensions {
 		return withBadges(gtx, nil, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, title, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 1)
+			lines := 1
+			if it.wrapTitle {
+				lines = 2
+			}
+			return label(gtx, title, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, lines)
 		}, it.badge)
 	}, subtitle)
 }
@@ -2360,6 +2377,8 @@ func (p *settingsPage) goBack(gtx layout.Context) {
 		// back goes there, as it was left.
 		p.section, p.from = settingsStorage, settingsMain
 		p.list.Position = layout.Position{}
+	} else if p.section.integration() {
+		p.show(settingsIntegrations)
 	} else if p.section == settingsFolders && p.folders.draft {
 		p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
 	} else {

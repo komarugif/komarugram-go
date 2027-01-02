@@ -27,6 +27,7 @@ import (
 // outgoingEntry owns the immutable request, routing and presentation data.
 // Progress is committed after each accepted request, including parts of albums.
 type outgoingEntry struct {
+	Uploads        map[int]*uploadCheckpoint `json:",omitempty"`
 	Chat           int64
 	Peer           peerRecord
 	Top            int
@@ -63,6 +64,8 @@ type outgoingEntry struct {
 	sending   map[int]bool
 	stop      context.CancelFunc
 	abandoned bool
+	// calledOff: one that did not go is not tried again (cancelPaced).
+	calledOff bool
 	alive     func()
 }
 
@@ -79,7 +82,11 @@ type outgoingQueue struct {
 	uploads uploadTable
 	// pacedAt is when the next of the messages sent to several chats
 	// together may go (OutgoingMessage.Paced).
-	pacedAt        time.Time
+	pacedAt time.Time
+	// pacedFlood is set while that is for Telegram to have asked to wait,
+	// and pacedTotal is how many they were since none was left.
+	pacedFlood     bool
+	pacedTotal     int
 	mu             sync.Mutex
 	entries        []*outgoingEntry
 	loaded, closed bool
@@ -149,7 +156,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		for index, msg := range e.Messages {
 			msg.Sending, msg.SendError = true, e.Error
-			p := &pendingMessage{chat: e.Chat, msg: msg, id: model.MessageID(e.Done[outgoingRandomID(e.Request.RandomID, index)])}
+			p := &pendingMessage{scheduled: !e.Request.Schedule.IsZero(), chat: e.Chat, msg: msg, id: model.MessageID(e.Done[outgoingRandomID(e.Request.RandomID, index)])}
 			e.pending = append(e.pending, p)
 			// A cancelled file keeps its place, and shows no more.
 			if e.Cancelled[index] {
@@ -166,10 +173,17 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		q.entries = append(q.entries, e)
 	}
 	q.loaded = true
+	if _, err := cache.Get(ctx, pacedTotalKey, &q.pacedTotal); err != nil {
+		log.Printf("outbox: %v", err)
+	}
+	s.notePaced()
 	return nil
 }
 
 func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	_, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err == nil {
 		s.startOutgoing()
@@ -180,6 +194,9 @@ func (s *Store) QueueMessage(ctx context.Context, chat int64, msg model.Outgoing
 // Send waits for delivery; the composer uses QueueMessage so that the next
 // message can be written as soon as this one has been saved locally.
 func (s *Store) Send(ctx context.Context, chat int64, msg model.OutgoingMessage) error {
+	if handled, err := s.sendEphemeral(ctx, chat, msg); handled {
+		return err
+	}
 	e, err := s.enqueueOutgoing(ctx, chat, msg)
 	if err != nil {
 		return err
@@ -243,6 +260,9 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	if cache == nil {
 		return nil, errors.New("outbox: cache unavailable")
 	}
+	if err := s.checkSchedule(peer, msg.Schedule); err != nil {
+		return nil, err
+	}
 	// Clone all slices and pointers: the caller is free to change its draft.
 	b, err := json.Marshal(msg)
 	if err != nil {
@@ -268,7 +288,7 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	// Saved Messages take paid emoji from anyone: they go as they are.
 	e.LocalEmoji = local && !s.savedChat(chat)
 	if e.LocalEmoji {
-		e.EmojiLocal = s.localEmojiKinds(ctx, msg.Entities)
+		e.EmojiLocal = s.localEmojiKinds(ctx, chat, msg.Entities)
 	}
 	e.LocalSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && msg.Item.Media.Media.Premium
 	e.ResolveSticker = local && msg.Item != nil && msg.Item.Media.Kind == model.MessageSticker && msg.Item.Media.Media != nil && !msg.Item.Media.Media.PremiumKnown && !msg.Item.Media.Media.Premium
@@ -305,7 +325,12 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	c.touchPending(chat)
 	c.mu.Unlock()
 	s.addUploads(e)
+	s.addPaced(e)
 	q.entries = append(q.entries, e)
+	s.notePaced()
+	if !msg.Schedule.IsZero() {
+		s.scheduled.revision.Add(1)
+	}
 	q.mu.Unlock()
 	s.changed()
 	return e, nil
@@ -378,6 +403,14 @@ func (s *Store) stopOutgoing() {
 	q.wg.Wait()
 }
 
+// outgoingOrder is what goes in the order it was written: the messages of a
+// chat that go at once, and those scheduled there for one date, which
+// Telegram sends in the order it took them.
+type outgoingOrder struct {
+	chat int64
+	date int
+}
+
 func (s *Store) runOutgoing(ctx context.Context) {
 	q := &s.outbox
 	for ctx.Err() == nil {
@@ -387,17 +420,21 @@ func (s *Store) runOutgoing(ctx context.Context) {
 		s.history.mu.Unlock()
 		q.mu.Lock()
 		var next *outgoingEntry
-		blocked := map[int64]bool{}
+		blocked := map[outgoingOrder]bool{}
 		// With nothing on its way, the worker sleeps until it is woken.
 		wait := time.Duration(-1)
 		for _, e := range q.entries {
-			if e.Error != "" || blocked[e.Chat] {
+			order := outgoingOrder{chat: e.Chat}
+			if !e.Request.Schedule.IsZero() {
+				order.date = scheduleDate(e.Request.Schedule)
+			}
+			if e.Error != "" || blocked[order] {
 				continue
 			}
 			// One with Telegram already holds back only what would go at once,
 			// and so before it.
 			if !later || !e.waits() {
-				blocked[e.Chat] = true
+				blocked[order] = true
 			}
 			delay := time.Until(e.RetryAt)
 			if e.Request.Paced && !e.waits() {
@@ -446,6 +483,7 @@ func (s *Store) runOutgoing(ctx context.Context) {
 
 func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err error) {
 	defer crash.Recover("outgoing message", func(p *crash.Panic) { err = p })
+	defer s.finishGhostRequest()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// However long it takes, delivery goes on while it moves; out of time, it
@@ -533,6 +571,9 @@ func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err erro
 		}
 	}
 	if e.LocalSticker {
+		if !e.Request.Schedule.IsZero() {
+			return errors.New("a device-only sticker cannot be scheduled")
+		}
 		return s.keepLocalSticker(ctx, e)
 	}
 	err = s.sendOnce(ctx, e.Chat, msg, e)
@@ -590,8 +631,11 @@ func (s *Store) pace(e *outgoingEntry, err error) {
 		return
 	}
 	q := &s.outbox
+	defer s.notePaced()
 	wait := outgoingPace
+	q.pacedFlood = false
 	if flood, ok := tgerr.AsFloodWait(err); ok {
+		q.pacedFlood = true
 		wait = max(wait, flood)
 	}
 	q.pacedAt = time.Now().Add(wait)
@@ -613,7 +657,7 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	defer s.pace(e, err)
-	if e.abandoned {
+	if e.abandoned || err != nil && e.calledOff {
 		s.dropOutgoing(e)
 		s.changed()
 		return
@@ -628,6 +672,9 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 		}
 		s.changed()
 		return
+	}
+	if e.Peer.Rights.Megagroup && !e.LocalSticker && e.Request.Schedule.IsZero() && !e.waits() {
+		s.slowModeResult(e.Peer.key(), err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -665,7 +712,7 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 func (s *Store) keepOutgoingError(ctx context.Context, e *outgoingEntry, err error, final bool) {
 	if final {
 		e.Error = err.Error()
-		s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe), InlineExpired: errors.Is(err, model.ErrInlineExpired)})
+		s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe), InlineExpired: errors.Is(err, model.ErrInlineExpired), TooSoon: errors.Is(err, model.ErrScheduleTooSoon)})
 	}
 	if saveErr := s.Cache().PutOutgoing(ctx, e.Request.RandomID, e, nil); saveErr != nil {
 		e.Error = errors.Join(err, saveErr).Error()
@@ -677,6 +724,9 @@ func (s *Store) keepOutgoingError(ctx context.Context, e *outgoingEntry, err err
 		s.history.touchPending(p.chat)
 	}
 	s.history.mu.Unlock()
+	if e.Error != "" && !e.Request.Schedule.IsZero() {
+		s.scheduled.revision.Add(1)
+	}
 	if e.Error != "" && !e.result.finished {
 		e.result.finished = true
 		e.result.err = err
@@ -721,8 +771,11 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 		for _, e := range q.entries {
 			for _, p := range e.pending {
 				if p.msg.Key == key && e.Error != "" {
+					if !e.Request.Schedule.IsZero() {
+						s.scheduled.revision.Add(1)
+					}
 					e.Error = ""
-					e.Attempts = 0
+					e.Attempts, e.calledOff = 0, false
 					e.RetryAt = time.Time{}
 					e.result = &outgoingResult{done: make(chan struct{})}
 					s.history.mu.Lock()
@@ -736,6 +789,7 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 				}
 			}
 		}
+		s.notePaced()
 	}()
 	s.startOutgoing()
 	s.changed()
@@ -743,7 +797,8 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 
 func (s *Store) CancelOutgoing(key model.MessageKey) {
 	// Cancellation is offered only after delivery stopped with an error: an
-	// in-flight request may already have reached Telegram.
+	// in-flight request may already have reached Telegram. A scheduled one is
+	// offered it while it waits its turn too.
 	q := &s.outbox
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -752,11 +807,24 @@ func (s *Store) CancelOutgoing(key model.MessageKey) {
 	}
 	for i, e := range q.entries {
 		for _, p := range e.pending {
+			if p.msg.Key == key && e.Error == "" && !e.Request.Schedule.IsZero() && q.current != e {
+				s.dropOutgoing(e)
+				// What waited for it to go first may go.
+				select {
+				case q.wake <- struct{}{}:
+				default:
+				}
+				s.changed()
+				return
+			}
 			if p.msg.Key == key && e.Error != "" {
 				if s.Cache().DropOutgoing(context.Background(), e.Request.RandomID) != nil {
 					return
 				}
 				q.entries = append(q.entries[:i], q.entries[i+1:]...)
+				if !e.Request.Schedule.IsZero() {
+					s.scheduled.revision.Add(1)
+				}
 				for _, p := range e.pending {
 					q.uploads.remove(p.msg.Key)
 					s.dropPending(p)

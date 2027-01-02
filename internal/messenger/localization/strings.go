@@ -18,6 +18,8 @@ var (
 	russianSource string
 	//go:embed languages/en.strings
 	englishSource string
+	//go:embed languages/uk.strings
+	ukrainianSource string
 	//go:embed telegram_keys.strings
 	telegramSource string
 )
@@ -28,6 +30,7 @@ var (
 var bundled = []*bundle{
 	{code: Russian, source: &russianSource},
 	{code: English, source: &englishSource},
+	{code: Ukrainian, source: &ukrainianSource},
 }
 
 // A bundle is one language's texts of the client.
@@ -46,6 +49,9 @@ func (b *bundle) get() map[string]string {
 	})
 	return b.texts
 }
+
+// Bundled reports whether a language is available offline and can be saved as the interface language.
+func (l Language) Bundled() bool { return bundleFor(l) != nil }
 
 func bundleFor(code Language) *bundle {
 	for _, b := range bundled {

@@ -143,23 +143,32 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 	if len(prev) == 0 && !(launch && len(p.messages) == 1 && p.messages[0].Kind == model.MessageRound) {
 		return
 	}
-	var prevLast model.MessageID
+	private := p.kind == model.KindSecret
+	var prevIncoming, prevLast model.MessageID
 	was := map[model.MessageID]bool{}
+	var gone []model.MessageID
+	waiting := 0
 	for _, m := range prev {
+		if private {
+			// Secret chats have two independent sequences. Incoming IDs
+			// decrease and outgoing IDs increase. Acknowledgements keep
+			// the same ID. An album can lose its first part to a timer.
+			prevIncoming = min(prevIncoming, m.Key.MessageID)
+			prevLast = max(prevLast, m.Key.MessageID)
+			for _, part := range m.Attachments {
+				prevIncoming = min(prevIncoming, part.Key.MessageID)
+				prevLast = max(prevLast, part.Key.MessageID)
+			}
+			continue
+		}
 		if m.Local() {
 			was[m.Key.MessageID] = true
 		} else {
 			prevLast = m.Key.MessageID
 		}
-	}
-	// The user's messages on their way that are gone, oldest first: the
-	// messages Telegram made of them took their places, and go on with
-	// their flights, or stand where they are once those ended. waiting
-	// counts those still there, which a message of Telegram's may come
-	// before.
-	var gone []model.MessageID
-	waiting := 0
-	for _, m := range prev {
+		// In cloud chats Telegram replaces pending IDs. Match those
+		// gone oldest first, and count those still waiting in case the
+		// server's message arrives before its pending copy disappears.
 		if m.Sending && p.sentByUser(m) {
 			if p.hasMessage(m.Key.MessageID) {
 				waiting++
@@ -170,15 +179,19 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 	}
 	defer func() {
 		for id := range p.flights {
-			if id < 0 && !p.hasMessage(id) {
+			if (private || id < 0) && !p.hasMessage(id) {
 				delete(p.flights, id)
 			}
 		}
 	}()
 	for _, m := range p.messages {
-		// What was on its way and is still there, though taken, as the
-		// demo keeps it, came before.
-		fresh := !was[m.Key.MessageID] && (m.Sending || !m.Local() && m.Key.MessageID > prevLast)
+		var fresh bool
+		if private {
+			fresh = m.Key.MessageID < prevIncoming || m.Key.MessageID > prevLast
+		} else {
+			// A pending message may also be acknowledged in place.
+			fresh = !was[m.Key.MessageID] && (m.Sending || !m.Local() && m.Key.MessageID > prevLast)
+		}
 		if !fresh {
 			continue
 		}
@@ -223,7 +236,8 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 // with no composer there, from the bottom of the page. The versions read as
 // the history opens are in their places at once.
 func (p *chatPage) flyVersions(gtx layout.Context, prev []model.Message) {
-	if len(prev) == 0 {
+	if len(prev) == 0 || p.queue != nil {
+		// A scheduled message Telegram took is another row in its place.
 		return
 	}
 	last := prev[len(prev)-1].Key.MessageID
@@ -356,6 +370,14 @@ func tellSendFailure(source any, toast func(string), l localization.Catalog) {
 		toast(l.T("composer.send_no_ffprobe"))
 	case f.InlineExpired:
 		toast(l.T("inline.expired"))
+	case f.TooSoon:
+		toast(l.T("schedule.invalid"))
+	case f.Secret:
+		toast(l.T("history.forward_secret_failed") + ". " + mediaErrorText(errors.New(f.Text)))
+	case f.Pin:
+		toast(l.Format("pinned.failed", map[string]string{"error": mediaErrorText(errors.New(f.Text))}))
+	case f.Unpin:
+		toast(l.Format("undo.unpin_failed", map[string]string{"error": mediaErrorText(errors.New(f.Text))}))
 	case f.AsFile:
 		toast(l.T("composer.sent_as_file"))
 	default:

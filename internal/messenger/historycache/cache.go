@@ -149,6 +149,7 @@ func (c *Cache) open() error {
  CREATE TABLE IF NOT EXISTS messages(chat INTEGER, id INTEGER, payload BLOB, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat,id));
  CREATE TABLE IF NOT EXISTS global_deletions(id INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value BLOB);
+ CREATE TABLE IF NOT EXISTS scheduled_messages(chat INTEGER NOT NULL,id INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chat,id));
  CREATE TABLE IF NOT EXISTS outbox(id INTEGER UNIQUE NOT NULL,payload BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS outbox_files(id INTEGER NOT NULL,file INTEGER NOT NULL,part INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(id,file,part));
  CREATE TABLE IF NOT EXISTS local_media(key TEXT PRIMARY KEY,data BLOB NOT NULL);
@@ -575,6 +576,42 @@ func (c *Cache) SenderMessage(ctx context.Context, sender int64) (key model.Mess
 		return model.MessageKey{AccountID: c.account, ChatID: chat, MessageID: model.MessageID(id)}, true, nil
 	}
 	return key, false, nil
+}
+
+// MessagesFrom are the ids of the messages the cache has of sender in chat,
+// but for those kept deleted. No index has the sender: the chat's rows are
+// read in batches, as SenderMessage reads them.
+func (c *Cache) MessagesFrom(ctx context.Context, chat, sender int64) (ids []int, err error) {
+	batch := func(after int) (last, n int, err error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		rows, err := c.db.QueryContext(ctx, `SELECT id, coalesce(json_extract(CAST(payload AS TEXT),'$.SenderID')=?,0)
+			FROM messages WHERE chat=? AND id>? AND deleted=0 AND payload IS NOT NULL ORDER BY id LIMIT ?`, sender, chat, after, senderBatch)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer rows.Close()
+		for ; rows.Next(); n++ {
+			var theirs bool
+			if err := rows.Scan(&last, &theirs); err != nil {
+				return 0, 0, err
+			}
+			if theirs {
+				ids = append(ids, last)
+			}
+		}
+		return last, n, rows.Err()
+	}
+	for after := 0; ; {
+		last, n, err := batch(after)
+		if err != nil {
+			return nil, err
+		}
+		if n < senderBatch {
+			return ids, nil
+		}
+		after = last
+	}
 }
 
 // viewportKey is where a chat's Viewport is kept.

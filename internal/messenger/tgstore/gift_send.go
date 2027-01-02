@@ -51,7 +51,9 @@ type giftSending struct {
 	// catalogMu is held while the catalog is read, and guards what follows.
 	catalogMu sync.Mutex
 	catalog   []model.GiftOption
-	hash      int
+	// market are the gifts of the catalog whose unique ones are for sale.
+	market []model.GiftCollection
+	hash   int
 	// at is when the catalog was last known to be Telegram's; renewed, when
 	// the references of its pictures were.
 	at, renewed time.Time
@@ -172,7 +174,7 @@ func (s *Store) refreshGiftTaker(ctx context.Context, api *tg.Client, chat int64
 		s.rememberPeers(full.Users, full.Chats)
 		s.rememberGiftTaker(chat, &full.FullUser)
 	case "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return err
 		}
@@ -276,6 +278,9 @@ func (s *Store) renewCatalogGift(ctx context.Context, api *tg.Client, id string)
 		id = parts[0] + "/" + parts[1]
 	}
 	if _, ok := g.media.Load(id); !ok {
+		if renew, ok := s.giftMarket.media.Load(id); ok {
+			return true, renew.(func(context.Context, *tg.Client) error)(ctx, api)
+		}
 		return false, nil
 	}
 	g.catalogMu.Lock()
@@ -302,6 +307,13 @@ func (s *Store) readGiftCatalog(ctx context.Context, api *tg.Client, hash int) e
 	s.rememberPeers(gifts.Users, gifts.Chats)
 	me := peerRecord{Kind: "user", ID: s.Me().ID}
 	catalog := make([]model.GiftOption, 0, len(gifts.Gifts))
+	market := marketCollections(gifts.Gifts, func(gift *tg.StarGift) *model.MessageMedia {
+		return s.marketMedia(gift.Sticker, func(ctx context.Context, api *tg.Client) error {
+			g.catalogMu.Lock()
+			defer g.catalogMu.Unlock()
+			return s.readGiftCatalog(ctx, api, 0)
+		})
+	})
 	for _, raw := range gifts.Gifts {
 		gift, ok := raw.(*tg.StarGift)
 		if !ok || gift.Auction {
@@ -319,7 +331,7 @@ func (s *Store) readGiftCatalog(ctx context.Context, api *tg.Client, hash int) e
 		catalog = append(catalog, o)
 	}
 	now := time.Now()
-	g.catalog, g.hash, g.at, g.renewed = catalog, gifts.Hash, now, now
+	g.catalog, g.market, g.hash, g.at, g.renewed = catalog, market, gifts.Hash, now, now
 	return nil
 }
 
@@ -477,6 +489,11 @@ func (s *Store) prepareGift(ctx context.Context, chat int64, order model.GiftOrd
 
 // askGiftForm asks for the form of the payment for invoice, and its price.
 func askGiftForm(ctx context.Context, api *tg.Client, invoice tg.InputInvoiceClass) (form, price int64, err error) {
+	return askForm(ctx, api, invoice, starsCurrency)
+}
+
+// askForm asks for the form of a payment in currency, and its price.
+func askForm(ctx context.Context, api *tg.Client, invoice tg.InputInvoiceClass, currency string) (form, price int64, err error) {
 	answer, err := api.PaymentsGetPaymentForm(ctx, &tg.PaymentsGetPaymentFormRequest{Invoice: invoice})
 	if err != nil {
 		return 0, 0, err
@@ -485,7 +502,7 @@ func askGiftForm(ctx context.Context, api *tg.Client, invoice tg.InputInvoiceCla
 	if !ok {
 		return 0, 0, fmt.Errorf("a gift's form of payment is %T", answer)
 	}
-	if f.Invoice.Currency != starsCurrency {
+	if f.Invoice.Currency != currency {
 		return 0, 0, fmt.Errorf("a gift's price is in %q", f.Invoice.Currency)
 	}
 	for _, p := range f.Invoice.Prices {
@@ -520,10 +537,14 @@ func giftProblem(err error, paying bool) *model.GiftError {
 		out.Problem = model.GiftNoStars
 	case rpc.IsType("FORM_EXPIRED"):
 		out.Problem = model.GiftFormExpired
-	case rpc.IsType("STARS_FORM_AMOUNT_MISMATCH"):
+	case rpc.IsOneOf("STARS_FORM_AMOUNT_MISMATCH", "STARGIFT_ONCHAIN_PRICE_CHANGED"):
 		out.Problem = model.GiftPriceChanged
 	case rpc.IsType("API_GIFT_RESTRICTED_UPDATE_APP"):
 		out.Problem = model.GiftClientRefused
+	case rpc.IsOneOf("STARGIFT_NOT_FOUND", "STARGIFT_RESELL_NOT_ALLOWED", "STARGIFT_ALREADY_BURNED",
+		"STARGIFT_ONCHAIN_NOT_FOR_SALE", "STARGIFT_ONCHAIN_ITEM_NOT_FOUND", "STARGIFT_ONCHAIN_SALE_INACTIVE",
+		"STARGIFT_ONCHAIN_SALE_DISABLED", "STARGIFT_ONCHAIN_SELF_PURCHASE"):
+		out.Problem = model.GiftNotForSale
 	case rpc.IsType("FORM_SUBMIT_DUPLICATE"):
 		// The same form went twice, as after a connection lost before its
 		// answer: Telegram has the payment.

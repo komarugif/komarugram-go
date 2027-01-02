@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -101,13 +102,83 @@ func filesStore(t *testing.T) (*Store, *filesServer) {
 	return s, server
 }
 
+func TestSendFilesTimers(t *testing.T) {
+	testenv.WithoutIntegrations(t)
+	s, server := filesStore(t)
+	photo := picture(t, t.TempDir(), "first.png", 50, 50)
+	msg := model.OutgoingMessage{RandomID: 73, Text: "caption", Files: &model.OutgoingFiles{
+		Paths: []string{photo, repoVideo, photo}, Group: true, TTLs: []int{10, model.ViewOnce, 0}, Spoilers: []int{0},
+	}}
+	pending, err := s.outgoingMessages(t.Context(), 5, msg, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range pending {
+		if m.msg.GroupedID != 0 || m.msg.MediaSpoiler != (i < 2) {
+			t.Fatalf("unexpected grouping or preview at %d", i)
+		}
+	}
+	if err := s.Send(t.Context(), 5, msg); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.singles) != 3 || len(server.albums) != 0 || len(server.uploaded) != 0 {
+		t.Fatal("timed selection was grouped")
+	}
+	first := server.singles[0].Media.(*tg.InputMediaUploadedPhoto)
+	video := server.singles[1].Media.(*tg.InputMediaUploadedDocument)
+	last := server.singles[2].Media.(*tg.InputMediaUploadedPhoto)
+	if ttl, set := first.GetTTLSeconds(); !set || ttl != 10 || !first.Spoiler {
+		t.Fatalf("photo ttl %d, set %v, spoiler %v", ttl, set, first.Spoiler)
+	}
+	if ttl, set := video.GetTTLSeconds(); !set || ttl != model.ViewOnce || video.ForceFile {
+		t.Fatalf("video ttl %d, set %v, force file %v", ttl, set, video.ForceFile)
+	}
+	if _, set := last.GetTTLSeconds(); set || server.singles[2].Message != "caption" {
+		t.Fatal("untimed photo got a timer or lost its caption")
+	}
+}
+
+func TestSendFilesTimersRefuseFallback(t *testing.T) {
+	testenv.WithoutIntegrations(t)
+	s, server := filesStore(t)
+	dir := t.TempDir()
+	photo := picture(t, dir, "photo.png", 30, 30)
+	broken := filepath.Join(dir, "bad.mp4")
+	if err := os.WriteFile(broken, []byte("invalid video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i, f := range []model.OutgoingFiles{
+		{Paths: []string{photo}, Documents: true, TTLs: []int{10}},
+		{Paths: []string{photo, broken}, TTLs: []int{0, 3}},
+		{Paths: []string{photo}, TTLs: []int{61}},
+		{Paths: []string{photo, photo}, TTLs: []int{3}},
+	} {
+		if err := s.Send(t.Context(), 5, model.OutgoingMessage{RandomID: int64(80 + i), Files: &f}); err == nil {
+			t.Fatalf("accepted invalid timers at %d", i)
+		}
+	}
+	msg := model.OutgoingMessage{RandomID: 99, Files: &model.OutgoingFiles{Paths: []string{photo}, TTLs: []int{5}}}
+	s.SetGhost(model.Ghost{SendLater: true})
+	if err := s.Send(t.Context(), 5, msg); !errors.Is(err, model.ErrTimerScheduled) {
+		t.Fatalf("scheduled timer: %v", err)
+	}
+	s.SetGhost(model.Ghost{})
+	msg.RandomID, msg.Schedule = 100, model.Schedule{At: time.Now().Add(time.Hour)}
+	if err := s.Send(t.Context(), 5, msg); !errors.Is(err, model.ErrTimerScheduled) {
+		t.Fatalf("timer with a date: %v", err)
+	}
+	if server.uploads != 0 || len(server.singles)+len(server.albums) != 0 {
+		t.Fatal("invalid selection reached Telegram")
+	}
+}
+
 // Photos that can be grouped go in one album, in their order, the caption
 // on the first of them; a picture too large for a photo is scaled down.
 func TestSendFilesAsAnAlbum(t *testing.T) {
 	s, server := filesStore(t)
 	dir := t.TempDir()
 	paths := []string{picture(t, dir, "a.png", 2000, 1000), picture(t, dir, "b.png", 30, 20), picture(t, dir, "c.png", 40, 40)}
-	err := s.Send(context.Background(), 5, model.OutgoingMessage{RandomID: 1000, Text: " Holiday ", ReplyTo: 4,
+	err := s.Send(context.Background(), 5, model.OutgoingMessage{Silent: true, RandomID: 1000, Text: " Holiday ", ReplyTo: 4,
 		Files: &model.OutgoingFiles{Paths: paths, Group: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +192,9 @@ func TestSendFilesAsAnAlbum(t *testing.T) {
 		}
 	}
 	album := server.albums[0]
+	if !album.Silent {
+		t.Fatal("album sent with sound")
+	}
 	if reply, ok := album.ReplyTo.(*tg.InputReplyToMessage); !ok || reply.ReplyToMsgID != 4 {
 		t.Fatalf("reply %+v", album.ReplyTo)
 	}

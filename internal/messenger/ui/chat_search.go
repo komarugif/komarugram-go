@@ -80,6 +80,9 @@ type chatSearchResult struct {
 // canSearchChat reports whether the store can search the open chat: a
 // topic and a post's comments too, as Telegram Desktop searches them.
 func (p *chatPage) canSearchChat() bool {
+	if p.secret != nil {
+		return true // its history is all here
+	}
 	_, ok := p.source.(model.ChatSearcher)
 	return ok
 }
@@ -128,7 +131,36 @@ func (s *chatSearch) start(p *chatPage, text string) {
 	if text == "" {
 		return
 	}
+	if p.secret != nil {
+		s.searchPrivate(p.secret.data.history.Messages)
+		s.show(p, 0)
+		return
+	}
 	s.fetch(p)
+}
+
+// Keep only keys. A deleted or expired result must not retain message text
+// or an attachment while the search field is still open.
+func (s *chatSearch) searchPrivate(messages []model.Message) {
+	var selected model.MessageKey
+	if s.current >= 0 && s.current < len(s.results) {
+		selected = s.results[s.current].Key
+	}
+	s.results, s.current = nil, -1
+	term := strings.ToLower(s.query)
+	match := func(text string) bool { return strings.Contains(strings.ToLower(text), term) }
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if !match(m.Text) && (m.Media == nil || !match(m.Media.FileName) && !match(m.Media.Title) && !match(m.Media.Performer)) &&
+			(m.Contact == nil || !match(m.Contact.Name()) && !match(m.Contact.Phone)) && (m.Place == nil || !match(m.Place.Title) && !match(m.Place.Address)) {
+			continue
+		}
+		if m.Key == selected {
+			s.current = len(s.results)
+		}
+		s.results = append(s.results, model.Message{Key: m.Key})
+	}
+	s.count = len(s.results)
 }
 
 // fetch asks for the next page of what the search found.
@@ -247,6 +279,7 @@ func (s *chatSearch) show(p *chatPage, i int) {
 	}
 	s.current = i
 	p.jumpTo(s.results[i].Key.MessageID)
+	p.tint.expandTranscript = s.results[i].Transcript != nil
 }
 
 // counter tells which found message is shown of how many.

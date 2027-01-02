@@ -71,8 +71,9 @@ type articleBlock struct {
 	children []*articleBlock
 	items    []articleItem
 	rows     []articleRow
-	// columns is a table's count of them.
+	// columns is a table's count of them, and sized how wide they are.
 	columns           int
+	sized             columnSizes
 	bordered, striped bool
 	media             []model.RichMedia
 	slideshow         bool

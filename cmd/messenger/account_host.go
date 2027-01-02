@@ -1162,7 +1162,7 @@ func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, s *
 	}
 	r := accountrun.Runner{
 		Manager: h.manager, Preferences: h.preferences, Security: h.security,
-		Locks: &h.storageLocks, Card: h.card, Loaded: h.refreshPhoto,
+		Locks: &h.storageLocks, Card: h.card, ReadOnly: h.readOnly, Loaded: h.refreshPhoto,
 	}
 	r.Run(ctx, a, s.store)
 }

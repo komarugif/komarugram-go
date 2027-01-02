@@ -24,8 +24,8 @@ func (s *Store) PeerColor(peer int64) (model.PeerColor, bool) {
 	if peer == 8 {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.managed != nil {
-			b := s.managed.Style.Reply
+		if state := s.managed[peer]; state != nil {
+			b := state.Style.Reply
 			for _, o := range demoChannelPalette().Reply {
 				if o.Color.Index == b.Index {
 					c := o.Color

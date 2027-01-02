@@ -28,7 +28,7 @@ import (
 
 // keywordLanguages are the languages of the search: the client's own, and
 // English, which is searched with any of them.
-var keywordLanguages = []string{"en", "ru"}
+var keywordLanguages = []string{"en", "ru", "uk"}
 
 // Sections of the picker, as Telegram Desktop numbers them after Recent.
 const (

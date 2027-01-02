@@ -39,6 +39,18 @@ func (s *Store) SaveView(v model.Viewport, ls []model.MessageLayout) {
 	s.views[v.ChatID] = v
 }
 
+// KeepLayouts implements model.LayoutKeeper: the demo keeps the views alone.
+func (s *Store) KeepLayouts(plain bool) (changed, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plainViews == plain {
+		return false, true
+	}
+	s.plainViews = plain
+	clear(s.views)
+	return true, true
+}
+
 // Reveal implements model.MessageRevealer: the whole history is there, and
 // only its viewport starts at the message.
 func (s *Store) Reveal(chat int64, id model.MessageID) {
@@ -51,6 +63,19 @@ func (s *Store) Reveal(chat int64, id model.MessageID) {
 }
 func (s *Store) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
 func (s *Store) History(chat int64) model.History {
+	if h, ok := s.pinnedHistory(chat); ok {
+		return h
+	}
+	h := s.history(chat)
+	s.withheld.History(chat, &h)
+	return h
+}
+
+// demoHistoryStart is when the demo's chats begin.
+var demoHistoryStart = time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+
+// history is the history of chat with what is withheld.
+func (s *Store) history(chat int64) model.History {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if h, ok := s.histories[chat]; ok {
@@ -66,7 +91,7 @@ func (s *Store) History(chat int64) model.History {
 		s.histories[chat] = h
 		return h
 	}
-	start := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
+	start := demoHistoryStart
 	messages := make([]model.Message, 0, 328)
 	for i := 1; i <= 320; i++ {
 		m := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(i)}, Date: start.Add(time.Duration(i/80)*24*time.Hour + time.Duration(i)*time.Minute), SenderID: 42, SenderName: "Анна", SenderBoosts: demoSenderBoosts(chat, i), Text: fmt.Sprintf("Сообщение %d. История сохраняет положение при переключении чатов. 👋", i), ContentRevision: 1, Outgoing: i%4 == 0}
@@ -124,6 +149,12 @@ func (s *Store) History(chat int64) model.History {
 	// fetched.
 	add("", model.MessageRound, &model.MessageMedia{ID: "demo/round", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
 	messages[len(messages)-1].MediaUnread = true
+	// The same in the other shapes of Telegram 7.6, and in all of them by
+	// turns: Telegram offers none to record yet.
+	for i, shapes := range demoRoundShapes() {
+		add("", model.MessageRound, &model.MessageMedia{ID: "demo/round", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}, RoundShapes: shapes}, nil, nil)
+		messages[len(messages)-1].Outgoing = i%2 == 1
+	}
 	add("Кнопки бота: ссылки и обратные вызовы работают.", model.MessageText, nil, nil, [][]model.MessageButton{{{Text: "Telegram", Kind: "url", URL: "https://telegram.org"}, {Text: "Обновить", Kind: "callback", Data: []byte("refresh")}}})
 	messages[len(messages)-1].Buttons = append(messages[len(messages)-1].Buttons, []model.MessageButton{
 		{Text: "Искать здесь", Kind: "switch_inline", Switch: &model.InlineQueryButton{SamePeer: true, Query: "пример"}},
@@ -214,6 +245,9 @@ func (s *Store) History(chat int64) model.History {
 			add("", model.MessageService, nil, nil, nil)
 			m := &messages[len(messages)-1]
 			g.Sticker = sticker
+			if g.ConvertStars > 0 && !outgoing {
+				g.MsgID = int(m.Key.MessageID)
+			}
 			m.Service, m.Gift, m.Outgoing = &model.ServiceAction{Kind: model.ServiceStarGift, Count: stars}, &g, outgoing
 		}
 		gift(model.Gift{ID: "1", Title: "Мишка", Stars: 15, ConvertStars: 13, SenderID: 42, SenderName: "Демонстрация"}, 15, false)
@@ -439,6 +473,10 @@ func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) 
 	}
 	s.mu.Lock()
 	h.Messages = append(slices.Clone(h.Messages), s.streamedDrafts(chat)...)
+	if chat == DemoEphemeral {
+		h.Messages = append(h.Messages, s.privateRows...)
+		slices.SortStableFunc(h.Messages, func(a, b model.Message) int { return a.Date.Compare(b.Date) })
+	}
 	s.mu.Unlock()
 	return h, true
 }
@@ -469,3 +507,24 @@ var demoVoiceMP3 []byte
 var demoVoiceM4A []byte
 
 var demoVoiceWaveform = []byte{0x2b, 0x4e, 0xdf, 0x63, 0x2c, 0x4f, 0xea, 0x7e, 0xd9, 0x9, 0xe6, 0x6c, 0x1e, 0x65, 0x72, 0xf2, 0x7a, 0x1e, 0x61, 0x89, 0xb2, 0xff, 0xfa, 0x82, 0x92, 0xd2, 0x7b, 0x19, 0x4d, 0x89, 0xda, 0x67, 0xf9, 0x8e, 0x94, 0xde, 0x47, 0x99, 0x18, 0x94, 0xbe, 0xcb, 0x48, 0xa2, 0xe4, 0xde, 0x2e, 0xa6, 0x64, 0xf4, 0x5e, 0xca, 0xf3, 0x64, 0xf6, 0x3a, 0x1a, 0x13, 0xa5, 0xf7, 0x52, 0xaa, 0x6}
+
+// demoVideoClock is the clock of the picture in assets/video.mp4, in ticks
+// of a second, which the changes of a video message's shape are told in.
+const demoVideoClock = 11988
+
+// demoRoundShapes are the shapes of the demo's video messages: a heart, a
+// hexagon and a squircle from start to end, and one that takes another shape
+// every four seconds.
+func demoRoundShapes() [][]model.RoundShapeEvent {
+	shapes := []model.RoundShape{model.RoundHeart, model.RoundHexagon, model.RoundSquircle}
+	var out [][]model.RoundShapeEvent
+	for _, shape := range shapes {
+		out = append(out, []model.RoundShapeEvent{{Shape: shape, Instant: true}})
+	}
+	shapes = append(shapes, model.RoundCircle)
+	var turns []model.RoundShapeEvent
+	for i := range 9 {
+		turns = append(turns, model.RoundShapeEvent{PTS: int64(i) * 4 * demoVideoClock, Shape: shapes[i%len(shapes)], Instant: i == 0})
+	}
+	return append(out, turns)
+}

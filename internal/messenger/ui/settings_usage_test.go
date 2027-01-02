@@ -62,13 +62,13 @@ func TestUsageNavigation(t *testing.T) {
 	}
 	u.decoders.click.Click()
 	h.frame(nil)
-	if p.section != settingsIntegrations {
-		t.Fatal("the decoders did not open their integrations")
+	if p.section != settingsPlayers {
+		t.Fatal("the decoders did not open the players")
 	}
 	p.goBack(h.context())
 	h.frame(nil)
 	if p.section != settingsStorage || u.snap == nil {
-		t.Fatal("back from the integrations did not come to the storage")
+		t.Fatal("back from the players did not come to the storage")
 	}
 	p.backUsage()
 	h.frame(nil)
@@ -85,6 +85,31 @@ func TestUsageNavigation(t *testing.T) {
 	}
 	if got := p.usageSubtitle(h.app.catalog()); got == h.app.catalog().T("usage.usage") {
 		t.Fatalf("the row of Data and Storage forgot the total: %q", got)
+	}
+}
+
+// The external integrations open their pages by rows, and back goes up a
+// page at a time.
+func TestIntegrationsNavigation(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
+	p := h.app.settings
+	p.items[settingsIntegrations].click.Click()
+	h.frame(nil)
+	for _, section := range integrationSections {
+		p.items[section].click.Click()
+		h.frame(nil)
+		if p.section != section {
+			t.Fatalf("the row of %d opened %d", section, p.section)
+		}
+		p.goBack(h.context())
+		h.frame(nil)
+		if p.section != settingsIntegrations {
+			t.Fatalf("back from %d came to %d", section, p.section)
+		}
+	}
+	p.goBack(h.context())
+	if p.section != settingsMain {
+		t.Fatal("back did not reach the main page")
 	}
 }
 

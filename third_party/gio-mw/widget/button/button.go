@@ -5,6 +5,7 @@ package button
 import (
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -43,6 +44,10 @@ func (b *Button) WithColorScheme(scheme *AlternativeColorScheme) *Button {
 func (b *Button) Clicked(gtx layout.Context) bool {
 	return b.bClickable.Clicked(gtx)
 }
+
+// Clickable is what takes the button's input, for a dialog to name the
+// button as its main one (wdk/keynav).
+func (b *Button) Clickable() *widget.Clickable { return &b.bClickable }
 
 func (b *Button) Update(gtx layout.Context) (widget.Click, bool) {
 	return b.bClickable.Update(gtx)
@@ -107,7 +112,7 @@ func (b *Button) getWidgetState(gtx layout.Context) State {
 	} else if b.bClickable.Hovered() {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return Hovered
-	} else if gtx.Focused(&b.bClickable) {
+	} else if keynav.On(gtx, &b.bClickable) {
 		return Focused
 	}
 	return Enabled

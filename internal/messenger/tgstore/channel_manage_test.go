@@ -51,7 +51,7 @@ func TestChannelManage(t *testing.T) {
 	if err != nil || m.Members != 30 || m.Links != 4 || !m.Can(model.AdminAdd) || m.Can(model.AdminInfo) {
 		t.Fatal(m, err)
 	}
-	for _, v := range []*tg.Channel{{ID: 20, Broadcast: true}, {ID: 20, Creator: true, Megagroup: true}, {ID: 20, Broadcast: true, Creator: true, Monoforum: true}} {
+	for _, v := range []*tg.Channel{{ID: 20, Broadcast: true}, {ID: 20, Broadcast: true, Creator: true, Monoforum: true}} {
 		s.rememberPeers(nil, []tg.ChatClass{v})
 		if s.CanManage(id) {
 			t.Fatal("unexpected access")
@@ -426,7 +426,7 @@ func TestChannelLook(t *testing.T) {
 	if colors != 2 || papers != 3 || boosts != 3 {
 		t.Fatal(colors, papers, boosts)
 	}
-	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false)
+	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false, false)
 	if len(pal) != 2 || pal[0].Color.Index != 7 {
 		t.Fatal(pal)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // newsHiddenLoad is the whole list of channels, every page of it.
@@ -151,7 +152,7 @@ func (d *newsHiddenDialog) unhideUnchecked(a *App) {
 	if len(back) == 1 {
 		a.toast.Show(l.Format("news.hidden_unhidden", map[string]string{"title": l.ChatTitle(back[0])}))
 	} else {
-		a.toast.Show(l.Count("news.hidden_unhidden_count", len(back), map[string]string{"count": groupDigits(len(back))}))
+		a.toast.Show(l.Count("news.hidden_unhidden_count", len(back), map[string]string{"count": settingrules.GroupDigits(len(back))}))
 	}
 	unhid := d.unhid
 	go func() {
@@ -187,6 +188,10 @@ func (d *newsHiddenDialog) layout(gtx layout.Context, a *App) {
 			d.modal.Close()
 		}
 	}
+	if d.confirmed() {
+		d.modal.enter()
+	}
+	d.modal.confirms(&d.apply.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(430)), max(0, min(gtx.Constraints.Max.Y-gtx.Dp(32), gtx.Dp(560)))))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

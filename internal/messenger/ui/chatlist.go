@@ -5,6 +5,7 @@ package ui
 import (
 	"image"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,8 +13,11 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
+	"gioui.org/io/key"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -36,6 +40,7 @@ const (
 
 // chatList is the list of chats of a section.
 type chatList struct {
+	secrets *secretPage
 	tags    *folderTagSettings
 	tagRows []chatFolderTag
 	// The store replaces snapshots on change. Reuse the ordered folder view
@@ -63,6 +68,9 @@ type chatList struct {
 	// been clicked.
 	shown  []int64
 	search *searchBar
+	// keys move the cursor over what the search found, while its field has
+	// the keyboard.
+	keys keynav.Keys
 	// panel searches messages too, when the store can; nil filters the
 	// chats by title only.
 	panel *searchPanel
@@ -75,6 +83,9 @@ type chatList struct {
 	menu      chatRowMenu
 	menuShown bool
 	menuTop   int
+	selection chatSelection
+	// queue tells of what goes to Telegram one after another.
+	queue queuePanel
 	// reorder drags the pinned chats into another order.
 	reorder pinReorder
 	// overlays says how the menus are drawn; nil draws them opaque. bd is
@@ -130,6 +141,8 @@ type chatPick struct {
 	Chat *model.Chat
 	// Message is the message to open the chat at, 0 for none.
 	Message model.MessageID
+	// Transcript opens a search hit with its speech text expanded.
+	Transcript bool
 	// End opens the chat at its newest message, ignoring its saved position.
 	End bool
 	// Community is set for the community ID of a chat, picked by its badge.
@@ -138,12 +151,13 @@ type chatPick struct {
 
 type chatRow struct {
 	surface
-	line previewLine
+	line  previewLine
+	check wdk.FloatTween
 }
 
 func newChatList() *chatList {
 	return &chatList{
-		list:   scroll.List{List: layout.List{Axis: layout.Vertical}},
+		list:   scroll.List{List: layout.List{Axis: layout.Vertical}, OneStop: true},
 		rows:   make(map[int64]*chatRow),
 		search: newSearchBar(),
 	}
@@ -229,8 +243,18 @@ func (l *chatList) searching(sec section, narrow bool) bool {
 
 // Update returns what the user picked, if anything.
 func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.Catalog) (chatPick, bool) {
+	s := &l.selection
+	if s.section != sec {
+		s.reset()
+	}
+	if s.active() && s.update(gtx, l, catalog) || l.queue.update(gtx, catalog) {
+		return chatPick{}, false
+	}
 	l.search.hint = catalog.T("chat.search")
-	l.search.Update(gtx)
+	if l.keys.Entered(l.search.Update(gtx)) && strings.TrimSpace(l.search.Text()) != "" {
+		// Enter with no row chosen opens the first, as in Telegram Desktop.
+		l.keys.EnterFirst()
+	}
 	if l.panel != nil && sec.kind == sectionSearch {
 		l.panel.Update(gtx, l.search.Text())
 		// A chat picked from what was found goes first in the search
@@ -254,15 +278,22 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 				if typed {
 					remember(c)
 				}
-				return chatPick{ID: c.ID, Chat: &c, Message: it.found.Message.Key.MessageID}, true
+				return chatPick{ID: c.ID, Chat: &c, Message: it.found.Message.Key.MessageID, Transcript: it.found.Message.Transcript != nil}, true
 			}
 		}
 	}
 	for _, id := range l.shown {
-		if b := l.communityBadges[id]; b != nil && b.community != 0 && clickedAway(gtx, &b.click) {
+		if b := l.communityBadges[id]; !s.active() && b != nil && b.community != 0 && clickedAway(gtx, &b.click) {
 			return chatPick{ID: b.community, Community: true}, true
 		}
-		if clickedAway(gtx, &l.row(id).click) {
+		row := l.row(id)
+		if click, ok := row.click.Update(gtx); ok {
+			clickedAway(gtx, &row.click)
+			if sec.kind != sectionSearch && (s.active() || click.Modifiers&(key.ModShortcut|key.ModShift) != 0) {
+				s.toggle(id, click.Modifiers&key.ModShift != 0)
+				return chatPick{}, false
+			}
+			l.clearUnreadMark(id)
 			return chatPick{ID: id}, true
 		}
 	}
@@ -270,6 +301,25 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		l.openStories(p)
 	}
 	return chatPick{}, false
+}
+
+// holdsKeyboard reports whether the keyboard is with a row of the list or
+// with its search.
+func (l *chatList) holdsKeyboard(gtx layout.Context) bool {
+	if gtx.Focused(&l.search.field) {
+		return true
+	}
+	for _, id := range l.shown {
+		if gtx.Focused(&l.row(id).click) {
+			return true
+		}
+	}
+	for _, it := range l.items {
+		if it.chat != nil && gtx.Focused(&l.row(it.chat.ID).click) || it.found != nil && gtx.Focused(&l.panel.foundRow(it.found.Message.Key).click) {
+			return true
+		}
+	}
+	return false
 }
 
 // storyPeers are the peers of the stories row shared by all chats and the
@@ -314,7 +364,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		// The results of the other tab slide in, as a tab's content does.
 		area := image.Rect(0, headerHeight, size.X, max(size.Y, headerHeight))
 		l.panel.tabs.Slide(gtx, area, func(gtx layout.Context) layout.Dimensions {
-			return l.layoutResults(gtx, selected, catalog)
+			return l.keys.Field(gtx, &l.search.field, func(gtx layout.Context) layout.Dimensions {
+				return l.layoutResults(gtx, selected, catalog)
+			})
 		})
 		if text := l.panel.failure(catalog); text != "" {
 			l.toast.Show(text)
@@ -334,6 +386,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	if sec.kind == sectionAll || sec.kind == sectionSaved {
 		chats = communityRows(chats, catalog)
 	}
+	if l.selection.active() {
+		l.reorder.pressed = 0
+	}
 	chats = l.reorder.update(gtx, sec, chats, l.shown, &l.toast, catalog)
 	if id := l.reorder.menu; id != 0 {
 		l.reorder.menu = 0
@@ -343,6 +398,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		l.menu.open = false
 	}
 	visible := l.visible(sec, folders, chats, catalog)
+	l.selection.sync(sec, visible)
+	l.queue.sync(&l.toast, catalog)
+	bottom := max(l.selection.height(gtx), l.queue.height(gtx, l.selection.active()))
 	listGtx := gtx
 	listGtx.Constraints = layout.Exact(image.Pt(size.X, max(size.Y-headerHeight, 0)))
 	// The rows are recorded to be drawn again, blurred, behind whatever
@@ -352,7 +410,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	l.bd = nil
 	rows := func(gtx layout.Context) layout.Dimensions {
 		now := time.Now()
-		l.shown = l.shown[:0]
+		l.shown, l.menu.secretShown = l.shown[:0], l.menu.secretShown[:0]
 		// Stories keep their place above either list. Keep chat rows anchored
 		// when one of the leading rows comes or goes while scrolled.
 		peers := l.storyPeers(sec, narrow)
@@ -382,12 +440,23 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		} else if !canSwitch {
 			l.archiveSwitch.snapshot, l.archiveSwitch.summary = nil, ""
 		}
+		// Merge only the displayed positions. Cloud menus, pins and filters
+		// keep their original snapshot, even for a very long list.
+		var private []*secretDialog
+		if sec.kind == sectionAll && l.secrets != nil {
+			private = l.secrets.dialogs
+			for i, d := range private {
+				d.slot = i + sort.Search(len(visible), func(j int) bool {
+					return !visible[j].Pinned && (d.Pinned || visible[j].SortTime().Before(d.LastTime))
+				})
+			}
+		}
 		first := len(leading)
 		if first != l.leadingRows && (l.list.Position.First > 0 || l.list.Position.Offset > 0) {
 			l.list.Position.First = max(l.list.Position.First+first-l.leadingRows, 0)
 		}
 		l.leadingRows = first
-		if len(visible) == 0 && (!l.storiesShown || sec.kind == sectionArchive) {
+		if len(visible) == 0 && len(private) == 0 && (!l.storiesShown || sec.kind == sectionArchive) {
 			message := "chat.not_found"
 			if sec.kind == sectionArchive {
 				message = "chat_archive.empty"
@@ -406,11 +475,35 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			leading = append(leading, empty)
 			first++
 		}
-		dims := l.list.Layout(gtx, len(visible)+first, func(gtx layout.Context, i int) layout.Dimensions {
-			if i < first {
+		// Scroll the last chat clear of the floating selection bar without
+		// moving the rows when selection starts.
+		end := len(visible) + len(private) + first
+		n := end
+		if bottom > 0 {
+			n++
+		}
+		dims := l.list.Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
+			if i == end {
+				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, bottom)}
+			}
+			if i < len(leading) {
 				return leading[i](gtx)
 			}
-			c := visible[i-first]
+			i -= first
+			if len(private) > 0 {
+				before := sort.Search(len(private), func(j int) bool { return private[j].slot >= i })
+				if before < len(private) && private[before].slot == i {
+					d := private[before]
+					dims := l.secrets.layoutRow(gtx, catalog, narrow, l, d)
+					if d.ID != 0 && l.menu.secret != nil {
+						l.menu.secretShown = append(l.menu.secretShown, d.ID)
+						l.menu.rowOp(gtx, d.ID, dims.Size)
+					}
+					return dims
+				}
+				i -= before
+			}
+			c := visible[i]
 			if sec.kind == sectionAll && c.Pinned && c.ID == l.reorder.lifted {
 				// The lifted row is drawn over the others, after them.
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))}
@@ -421,7 +514,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			}
 			dims := l.layoutRow(gtx, c, c.ID == selected, narrow, now, catalog)
 			l.menu.rowOp(gtx, c.ID, dims.Size)
-			if c.Pinned && sec.kind == sectionAll {
+			if c.Pinned && sec.kind == sectionAll && !l.selection.active() {
 				l.reorder.rowOp(gtx, c.ID, dims.Size)
 			}
 			return dims
@@ -437,6 +530,10 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		return dims
 	}
 	offset(listGtx, image.Pt(0, headerHeight), func(gtx layout.Context) layout.Dimensions {
+		if sec.kind == sectionSearch && !narrow {
+			all := rows
+			rows = func(gtx layout.Context) layout.Dimensions { return l.keys.Field(gtx, &l.search.field, all) }
+		}
 		if !recording {
 			return rows(gtx)
 		}
@@ -457,6 +554,8 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	// Register presses for the rows of this frame, including the first frame after a folder switch.
 	l.menu.update(gtx, sec, visible, l.shown, &l.toast, catalog)
 	l.menuShown, l.menuTop = true, headerHeight
+	l.queue.layout(gtx, wdk.AnimationsEnabled(gtx), catalog)
+	l.selection.layout(gtx, l, catalog)
 	return layout.Dimensions{Size: size}
 }
 
@@ -469,6 +568,8 @@ func (l *chatList) layoutMenu(gtx layout.Context, origin image.Point, bd *blurBa
 	}
 	l.menu.layout(gtx, origin.Add(image.Pt(0, l.menuTop)), bd, catalog)
 	l.menu.folderChoice.layout(gtx, catalog)
+	l.selection.layoutMenu(gtx, origin)
+	l.queue.layoutMenu(gtx, origin)
 }
 
 // chatIndex is where the chat of id is in chats, -1 for nowhere.
@@ -517,6 +618,13 @@ func withMembersLine(c model.Chat, catalog localization.Catalog) model.Chat {
 // layoutResults draws the results of the search panel.
 func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog localization.Catalog) layout.Dimensions {
 	l.items = l.panel.items(catalog)
+	var private []*secretDialog
+	if l.secrets != nil && l.panel.section == model.SearchChats {
+		private = l.secrets.matching(l.search.Text())
+		if len(private) > 0 && len(l.items) == 1 && l.items[0].status && !l.panel.results.Loading && l.panel.results.Err == nil {
+			l.items = nil
+		}
+	}
 	l.shown = l.shown[:0]
 	now := time.Now()
 	recent := &l.panel.recent
@@ -526,8 +634,11 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 	if overlays.menus {
 		record = op.Record(gtx.Ops)
 	}
-	dims := l.list.Layout(gtx, len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
-		it := l.items[i]
+	dims := l.list.Layout(gtx, len(private)+len(l.items), func(gtx layout.Context, i int) layout.Dimensions {
+		if i < len(private) {
+			return l.secrets.layoutRow(gtx, catalog, false, l, private[i])
+		}
+		it := l.items[i-len(private)]
 		switch {
 		case it.recentHeading:
 			return recent.layoutHeading(gtx, catalog)
@@ -547,7 +658,7 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 		}
 		return l.panel.layoutStatus(gtx, catalog)
 	})
-	l.panel.moreNear(l.list.Position, len(l.items))
+	l.panel.moreNear(l.list.Position, len(l.items)+len(private))
 	if overlays.menus {
 		call := record.Stop()
 		call.Add(gtx.Ops)
@@ -561,8 +672,9 @@ func (l *chatList) layoutResults(gtx layout.Context, selected int64, catalog loc
 
 func (l *chatList) layoutRow(gtx layout.Context, c model.Chat, selected, narrow bool, now time.Time, catalog localization.Catalog) layout.Dimensions {
 	row := l.row(c.ID)
-	dims := l.layoutRowWith(gtx, &row.surface, &row.line, c, selected, narrow, now, catalog)
-	if c.Community != 0 && c.Kind != model.KindCommunity {
+	progress := avatarSelection(gtx, &row.check, l.selection.ids[c.ID])
+	dims := l.drawRow(gtx, &row.surface, &row.line, c, selected, narrow, now, catalog, progress)
+	if c.Community != 0 && c.Kind != model.KindCommunity && !l.selection.active() && progress == 0 {
 		// Over the row, which would take its click.
 		sc := scheme(gtx)
 		ring := sc.Surface.Color
@@ -580,6 +692,10 @@ func (l *chatList) layoutRow(gtx layout.Context, c model.Chat, selected, narrow 
 // layoutRowWith draws the row of c, which takes its clicks with r, its
 // last message with line; nil draws it as plain text.
 func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLine, c model.Chat, selected, narrow bool, now time.Time, catalog localization.Catalog) layout.Dimensions {
+	return l.drawRow(gtx, r, line, c, selected, narrow, now, catalog, 0)
+}
+
+func (l *chatList) drawRow(gtx layout.Context, r *surface, line *previewLine, c model.Chat, selected, narrow bool, now time.Time, catalog localization.Catalog, progress float32) layout.Dimensions {
 	sc := scheme(gtx)
 	margin := gtx.Dp(chatRowMargin)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))
@@ -599,6 +715,17 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		button:     catalog.ChatTitle(c),
 		checkable:  true,
 		selected:   selected,
+		current:    selected,
+	}
+	if l.selection.active() && selectableChat(c) {
+		style.role, style.selected = semantic.CheckBox, l.selection.ids[c.ID]
+		if style.selected {
+			titleColor = accent
+		}
+	}
+	if c.Kind == model.KindSecret && c.SecretPeer != 0 {
+		// The same peer can also have a story and an ordinary dialog.
+		style.button = catalog.T("secret_chat.title") + ", " + style.button
 	}
 	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(chatRowPadding)
@@ -606,12 +733,24 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		avatarY := (size.Y - avatarPx) / 2
 		avatarX := gtx.Dp(chatAvatarInset)
 		offset(gtx, image.Pt(avatarX, avatarY), func(gtx layout.Context) layout.Dimensions {
-			if l.avatar != nil {
-				return l.avatar(gtx, c.ID, c.Kind, catalog.ChatTitle(c), chatAvatarSize)
+			id, kind := c.ID, c.Kind
+			if c.Kind == model.KindSecret && c.SecretPeer != 0 {
+				id, kind = c.SecretPeer, model.KindUser
 			}
-			return avatar(gtx, c.ID, c.Kind, catalog.ChatTitle(c), chatAvatarSize)
+			ring := sc.Surface.Color
+			if selected {
+				ring = sc.SecondaryContainer.Color
+			}
+			return selectableAvatar(gtx, id, kind, catalog.ChatTitle(c), l.avatar, chatAvatarSize, progress, false, ring)
 		})
-		if chatOnline(gtx, c, l.presence) {
+		if narrow && c.Kind == model.KindSecret {
+			px := gtx.Dp(18)
+			offset(gtx, image.Pt(avatarX, avatarY), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, sc.Surface.Color, image.Pt(px, px), px/2)
+				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, secretAccent(gtx)) })
+			})
+		}
+		if progress == 0 && chatOnline(gtx, c, l.presence) {
 			ring := sc.Surface.Color
 			if selected {
 				ring = sc.SecondaryContainer.Color
@@ -626,9 +765,12 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		if c.Muted {
 			badgeBackground, badgeText = sc.Outline, sc.Surface.Color
 		}
+		if narrow && progress > 0 {
+			return layout.Dimensions{Size: size}
+		}
 		if narrow {
 			right := image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16))
-			marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, gap: gtx.Dp(2)}
+			marks := rowMarks{unread: c.Unread, reminder: l.reminder(c), background: badgeBackground, foreground: badgeText, gap: gtx.Dp(2)}
 			if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
 				marks.markMuted = chatMarkMuted(c, marks.mark)
 			}
@@ -639,7 +781,7 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			textWidth := size.X - margin - pad - textX
 			drafted := sc.Error.Color
 			top := gtx.Dp(11)
-			if len(l.tagRows) > 0 {
+			if len(l.tagRows) > 0 && c.Kind != model.KindSecret {
 				stack := op.Offset(image.Pt(textX, size.Y-gtx.Dp(20))).Push(gtx.Ops)
 				tagged := layoutFolderTags(gtx, l.tagRows, c, textWidth)
 				stack.Pop()
@@ -695,7 +837,11 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return exact(gtx, image.Pt(gtx.Dp(16), gtx.Dp(16)), func(gtx layout.Context) layout.Dimensions {
-						return kind(gtx, titleColor)
+						col := titleColor
+						if c.Kind == model.KindSecret {
+							col = secretAccent(gtx)
+						}
+						return kind(gtx, col)
 					})
 				}),
 				layout.Rigid(layout.Spacer{Width: 4}.Layout),
@@ -716,7 +862,7 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 	messageWidth := width
 	// A pinned chat with nothing unread shows the pin where the counter would
 	// be, as Telegram Desktop's list does.
-	marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, pinned: c.Pinned, pin: textColor, gap: gtx.Dp(4)}
+	marks := rowMarks{unread: c.Unread, reminder: l.reminder(c), background: badgeBackground, foreground: badgeText, pinned: c.Pinned, pin: textColor, gap: gtx.Dp(4)}
 	if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
 		marks.markMuted = chatMarkMuted(c, marks.mark)
 	}
@@ -765,7 +911,7 @@ func (l *chatList) layoutLine(gtx layout.Context, line *previewLine, c model.Cha
 // privateChat reports whether c is a chat with one person, where what they
 // do is told without their name.
 func privateChat(c model.Chat) bool {
-	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved
+	return c.Kind == model.KindUser || c.Kind == model.KindBot || c.Kind == model.KindSaved || c.Kind == model.KindSecret
 }
 
 // chatOnline reports whether c marks its user online, and has the
@@ -785,6 +931,8 @@ func chatOnline(gtx layout.Context, c model.Chat, presence model.PresenceSource)
 // chatKindIcon is the mark of a chat's kind, nil for private chats.
 func chatKindIcon(kind model.ChatKind) wdk.IconWidget {
 	switch kind {
+	case model.KindSecret:
+		return iconPrivacy
 	case model.KindGroup:
 		return iconKindGroup
 	case model.KindChannel:

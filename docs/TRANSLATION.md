@@ -1,9 +1,8 @@
 # Automatic translation
 
 How Telegram's clients translate a feed or a chat without being asked
-for each message, and what KomaruGram takes from them. The translation
-of one message on request (the translate box, a post's Translate
-button) is not covered here. The For You side of the protocol is in
+for each message, and what KomaruGram takes from them. One message
+translated on request is under ["In place"](#in-place). The For You side of the protocol is in
 [NEWSFEED.md](NEWSFEED.md). Both use `internal/messenger/langdetect`
 to identify the source language on the device.
 
@@ -19,6 +18,12 @@ that language and `for_you_do_not_translate_langs`. The two settings are
 the account's, kept by Telegram (`feed.setForYouSettings`); translation
 is on while the target is set. Both send `feed.translatePosts` in batches
 of 20 posts and 32000 characters.
+
+Since Desktop 7.6 and Android 13.5 two keys of the app config give the
+translation without Premium: `feed_translations_mode_nopremium` for the
+posts, and `feed_translations_neighbors_nopremium` for the channels opened
+from them. News itself needs Premium still (`news_feed` = `premium`), so
+neither could be checked.
 
 ### The offer
 
@@ -69,6 +74,22 @@ The News settings have Translate Posts (the switch), the target
 language and Don't translate posts in (the chips), in both clients. Off
 clears the target on the server. Desktop: `settings/sections/settings_news.cpp`;
 Android: `ui/NewsSettingsActivity.java`.
+
+### A channel opened from For You
+
+Desktop 7.6 and Android 13.5 go on translating the channel, into the
+feed's language.
+
+- **Desktop** (`History::startNewsTranslation`) does so for any post opened
+  while the feed's translation is on. It skips the feed's list of languages,
+  not the chats', starts with the first message in another language, and
+  ends when the user hides the bar. A translation the user chose for the
+  channel stands.
+- **Android** (`TranslateController.openedNewsTranslation`) does so for a
+  post shown translated, if Translate Entire Chats is on.
+- Both show the feed's translation of the post without asking again, and
+  send `ref` = `news` with `messages.translateText`. Android's code says it
+  is for statistics only.
 
 ## Chats
 
@@ -172,7 +193,8 @@ Code:
 
 Chat and feed workers share a cache keyed by the first 2,000 bytes
 of each trimmed text, ending at a UTF-8 character boundary. A guess
-below 0.5 counts as unknown. Telegram performs the translation.
+below 0.5 counts as unknown. Telegram performs the translation, unless the
+user chose the device ("[On the device](#on-the-device)").
 
 - macOS builds with cgo use Apple's [NLLanguageRecognizer](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer)
   independently for each message. For texts under 30 code points the
@@ -229,6 +251,13 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
   settings close.
 - **A refusal** with `QUOTA`, `PREMIUM` or `FLOOD` stops the feed's
   translation for the session, as on Android.
+- **Without Premium** everything of the above, a post's Translate button
+  too, shows only with `feed_translations_mode_nopremium`.
+- **A channel opened from For You** goes on translated, by Desktop's rules
+  but for two: Translate Entire Chats turned off stops it, as on Android,
+  and so does Show Original on the post. It lasts for the session, and
+  nothing is asked for before the channel is known not to have its
+  translation hidden. The code is in `ui/news_translate_chat.go`.
 
 ### Chats
 
@@ -236,7 +265,7 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
 `tgstore/chat_translate.go`:
 
 - **Who.** Every kind of chat but Saved Messages. It needs Premium, or a
-  channel with `autotranslation`, and Translate Entire Chats on. The
+  channel with `autotranslation` or opened from For You, and Translate Entire Chats on. The
   switch is in Settings, Chat Settings, above how messages look. It is
   locked without Premium.
 - **When the bar is offered.** By Android's rule, over every message
@@ -258,13 +287,58 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
   Translate list are kept for every account (`preferences.Translation`).
   The list defaults to the interface language.
 
+### In place
+
+`ui/translation_place.go`. Telegram Desktop translates one message in a
+dialog, and both clients put a chat's translations in without a word.
+KomaruGram shows a translation coming, whoever makes it:
+
+- **A message's menu** has Translate, which translates the message where
+  it is, an album's texts together, and then Show Original. The language is
+  the chat's own, the settings', or the interface's. The user's own messages
+  can be translated too; an edit edits what was written. In a chat
+  translated whole, Show Original gives back one message of it.
+- **On its way,** the message's own text is fainter
+  (`model.EntityUntranslated`). Telegram's answer replaces it at once. The
+  device's goes over it word by word, ten times a second: what is
+  translated, then the rest of the original from about the same place
+  (`translation.Coming`), so that the bubble keeps about its height.
+- **The mark** before a message's time tells that it shows a translation.
+- **The same in a chat translated whole and in the feed.**
+- **Text selected** in a message is translated in a dialog, as before.
+- Translations are kept while the chat is open, and a message edited loses
+  its own. The cache keeps the heights of the originals alone.
+
+### On the device
+
+`ui/translation_device.go`, `ui/settings_translation.go`. With a language
+downloaded, the external integrations (Speech recognition and translation)
+have Translate on this device
+([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#translation-on-the-device)),
+and Telegram is then given no text to translate:
+
+- **Everything above works as it does**, by the same rules, without
+  Premium. A chat's hidden bar and the feed's settings are still kept by
+  Telegram, which may refuse the latter without Premium: not checked.
+- **One at a time.** Messages and posts go to the model one after
+  another, what is on screen first, and each shows once it is done.
+  Show Original and leaving the chat end the work.
+- **Languages that are not there.** The bar still offers the chat's
+  translation, and a click on it offers the download first. In a chat of
+  several languages, and in the feed, those that are not there are left
+  as they are. A chat in a language the model does not know has no bar.
+- **A text in the language asked for** already is not translated, and the
+  user is told so. The dialog of a selected text says that it was
+  translated here.
+- **Secret chats** have Translate in a message's menu, and no bar.
+
 ### Differences from the official clients
 
 - Posts and messages of no language detected are not translated. Desktop
   and Android translate them anyway, which would send texts of a word or
   an emoji.
-- Own messages are never translated, even in a channel with
-  `autotranslation`. Their text stays the one the message field edits.
+- Own messages are not translated with the chat, even in a channel with
+  `autotranslation`, only from their menu. Their text stays the one the message field edits.
 - Desktop's default Do Not Translate list adds the system language. The
   client reads no system language, so the default is the interface
   language alone, as on Android.

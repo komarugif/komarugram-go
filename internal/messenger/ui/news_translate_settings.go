@@ -12,7 +12,6 @@ import (
 
 	"gioui.org/layout"
 
-	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/settingrules"
 )
 
@@ -45,7 +44,7 @@ type newsTranslateDraft struct {
 func (p *newsPage) openTranslation(a *App) {
 	d := &p.translateDraft
 	s, ok := newsSettingsOf(a)
-	if _, translator := a.store.(model.NewsTranslator); !ok || !translator {
+	if !ok || !newsTranslationAllowed(a) {
 		d.switches = nil
 		return
 	}

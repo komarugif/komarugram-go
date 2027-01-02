@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gio-mw/token"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/layout"
@@ -32,12 +33,16 @@ type languagePicker struct {
 	rows   map[string]*surface
 	cancel surface
 	done   surface
+	keys   keynav.Keys
 
 	// title is the dialog's heading; multi ticks languages instead of
 	// picking one; picked are those ticked, or the one picked.
 	title  string
 	multi  bool
 	picked map[string]bool
+	// codes are the languages there are to pick, nil for those Telegram
+	// translates into.
+	codes []string
 	// order is every language, the picked first, fixed as the dialog
 	// opens so that a tick does not move its row; shown, those the search
 	// matches.
@@ -69,6 +74,7 @@ func (c *languagePicker) open(gtx layout.Context, title string, multi bool, pick
 		c.rows = map[string]*surface{}
 	}
 	c.search = widget.Editor{SingleLine: true, Submit: true}
+	c.keys = keynav.Keys{}
 	c.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 	c.order, c.catalog, c.query = nil, localization.Catalog{}, "\x00"
 	c.modal.field = &c.search
@@ -83,6 +89,9 @@ func (c *languagePicker) refresh(l localization.Catalog) {
 	if c.order == nil || c.catalog != l {
 		c.catalog = l
 		codes := slices.Clone(settingrules.TranslationTargets)
+		if c.codes != nil {
+			codes = slices.Clone(c.codes)
+		}
 		// A language ticked that Telegram no longer lists stays, to be
 		// unticked.
 		for code := range c.picked {
@@ -140,14 +149,15 @@ func (c *languagePicker) Layout(gtx layout.Context, l localization.Catalog) ([]s
 		c.modal.Close()
 	}
 	if !c.modal.closing {
-		for {
-			ev, more := c.search.Update(gtx)
-			if !more {
-				break
-			}
-			if _, submitted := ev.(widget.SubmitEvent); submitted && len(c.shown) > 0 && !c.multi {
+		if c.keys.Entered(fieldSubmitted(gtx, &c.search)) && len(c.shown) > 0 {
+			switch {
+			case !c.multi:
 				c.picked = map[string]bool{c.shown[0]: true}
 				finish()
+			case c.query != "":
+				c.keys.EnterFirst()
+			default:
+				c.modal.enter()
 			}
 		}
 		if c.cancel.Clicked(gtx) {
@@ -168,6 +178,9 @@ func (c *languagePicker) Layout(gtx layout.Context, l localization.Catalog) ([]s
 		}
 	}
 	sc := scheme(gtx)
+	if c.multi {
+		c.modal.confirms(&c.done.click)
+	}
 	c.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y-gtx.Dp(48), gtx.Dp(560))
@@ -192,8 +205,10 @@ func (c *languagePicker) Layout(gtx layout.Context, l localization.Catalog) ([]s
 							})
 						})
 					}
-					return c.list.Layout(gtx, len(c.shown), func(gtx layout.Context, i int) layout.Dimensions {
-						return c.row(gtx, l, c.shown[i])
+					return c.keys.Field(gtx, &c.search, func(gtx layout.Context) layout.Dimensions {
+						return c.list.Layout(gtx, len(c.shown), func(gtx layout.Context, i int) layout.Dimensions {
+							return c.row(gtx, l, c.shown[i])
+						})
 					})
 				}),
 				vspace(8),

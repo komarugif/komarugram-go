@@ -63,7 +63,7 @@ func TestProfilePhotosAskedOnce(t *testing.T) {
 		t.Fatalf("the full info was asked for %d times", n)
 	}
 	// A change of the photos by the client is read at once.
-	s.profilePages.forget(group)
+	s.forgetPhotos(group)
 	if _, err := s.ProfilePhotos(context.Background(), group, "", 100); err != nil || asked.Load() != 2 {
 		t.Fatalf("after a change: asked %d times: %v", asked.Load(), err)
 	}

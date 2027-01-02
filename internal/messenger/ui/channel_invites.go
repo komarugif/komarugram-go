@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type invitePage struct {
@@ -116,7 +117,7 @@ func (p *invitePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 	if p.owner == 0 {
 		links = append(links, v.row("new", iconAddNews, l.T("manage.createLink"), "", func() { p.form(model.ChannelInvite{}) }))
 		for _, a := range m.draft.Owners {
-			owners = append(owners, v.row("admin"+strconv.FormatInt(a.Chat.ID, 10), iconAdmins, a.Chat.Title, groupDigits(a.Count), func() { m.invites(a.Chat.ID) }))
+			owners = append(owners, v.row("admin"+strconv.FormatInt(a.Chat.ID, 10), iconAdmins, a.Chat.Title, settingrules.GroupDigits(a.Count), func() { m.invites(a.Chat.ID) }))
 		}
 	}
 	for _, b := range p.active.Links {
@@ -145,9 +146,9 @@ func (p *invitePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 	return manageColumn(gtx, v.card(0, first...), v.card(1, links...), v.card(2, owners...), v.card(3, old...))
 }
 
-func inviteDetail(b model.ChannelInvite, l localization.Catalog) string {
+func (m *managePage) inviteDetail(b model.ChannelInvite, l localization.Catalog) string {
 	count := func(key string, n int) string {
-		return l.Format("manage."+key, map[string]string{"count": groupDigits(n)})
+		return l.Format("manage."+key, map[string]string{"count": settingrules.GroupDigits(n)})
 	}
 	parts := []string{count("used", b.Used)}
 	if b.Limit > 0 {
@@ -162,7 +163,7 @@ func inviteDetail(b model.ChannelInvite, l localization.Catalog) string {
 		}
 	}
 	if b.Requested > 0 {
-		parts = append(parts, l.T("manage.requests")+" · "+groupDigits(b.Requested))
+		parts = append(parts, m.text(l, "requests")+" · "+settingrules.GroupDigits(b.Requested))
 	} else if b.Approval {
 		parts = append(parts, l.T("manage.approval"))
 	}
@@ -218,7 +219,7 @@ func (p *invitePage) link(b model.ChannelInvite, l localization.Catalog) layout.
 		dims := it.layoutWith(gtx, func(gtx layout.Context) layout.Dimensions {
 			return iconLink(gtx, inviteTone(gtx, b))
 		}, gtx.Dp(24), title, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, inviteDetail(b, l), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+			return label(gtx, p.m.inviteDetail(b, l), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		})
 		if c.context(gtx, dims.Size) || asked {
 			p.actions(b, l)
@@ -251,13 +252,13 @@ func (p *invitePage) detail(b model.ChannelInvite) {
 	v := m.push("linkPage")
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 		link := m.linkRows(gtx, l, b.URL)
-		link = append(link, manageHint(l.T("manage.created")+" "+b.By+" · "+time.Unix(int64(b.Date), 0).Format("02.01.2006 15:04")), manageHint(inviteDetail(b, l)))
+		link = append(link, manageHint(l.T("manage.created")+" "+b.By+" · "+time.Unix(int64(b.Date), 0).Format("02.01.2006 15:04")), manageHint(p.m.inviteDetail(b, l)))
 		if b.Price > 0 {
 			link = append(link, func(gtx layout.Context) layout.Dimensions { return giftPrice(gtx, int64(b.Price)) })
 		}
-		people := []layout.Widget{v.row("joined", iconGroups, l.T("manage.joined"), groupDigits(b.Used), func() { m.importers(&b, false) })}
+		people := []layout.Widget{v.row("joined", iconGroups, m.text(l, "joined"), settingrules.GroupDigits(b.Used), func() { m.importers(&b, false) })}
 		if b.Requested > 0 {
-			people = append(people, v.row("requested", iconRequests, l.T("manage.requests"), groupDigits(b.Requested), func() { m.importers(&b, true) }))
+			people = append(people, v.row("requested", iconRequests, m.text(l, "requests"), settingrules.GroupDigits(b.Requested), func() { m.importers(&b, true) }))
 		}
 		var actions []layout.Widget
 		key := "replace"

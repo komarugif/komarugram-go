@@ -77,6 +77,14 @@ type NewsSource interface {
 	NewsUnread() int
 }
 
+// NewsAccess tells of the channels the account lost: Telegram gives their
+// posts no more, and the feed drops those it has, as Telegram Desktop does.
+type NewsAccess interface {
+	// NewsAccessRevision goes up with every channel lost.
+	NewsAccessRevision() uint64
+	NewsForbidden(chat int64) bool
+}
+
 // NewsReactor can react to posts even when their channel history was never opened.
 type NewsReactor interface {
 	ChatReactions(chat int64) ([]Reaction, int, bool)
@@ -95,7 +103,26 @@ type NewsReactor interface {
 // not translate.
 type NewsTranslator interface {
 	TranslateNewsPosts(ctx context.Context, posts []Message, to string) ([]TranslatedText, error)
+	// NewsTranslationAccess tells whether the account may have For You's
+	// posts translated, and whether a channel opened from there goes on
+	// translated: Telegram Premium has both, and the server may give
+	// either without it.
+	NewsTranslationAccess() (posts, channels bool)
 }
+
+// Translated is how much of a message's text is a translation.
+type Translated uint8
+
+const (
+	// TranslationComing is a translation on its way: what there is of it, then
+	// the rest of the message's own text under an EntityUntranslated.
+	TranslationComing Translated = 1 + iota
+	TranslationShown
+)
+
+// EntityUntranslated is over what is not translated yet of a text that is being
+// translated: it is drawn fainter. Telegram has no such entity.
+const EntityUntranslated = "untranslated"
 
 // TranslatedText is a post's text in another language, with its
 // formatting.

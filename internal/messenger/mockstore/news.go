@@ -40,6 +40,9 @@ func (s *Store) NewsUnread() int {
 	return unread
 }
 
+// NewsTranslationAccess: the demo's account may all.
+func (s *Store) NewsTranslationAccess() (posts, channels bool) { return true, true }
+
 // The demo opens the same channel messages a click in its feed points to.
 func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPosition) (model.NewsBatch, error) {
 	channels := s.Chats()
@@ -223,11 +226,22 @@ func (s *Store) SaveNewsSnapshot(tab model.NewsTab, snapshot model.NewsSnapshot)
 
 // ForwardMessages copies the selected messages and their media into a demo chat.
 func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
+	return s.ForwardMessagesWithOptions(ctx, from, ids, to, model.ForwardOptions{})
+}
+
+func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids []model.MessageID, to int64, options model.ForwardOptions) error {
+	if err := options.Schedule.Validate(len(ids)); err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	from = s.realChat(from)
 	s.History(from)
 	s.History(to)
+	if !options.Schedule.IsZero() {
+		defer s.tellChanged()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var copies []model.Message
@@ -238,15 +252,25 @@ func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.Mes
 	}
 	groups := make(map[int64]int64)
 	for _, wanted := range ids {
-		i := slices.IndexFunc(s.histories[from].Messages, func(m model.Message) bool { return m.Key.MessageID == wanted })
+		messages := s.histories[from].Messages
+		if from == DemoEphemeral && wanted < 0 {
+			messages = s.privateRows
+		}
+		i := slices.IndexFunc(messages, func(m model.Message) bool { return m.Key.MessageID == wanted })
 		if i < 0 {
 			return errors.New("missing message")
 		}
-		m := s.histories[from].Messages[i]
-		if m.NoForwards || m.Deleted {
+		m := messages[i]
+		if m.NoForwards || m.Deleted || m.Ephemeral != nil && m.Ephemeral.Anchored {
 			return errors.New("message cannot be forwarded")
 		}
 		copy := model.Message{Key: model.MessageKey{AccountID: m.Key.AccountID, ChatID: to, MessageID: id}, Date: time.Now(), Outgoing: true, SenderID: s.me.ID, ForwardFromID: from, ForwardPostID: wanted, ForwardDate: m.Date, Kind: m.Kind, Media: m.Media, MediaSpoiler: m.MediaSpoiler, Text: m.Text, Entities: m.Entities, ContentRevision: 1}
+		if author, caption := options.Drops(wanted); author {
+			copy.ForwardFromID, copy.ForwardPostID, copy.ForwardDate = 0, 0, time.Time{}
+			if caption && m.Media != nil {
+				copy.Text, copy.Entities = "", nil
+			}
+		}
 		if m.GroupedID != 0 {
 			if groups[m.GroupedID] == 0 {
 				groups[m.GroupedID] = int64(id)
@@ -255,6 +279,10 @@ func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.Mes
 		}
 		copies = append(copies, copy)
 		id++
+	}
+	if !options.Schedule.IsZero() {
+		s.schedule(to, options.Schedule, copies)
+		return nil
 	}
 	target.Messages = append(slices.Clone(target.Messages), copies...)
 	target.Revision++

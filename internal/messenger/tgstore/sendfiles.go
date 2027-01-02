@@ -20,6 +20,26 @@ import (
 	"komarugram/pkg/video"
 )
 
+// Check both before staging and when retrying an upload. The peer, Ghost
+// settings or the ability to probe a video may have changed in between.
+func (s *Store) checkTimers(msg model.OutgoingMessage, peer peerRecord) error {
+	out := msg.Files
+	if out == nil || len(out.TTLs) == 0 {
+		return nil
+	}
+	if out.Documents || peer.Kind != "user" || peer.Rights.Bot || peer.Rights.Self || peer.ID == s.Me().ID {
+		return model.ErrAttachmentTimer
+	}
+	if !msg.Schedule.IsZero() || s.ghostSettings().SendLater {
+		return model.ErrTimerScheduled
+	}
+	return nil
+}
+
+func timedMedia(f sendfiles.File) bool {
+	return f.Kind == sendfiles.KindPhoto || f.Kind == sendfiles.KindVideo && sendfiles.SentAsVideo(f.MIME)
+}
+
 // sendFiles sends the files of msg as Telegram Desktop does: what can go in
 // an album goes in one (messages.sendMultiMedia), the rest one by one, the
 // caption on the last message. Each message has an identity of its own, made
@@ -28,7 +48,10 @@ import (
 // go. chat is the one shown: a thread's, which the uploads are told in.
 func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer peerRecord, replyTo tg.InputReplyToClass, msg model.OutgoingMessage, outgoing *outgoingEntry) error {
 	out := msg.Files
-	way := sendfiles.Way{Documents: out.Documents, Group: out.Group, HighQuality: out.HighQuality, SilentAsVideo: out.SilentAsVideo}
+	if err := s.checkTimers(msg, peer); err != nil {
+		return err
+	}
+	way := sendfiles.Way{Documents: out.Documents, Group: out.Group && len(out.TTLs) == 0, HighQuality: out.HighQuality, SilentAsVideo: out.SilentAsVideo}
 	// places are the files' places in the message: what is cancelled leaves
 	// the rest where they were, with the identities they had.
 	files := make([]sendfiles.File, 0, len(out.Paths))
@@ -43,6 +66,9 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 		}
 		if out.IsAnimated(i) {
 			f = f.AsAnimation()
+		}
+		if out.TTL(i) != 0 && !timedMedia(f) {
+			return model.ErrAttachmentTimer
 		}
 		files, places = append(files, f), append(places, i)
 	}
@@ -74,6 +100,20 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 				return err
 			}
 			if media != nil {
+				if ttl := out.TTL(at[i]); ttl != 0 {
+					switch m := media.(type) {
+					case *tg.InputMediaUploadedPhoto:
+						m.SetTTLSeconds(ttl)
+					case *tg.InputMediaUploadedDocument:
+						if m.ForceFile {
+							return model.ErrAttachmentTimer
+						}
+						m.NosoundVideo = true
+						m.SetTTLSeconds(ttl)
+					default:
+						return model.ErrAttachmentTimer
+					}
+				}
 				ready[at[i]] = media
 				order = append(order, at[i])
 			}
@@ -90,9 +130,12 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 		case 1:
 			text, ents := captionOf(order[0])
 			req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft}
-			date := s.laterDate(outgoing, sendLaterFileAfter)
-			if date != 0 {
-				req.SetScheduleDate(date)
+			date, err := s.scheduleRequest(outgoing, req, sendLaterFileAfter)
+			if err != nil {
+				return err
+			}
+			if date != 0 && len(out.TTLs) != 0 {
+				return model.ErrTimerScheduled
 			}
 			atOnce = atOnce || date == 0
 			res, err := api.MessagesSendMedia(ctx, req)
@@ -110,11 +153,11 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 				text, ents := captionOf(place)
 				items = append(items, tg.InputSingleMedia{Media: ready[place], RandomID: ids[i], Message: text, Entities: ents})
 			}
-			req := &tg.MessagesSendMultiMediaRequest{Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
+			req := &tg.MessagesSendMultiMediaRequest{Silent: msg.Silent, Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
 			// Telegram has the files of an album already.
-			date := s.laterDate(outgoing, sendLaterAfter)
-			if date != 0 {
-				req.SetScheduleDate(date)
+			date, err := s.scheduleRequest(outgoing, req, sendLaterAfter)
+			if err != nil {
+				return err
 			}
 			atOnce = atOnce || date == 0
 			if err := s.sendAlbum(ctx, api, outgoing, order, ids, req); err != nil {
@@ -389,7 +432,10 @@ func (p uploadProgress) Chunk(_ context.Context, state uploader.ProgressState) e
 	if state.Total > 0 {
 		percent = int(state.Uploaded * 100 / state.Total)
 	}
-	p.s.sendAction(p.chat, p.action, percent)
+	if p.chat != 0 {
+		// Nobody is told of what is scheduled.
+		p.s.sendAction(p.chat, p.action, percent)
+	}
 	p.file(state.Uploaded, state.Total)
 	return nil
 }
@@ -400,7 +446,11 @@ func (p uploadProgress) Chunk(_ context.Context, state uploader.ProgressState) e
 func (s *Store) fileUploader(api *tg.Client, chat int64, action model.ChatAction, outgoing *outgoingEntry, place int) *uploader.Uploader {
 	s.sendAction(chat, action, 0)
 	key := outgoing.pending[place].msg.Key
-	return uploader.NewUploader(api).WithProgress(uploadProgress{s, chat, action, func(done, total int64) {
+	resume := s.resumeUpload(api, outgoing, place)
+	return resume.uploader().WithProgress(uploadProgress{s, chat, action, func(done, total int64) {
+		if total > 0 && done >= total {
+			resume.complete()
+		}
 		s.outbox.uploads.advance(key, done, total)
 		outgoing.alive()
 	}})

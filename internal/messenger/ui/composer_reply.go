@@ -47,6 +47,7 @@ func (c *messageComposer) replyTo(gtx layout.Context, chat int64, m model.Messag
 		// A reply ends an edit, the field getting back what it had.
 		c.endEdit(chat)
 	}
+	d.restoring = false
 	reply := m
 	d.reply = &reply
 	if !d.sending && c.source != nil {
@@ -186,6 +187,9 @@ func (p *chatPage) replyNames(m model.Message, l localization.Catalog) (name, te
 	}
 	if name == "" {
 		name = p.title
+	}
+	if m.Ephemeral != nil {
+		name += " · " + l.T("ephemeral.private")
 	}
 	text = foundText(m, l)
 	if m.SenderName != "" {

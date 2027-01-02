@@ -455,7 +455,7 @@ func (s *Store) fetchCatalogue(ctx context.Context, api *tg.Client, tab model.Pi
 		}
 		out.Page.Featured = append(out.Page.Featured, model.PickerPack{
 			ID: set.ID, Title: set.Title, Items: s.pickerItems(ctx, docs),
-			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash},
+			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName},
 		})
 	}
 	return out, nil
@@ -475,7 +475,7 @@ func (s *Store) pickerPacks(ctx context.Context, api *tg.Client, sets []tg.Stick
 	group, gctx := errgroup.WithContext(ctx)
 	group.SetLimit(4)
 	for n, set := range sets {
-		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash}
+		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName}
 		prev, had := kept[set.ID]
 		prev.Title, prev.Ref = set.Title, ref
 		hash, hashed := old.Hashes.Sets[set.ID]
@@ -575,95 +575,11 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 	if c := msg.InlineChoice(); c != nil {
 		return s.sendInline(ctx, api, peer, replyTo, msg, *c, outgoing)
 	}
-	if msg.Item != nil {
-		s.history.mu.Lock()
-		ref, ok := s.history.refs[msg.Item.ID]
-		s.history.mu.Unlock()
-		if !ok {
-			if cache := s.Cache(); cache != nil {
-				ok, _ = cache.Get(ctx, "ref/"+msg.Item.ID, &ref)
-			}
-		}
-		if !ok {
-			return errors.New("media reference unavailable; reopen the picker")
-		}
-		media = &tg.InputMediaDocument{ID: &tg.InputDocument{ID: ref.ID, AccessHash: ref.Hash, FileReference: ref.Reference}}
-	}
-	if msg.Story != nil {
-		s.history.mu.Lock()
-		owner, ok := s.history.peers[msg.Story.Key.ChatID]
-		s.history.mu.Unlock()
-		if !ok {
-			return errors.New("story of an unknown peer")
-		}
-		media = &tg.InputMediaStory{Peer: owner.input(), ID: model.StoryID(msg.Story.Key.MessageID)}
-	}
-	if len(msg.Tasks) > 0 {
-		todo := tg.TodoList{Title: tg.TextWithEntities{Text: msg.Text}}
-		for n, t := range msg.Tasks {
-			todo.List = append(todo.List, tg.TodoItem{ID: n + 1, Title: tg.TextWithEntities{Text: t}})
-		}
-		media = &tg.InputMediaTodo{Todo: todo}
-	}
-	if msg.Path != "" {
-		info, err := os.Stat(msg.Path)
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return errors.New("choose a regular file")
-		}
-		typ := mime.TypeByExtension(strings.ToLower(filepath.Ext(msg.Path)))
-		if typ == "" {
-			typ = "application/octet-stream"
-		}
-		asMedia := msg.AsMedia
-		attrs, err := uploadAttributes(ctx, msg.Path, typ, asMedia, msg.FFmpeg)
-		if err != nil && ctx.Err() == nil {
-			// A video nothing can read goes as a file, as outgoingMessages has it.
-			asMedia = false
-			attrs, err = uploadAttributes(ctx, msg.Path, typ, asMedia, msg.FFmpeg)
-		}
-		if err != nil {
-			return err
-		}
-		if v := msg.Voice; v != nil {
-			typ = voice.FileMIME(msg.Path)
-			if typ == "" {
-				// A recording is encoded to a temporary .ogg file.
-				typ = "audio/ogg"
-			}
-			attrs = []tg.DocumentAttributeClass{&tg.DocumentAttributeAudio{Voice: true, Duration: int(v.Duration.Round(time.Second) / time.Second), Waveform: v.Waveform}}
-		}
-		action := model.ActionUploadFile
-		switch {
-		case msg.Round != nil:
-			action = model.ActionUploadRound
-		case msg.Voice != nil:
-			action = model.ActionUploadVoice
-		case asMedia && (typ == "image/jpeg" || typ == "image/png"):
-			action = model.ActionUploadPhoto
-		case asMedia && strings.HasPrefix(typ, "video/"):
-			action = model.ActionUploadVideo
-		}
-		file, err := s.fileUploader(api, shown, action, outgoing, 0).FromPath(ctx, msg.Path)
-		if err != nil {
-			return err
-		}
-		if r := msg.Round; r != nil {
-			thumb, err := uploader.NewUploader(api).FromBytes(ctx, "thumb.jpg", r.Thumbnail)
-			if err != nil {
-				return err
-			}
-			media = roundDocument(file, thumb, r)
-		} else if asMedia && (typ == "image/jpeg" || typ == "image/png") {
-			media = &tg.InputMediaUploadedPhoto{File: file}
-		} else {
-			media = &tg.InputMediaUploadedDocument{File: file, MimeType: typ, ForceFile: !asMedia && msg.Voice == nil, Attributes: attrs}
-		}
+	media, err := s.outgoingMedia(ctx, api, shown, msg, outgoing)
+	if err != nil {
+		return err
 	}
 	var res tg.UpdatesClass
-	var err error
 	var date int
 	clearDraft := s.outgoingClearDraft(outgoing)
 	wireEntities := outgoing.wireEntities(msg.Entities)
@@ -676,20 +592,22 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 			caption = ""
 			wireEntities = nil
 		}
-		req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
+		req := &tg.MessagesSendMediaRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
 		after := sendLaterAfter
 		if msg.Path != "" {
 			after = sendLaterFileAfter
 		}
-		if date = s.laterDate(outgoing, after); date != 0 {
-			req.SetScheduleDate(date)
+		date, err = s.scheduleRequest(outgoing, req, after)
+		if err != nil {
+			return err
 		}
 		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
-		req := &tg.MessagesSendMessageRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
+		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
-		if date = s.laterDate(outgoing, sendLaterAfter); date != 0 {
-			req.SetScheduleDate(date)
+		date, err = s.scheduleRequest(outgoing, req, sendLaterAfter)
+		if err != nil {
+			return err
 		}
 		res, err = api.MessagesSendMessage(ctx, req)
 	}
@@ -800,4 +718,102 @@ func roundDocument(file, thumb tg.InputFileClass, r *model.RoundNote) *tg.InputM
 		&tg.DocumentAttributeFilename{FileName: "video.mp4"},
 		&tg.DocumentAttributeVideo{RoundMessage: true, SupportsStreaming: true, W: r.Side, H: r.Side, Duration: r.Duration.Seconds()},
 	}}
+}
+
+// Private sends use a plain uploader. No upload action or outbox entry
+// announces a private attachment to the rest of the group.
+func (s *Store) outgoingMedia(ctx context.Context, api *tg.Client, shown int64, msg model.OutgoingMessage, outgoing *outgoingEntry) (tg.InputMediaClass, error) {
+	var media tg.InputMediaClass
+	if msg.Item != nil {
+		s.history.mu.Lock()
+		ref, ok := s.history.refs[msg.Item.ID]
+		s.history.mu.Unlock()
+		if !ok {
+			if cache := s.Cache(); cache != nil {
+				ok, _ = cache.Get(ctx, "ref/"+msg.Item.ID, &ref)
+			}
+		}
+		if !ok {
+			return nil, errors.New("media reference unavailable; reopen the picker")
+		}
+		media = &tg.InputMediaDocument{ID: &tg.InputDocument{ID: ref.ID, AccessHash: ref.Hash, FileReference: ref.Reference}}
+	}
+	if msg.Story != nil {
+		s.history.mu.Lock()
+		owner, ok := s.history.peers[msg.Story.Key.ChatID]
+		s.history.mu.Unlock()
+		if !ok {
+			return nil, errors.New("story of an unknown peer")
+		}
+		media = &tg.InputMediaStory{Peer: owner.input(), ID: model.StoryID(msg.Story.Key.MessageID)}
+	}
+	if len(msg.Tasks) > 0 {
+		todo := tg.TodoList{Title: tg.TextWithEntities{Text: msg.Text}}
+		for n, t := range msg.Tasks {
+			todo.List = append(todo.List, tg.TodoItem{ID: n + 1, Title: tg.TextWithEntities{Text: t}})
+		}
+		media = &tg.InputMediaTodo{Todo: todo}
+	}
+	if msg.Path != "" {
+		info, err := os.Stat(msg.Path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("choose a regular file")
+		}
+		typ := mime.TypeByExtension(strings.ToLower(filepath.Ext(msg.Path)))
+		if typ == "" {
+			typ = "application/octet-stream"
+		}
+		asMedia := msg.AsMedia
+		attrs, err := uploadAttributes(ctx, msg.Path, typ, asMedia, msg.FFmpeg)
+		if err != nil && ctx.Err() == nil {
+			// A video nothing can read goes as a file, as outgoingMessages has it.
+			asMedia = false
+			attrs, err = uploadAttributes(ctx, msg.Path, typ, asMedia, msg.FFmpeg)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if v := msg.Voice; v != nil {
+			typ = voice.FileMIME(msg.Path)
+			if typ == "" {
+				// A recording is encoded to a temporary .ogg file.
+				typ = "audio/ogg"
+			}
+			attrs = []tg.DocumentAttributeClass{&tg.DocumentAttributeAudio{Voice: true, Duration: int(v.Duration.Round(time.Second) / time.Second), Waveform: v.Waveform}}
+		}
+		action := model.ActionUploadFile
+		switch {
+		case msg.Round != nil:
+			action = model.ActionUploadRound
+		case msg.Voice != nil:
+			action = model.ActionUploadVoice
+		case asMedia && (typ == "image/jpeg" || typ == "image/png"):
+			action = model.ActionUploadPhoto
+		case asMedia && strings.HasPrefix(typ, "video/"):
+			action = model.ActionUploadVideo
+		}
+		up := uploader.NewUploader(api)
+		if outgoing != nil {
+			up = s.fileUploader(api, shown, action, outgoing, 0)
+		}
+		file, err := up.FromPath(ctx, msg.Path)
+		if err != nil {
+			return nil, err
+		}
+		if r := msg.Round; r != nil {
+			thumb, err := uploader.NewUploader(api).FromBytes(ctx, "thumb.jpg", r.Thumbnail)
+			if err != nil {
+				return nil, err
+			}
+			media = roundDocument(file, thumb, r)
+		} else if asMedia && (typ == "image/jpeg" || typ == "image/png") {
+			media = &tg.InputMediaUploadedPhoto{File: file}
+		} else {
+			media = &tg.InputMediaUploadedDocument{File: file, MimeType: typ, ForceFile: !asMedia && msg.Voice == nil, Attributes: attrs}
+		}
+	}
+	return media, nil
 }

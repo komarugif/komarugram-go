@@ -35,6 +35,7 @@ const (
 	sectionMoney
 	sectionArchive
 	sectionNews
+	sectionMarket
 )
 
 // section is what the sidebar has selected.
@@ -62,7 +63,7 @@ func folderSection(id int64, archive bool) section {
 
 // showsChats reports whether the chat list is shown next to the page.
 func (s section) showsChats() bool {
-	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionJournal && s.kind != sectionDownloads && s.kind != sectionMoney && s.kind != sectionNews
+	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionJournal && s.kind != sectionDownloads && s.kind != sectionMoney && s.kind != sectionNews && s.kind != sectionMarket
 }
 
 // sidebar is the always visible column of section buttons.
@@ -240,5 +241,6 @@ func (s *sidebar) layoutMore(gtx layout.Context, current section, bd *blurBackdr
 		items = append(items, infoMenuItem{item: s.moreRows[e.key], icon: e.icon, text: e.title, chosen: e.active(current) || e.on})
 	}
 	at := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y-gtx.Dp(sidebarPadding))
+	s.moreMenu.holder = &s.moreDismiss
 	layoutActionMenu(gtx, &s.moreMenu, s.moreOpen, at, &s.moreDismiss, &s.morePanel, items, nil, 0, bd)
 }

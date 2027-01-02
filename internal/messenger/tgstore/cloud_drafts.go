@@ -53,6 +53,12 @@ func (s *Store) applyDraft(u *tg.UpdateDraftMessage) {
 // setDraft keeps d as chat's draft, and reports whether that changed it.
 func (s *Store) setDraft(chat int64, d *model.Draft) bool {
 	s.mu.Lock()
+	for from, move := range s.migrations {
+		if move.To == chat && move.Draft != nil {
+			move.Draft = nil
+			s.migrations[from] = move
+		}
+	}
 	i := slices.IndexFunc(s.chats, func(c model.Chat) bool { return c.ID == chat })
 	if i < 0 || s.chats[i].Draft.Equal(d) && (d == nil || s.chats[i].Draft.Date.Equal(d.Date)) {
 		s.mu.Unlock()
@@ -83,8 +89,16 @@ func (s *Store) draft(chat int64) *model.Draft {
 // draft for nil, becomes chat's on all of the account's devices. It asks
 // nothing of Telegram when chat has that draft already.
 func (s *Store) SaveDraft(chat int64, d *model.Draft) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		return
+	}
+	if d != nil {
+		if private, known := s.PrivateCommand(chat, d.Text); d.ReplyTo < 0 || private || !known {
+			return
+		}
 	}
 	if d != nil && strings.TrimSpace(d.Text) == "" && d.ReplyTo == 0 {
 		d = nil

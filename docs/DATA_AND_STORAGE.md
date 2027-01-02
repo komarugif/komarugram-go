@@ -843,7 +843,7 @@ feed, one profile an engine (`miniapp/sites/<engine>`, every account's,
 moved from `gio-kitchen` in the cache directory by `miniapp.MoveSites`);
 the profiles of an account that is not here any more, all in one row, told
 from an earlier version's by what is in the directory; the decoders, whose row opens
-the integrations and whose back comes back; emoji packs, wallpapers,
+the players of the integrations and whose back comes back; emoji packs, wallpapers,
 languages, crash reports, settings and accounts, and other files. The
 service tells them by their path in the application's roots
 (`storage.share`); a profile's account is known by its directory, the

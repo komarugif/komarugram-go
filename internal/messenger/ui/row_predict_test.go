@@ -91,12 +91,17 @@ func predictRows(first model.MessageID) []model.Message {
 func TestProfilePredictsTheRow(t *testing.T) {
 	for _, avatars := range []bool{false, true} {
 		t.Run(map[bool]string{false: "alone", true: "avatars"}[avatars], func(t *testing.T) {
-			predictTheRows(t, avatars)
+			predictTheRows(t, avatars, false, 0)
 		})
+	}
+	// Plain, under the line of a name and after a message of its group: with
+	// avatars beside them in a wide history, and not in a narrow one.
+	for name, join := range map[string]bubbleJoin{"plain": 0, "plain joined": joinAbove | joinBelow} {
+		t.Run(name, func(t *testing.T) { predictTheRows(t, true, true, join) })
 	}
 }
 
-func predictTheRows(t *testing.T, avatars bool) {
+func predictTheRows(t *testing.T, avatars, plain bool, join bubbleJoin) {
 	h := newMenuHarness(t, func(_ *menuStore, messages []model.Message) {
 		messages[2].Text = strings.Repeat("The message replied to, long enough for its quote to want two lines. ", 3)
 	})
@@ -112,10 +117,22 @@ func predictTheRows(t *testing.T, avatars bool) {
 	lay := func(m model.Message, width int) (*messageRow, int) {
 		gtx := layout.Context{Ops: new(op.Ops), Now: h.now, Constraints: layout.Constraints{Max: image.Pt(width, 1<<20)}, Metric: metric, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, theme)
-		dims := h.page.row(gtx, m, false, 0, localization.For("en"), false)
+		if plain {
+			h.page.plain = true
+			h.page.env.WidthPx = width
+		}
+		dims := h.page.row(gtx, m, false, join, localization.For("en"), false)
 		return h.page.rows[m.Key.MessageID], dims.Size.Y
 	}
-	for _, m := range predictRows(2001) {
+	for i, m := range predictRows(2001) {
+		if plain && join&joinAbove != 0 && (m.ReplyToMessageID != 0 || m.Post) && !m.Outgoing {
+			// Each starts a group of its own.
+			continue
+		}
+		if plain && i%5 == 0 {
+			// Told under a message with no name over it.
+			m.EditedAt = time.Unix(1000, 0)
+		}
 		// Laid out until its media tell their state, which may change its
 		// layout, as the history does: the profile is taken anew then
 		// (retakeProfile).
@@ -128,7 +145,7 @@ func predictTheRows(t *testing.T, avatars bool) {
 		}
 		h.page.retakeProfile(m.Key.MessageID)
 		r, height := lay(m, 600)
-		if avatars && !m.Outgoing && m.Kind != model.MessageFile && r.capture.slot == 0 {
+		if avatars && !m.Outgoing && m.Kind != model.MessageFile && !(plain && m.Post) && r.capture.slot == 0 {
 			t.Fatalf("message %d has no avatar beside it", m.Key.MessageID)
 		}
 		data := h.page.takeProfile(r, m, 600, height)
@@ -155,13 +172,22 @@ func predictTheRows(t *testing.T, avatars bool) {
 			chipRoom = max(chipRoom, c)
 		}
 		chipRoom += prof.bubble.slot + int(2*bubblePadSide+rowInsetLeft+rowInsetRight)
-		for _, width := range append(widthsFrom(150, 696, 17), 600) {
+		widths := append(widthsFrom(150, rowsWidth(metric, false), 17), 600)
+		if plain {
+			widths = append(widths, widthsFrom(rowsWidth(metric, false), rowsWidth(metric, true), 34)...)
+		}
+		for _, width := range widths {
 			if width < chipRoom {
 				continue
 			}
 			r, want := lay(m, width)
-			wantWidth := r.bodySize.X - prof.bubble.slot
+			wantWidth := r.bodySize.X - h.page.avatarRoom(&m)
 			got, gotWidth, exact := prof.predict(metric, width)
+			if plain && !m.Outgoing && plainNarrowIn(metric, width) {
+				// The avatar is on the line of the name: that is wider, and
+				// no higher.
+				gotWidth = wantWidth
+			}
 			// A line cut short is as wide as the glyphs it is cut at: the
 			// width told is the most it is.
 			if got != want || gotWidth != wantWidth && (exact || gotWidth < wantWidth || gotWidth-wantWidth > 12) {

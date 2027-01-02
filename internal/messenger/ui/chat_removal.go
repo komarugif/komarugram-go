@@ -28,13 +28,13 @@ type chatRemoval struct {
 	store         model.ChatRemover
 	invalidate    func()
 	avatar        avatarLayout
-	// removed is told of what was done, once it was.
-	removed func(chat model.Chat, plan model.RemovalPlan)
+	// take does what was answered, which can be undone for a while.
+	take func([]chatTaken)
 
 	modal modal
 	chat  model.Chat
 	clear bool
-	// ready: plan has come. busy: a request is on its way.
+	// ready: plan has come. busy: it was asked for.
 	ready, busy bool
 	plan        model.RemovalPlan
 	results     chan removalResult
@@ -44,11 +44,9 @@ type chatRemoval struct {
 	loader                 loadingIndicator
 }
 
-// removalResult is an answer to the dialog's request: a plan, or what doing it
-// came to.
+// removalResult is the answer to the dialog's request for a plan.
 type removalResult struct {
 	plan model.RemovalPlan
-	done bool
 	err  error
 }
 
@@ -74,11 +72,9 @@ func (d *chatRemoval) prepare() {
 }
 
 func (d *chatRemoval) remove() {
-	store, plan := d.store, d.plan
-	choice := model.RemovalChoice{ForAll: d.forAll(), Block: plan.Bot && !plan.Clear && checked(d.block)}
-	d.run(func(ctx context.Context) removalResult {
-		return removalResult{done: true, plan: plan, err: store.RemoveChat(ctx, plan, choice)}
-	})
+	choice := model.RemovalChoice{ForAll: d.forAll(), Block: d.plan.Bot && !d.plan.Clear && checked(d.block)}
+	d.modal.Close()
+	d.take([]chatTaken{{chat: d.chat, plan: d.plan, choice: choice}})
 }
 
 func (d *chatRemoval) run(ask func(context.Context) removalResult) {
@@ -115,11 +111,6 @@ func (d *chatRemoval) update(gtx layout.Context, l localization.Catalog) {
 			d.modal.Toast(membershipError(r.err, d.chat.Kind == model.KindChannel, l))
 			if errors.Is(r.err, model.ErrLeavePlanChanged) {
 				d.ready = false
-			}
-		case r.done:
-			d.modal.Close()
-			if d.removed != nil {
-				d.removed(d.chat, r.plan)
 			}
 		default:
 			if d.deleteChannel {
@@ -160,7 +151,7 @@ func removalText(text string) string { return strings.ReplaceAll(text, "**", "")
 // title names what the dialog does.
 func (d *chatRemoval) title(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.delete")
+		return manageText(l, d.chat.Kind, "delete")
 	}
 	switch {
 	case d.clear:
@@ -172,7 +163,7 @@ func (d *chatRemoval) title(l localization.Catalog) string {
 // question is what the dialog asks.
 func (d *chatRemoval) question(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.sure_delete")
+		return manageText(l, d.chat.Kind, "sure_delete")
 	}
 	title := l.ChatTitle(d.chat)
 	switch d.chat.Kind {
@@ -209,7 +200,7 @@ func (d *chatRemoval) note(l localization.Catalog) string {
 // action is the text of the button that does it.
 func (d *chatRemoval) action(l localization.Catalog) string {
 	if d.deleteChannel {
-		return l.T("manage.delete")
+		return manageText(l, d.chat.Kind, "delete")
 	}
 	if d.clear || privateChat(d.chat) || d.forAll() {
 		return l.T("delete.confirm")
@@ -221,6 +212,7 @@ func (d *chatRemoval) layout(gtx layout.Context, l localization.Catalog) {
 	if !d.modal.Shown() {
 		return
 	}
+	d.modal.confirms(&d.confirm.click, &d.retry.click)
 	d.modal.Layout(gtx, d.busy, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
@@ -316,27 +308,6 @@ func removalNotice(c model.Chat, plan model.RemovalPlan, l localization.Catalog)
 		return l.T("membership.left_group")
 	}
 	return l.T("removal.deleted")
-}
-
-// chatRemoved follows a chat removed, in the window: a chat deleted or left
-// closes, and takes what was begun in its field with it, which kept as a draft
-// would bring the chat back to the list.
-func (a *App) chatRemoved(c model.Chat, plan model.RemovalPlan) {
-	if !plan.Clear {
-		if a.history != nil && a.history.composer != nil {
-			a.history.composer.dropDraft(c.ID)
-		}
-		if a.selected == c.ID {
-			a.leaveChat()
-		}
-		if plan.Kind == model.KindChannel && a.history != nil && a.history.newsMembershipChanged != nil {
-			a.history.newsMembershipChanged()
-		}
-	} else if a.history != nil && a.history.chat == c.ID {
-		a.history.forget()
-	}
-	a.chats.toast.Show(removalNotice(c, plan, a.catalog()))
-	a.window.Invalidate()
 }
 
 // removals are the ways the open chat can be taken away from here.

@@ -9,6 +9,10 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if chat == DemoEphemeral && len(ids) == 1 && ids[0] < 0 {
+		return s.deletePrivate(ids[0])
+	}
+	chat = s.realChat(chat)
 	s.History(chat)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -37,6 +41,9 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 
 // MessageErased implements model.ErasedMessages.
 func (s *Store) MessageErased(key model.MessageKey) bool {
+	if s.withheld.Hides(key) {
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.erased[key]

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/historycache"
@@ -24,6 +25,10 @@ const (
 	reactionsLimit        = 1
 	reactionsLimitPremium = 3
 )
+
+// reactionsRetry is the least that reactions which could not be read wait
+// before they are asked for again.
+const reactionsRetry = 30 * time.Second
 
 var errNotConnected = model.ErrNotConnected
 
@@ -47,11 +52,14 @@ type reactionState struct {
 	favorite   model.Reaction
 	allLoaded  bool
 	allLoading bool
-	// allRetry is when ReactionRank may ask for all again after it failed.
+	// allRetry is when all may be asked for again after it failed.
 	allRetry time.Time
 	// chats are the reactions each chat allows; loading, the chats asked.
 	chats   map[int64]chatReactions
 	loading map[int64]bool
+	// retry is when a chat may be asked again after it failed: the menu of a
+	// message asks on every frame.
+	retry map[int64]time.Time
 }
 
 // chatReactions is a chat's ChatReactions.
@@ -136,7 +144,7 @@ func (s *Store) ChatReactions(chat int64) ([]model.Reaction, int, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.allLoaded {
-		if !r.allLoading {
+		if !r.allLoading && time.Now().After(r.allRetry) {
 			r.allLoading = true
 			s.goReactions(func(ctx context.Context, api *tg.Client) { s.loadAvailableReactions(ctx, api) })
 		}
@@ -144,7 +152,7 @@ func (s *Store) ChatReactions(chat int64) ([]model.Reaction, int, bool) {
 	}
 	allowed, ok := r.chats[chat]
 	if !ok {
-		if !r.loading[chat] {
+		if !r.loading[chat] && time.Now().After(r.retry[chat]) {
 			if r.loading == nil {
 				r.loading = map[int64]bool{}
 			}
@@ -265,7 +273,7 @@ func (s *Store) loadAvailableReactions(ctx context.Context, api *tg.Client) {
 	r.favorite, r.top = favorite, top
 	list, ok := res.(*tg.MessagesAvailableReactions)
 	if err != nil || !ok {
-		r.allRetry = time.Now().Add(30 * time.Second)
+		r.allRetry = time.Now().Add(reactionsRetry)
 		return
 	}
 	r.all, r.premium, r.rank = nil, map[string]bool{}, map[string]int{}
@@ -287,23 +295,37 @@ func (s *Store) loadChatReactions(ctx context.Context, api *tg.Client, chat int6
 	c.mu.Lock()
 	peer := c.peers[chat]
 	c.mu.Unlock()
-	allowed, err := fetchChatReactions(ctx, api, peer)
+	allowed, err := s.fetchChatReactions(ctx, api, peer)
 	r := &s.reactions
+	if err == nil {
+		r.setAllowed(chat, allowed)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.loading, chat)
 	if err != nil {
-		return
+		wait, _ := tgerr.AsFloodWait(err)
+		if r.retry == nil {
+			r.retry = map[int64]time.Time{}
+		}
+		r.retry[chat] = time.Now().Add(max(wait, reactionsRetry))
 	}
+}
+
+// setAllowed keeps what chat allows.
+func (r *reactionState) setAllowed(chat int64, allowed chatReactions) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.chats == nil {
 		r.chats = map[int64]chatReactions{}
 	}
 	r.chats[chat] = allowed
+	delete(r.retry, chat)
 }
 
 // fetchChatReactions asks which reactions peer allows. Private chats allow
 // every one.
-func fetchChatReactions(ctx context.Context, api *tg.Client, peer peerRecord) (chatReactions, error) {
+func (s *Store) fetchChatReactions(ctx context.Context, api *tg.Client, peer peerRecord) (chatReactions, error) {
 	var available tg.ChatReactionsClass
 	switch peer.Kind {
 	case "chat":
@@ -315,7 +337,7 @@ func fetchChatReactions(ctx context.Context, api *tg.Client, peer peerRecord) (c
 			available, _ = f.GetAvailableReactions()
 		}
 	case "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return chatReactions{}, err
 		}
@@ -325,9 +347,14 @@ func fetchChatReactions(ctx context.Context, api *tg.Client, peer peerRecord) (c
 	default:
 		return chatReactions{all: true}, nil
 	}
+	return allowedReactions(available), nil
+}
+
+// allowedReactions is what a full chat's available_reactions allow.
+func allowedReactions(available tg.ChatReactionsClass) chatReactions {
 	switch a := available.(type) {
 	case *tg.ChatReactionsAll:
-		return chatReactions{all: true, custom: a.AllowCustom}, nil
+		return chatReactions{all: true, custom: a.AllowCustom}
 	case *tg.ChatReactionsSome:
 		var some []model.Reaction
 		for _, one := range a.Reactions {
@@ -335,10 +362,10 @@ func fetchChatReactions(ctx context.Context, api *tg.Client, peer peerRecord) (c
 				some = append(some, r)
 			}
 		}
-		return chatReactions{some: some}, nil
+		return chatReactions{some: some}
 	}
 	// ChatReactionsNone, or nothing said: no reactions.
-	return chatReactions{}, nil
+	return chatReactions{}
 }
 
 // ToggleReaction implements model.Reactor.

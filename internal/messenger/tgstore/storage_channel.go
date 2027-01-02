@@ -907,7 +907,7 @@ func (s *Store) readStorageIndex(ctx context.Context, api *tg.Client) error {
 		return err
 	}
 	if index == 0 {
-		full, err := api.ChannelsGetFullChannel(ctx, input)
+		full, err := s.freshFullChannel(ctx, api, input)
 		if err != nil {
 			return again(err)
 		}

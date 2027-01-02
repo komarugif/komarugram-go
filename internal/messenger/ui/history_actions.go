@@ -33,7 +33,7 @@ import (
 // action is allowed for every selected message. Where they do not fit, as in
 // a phone's window, the buttons are icons: see layoutNarrow.
 type selectionBar struct {
-	forward, remove, snapshot, cancel surface
+	forward, remove, snapshot, cancel, sendNow surface
 	// tips are the icons' tooltips.
 	tips tooltips
 	// bar brings the buttons and takes them away; rights and count are what
@@ -79,6 +79,11 @@ func messageParts(m model.Message) []model.Message {
 
 // selectionRights tells what may be done with the selected messages.
 func (p *chatPage) selectionRights() model.MessageRights {
+	if p.secret != nil {
+		// The same restriction applies to every private message. Only
+		// collect and sort the selected parts when deletion is requested.
+		return model.MessageRights{Delete: len(p.selection.selected) > 0 && !p.frozen.Frozen(), Everyone: true}
+	}
 	return p.rightsFor(p.selectedParts())
 }
 
@@ -105,6 +110,12 @@ func (p *chatPage) rightsForChat(chat int64, parts []model.Message) model.Messag
 		}
 	}
 	for _, m := range parts {
+		if m.Ephemeral != nil {
+			r.Revoke, r.Everyone = false, false
+			if m.Ephemeral.Anchored {
+				r.Forward, r.Save = false, false
+			}
+		}
 		// Telegram deleted it: only this computer has it.
 		if m.Deleted {
 			r.Forward = false
@@ -134,6 +145,23 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 		p.clearSelection()
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	if p.templates != nil {
+		allowed := !p.frozen.Frozen()
+		if b.remove.Clicked(gtx) && allowed {
+			p.templates.ask(p.selectedParts(), false)
+		}
+		return b.layoutNarrow(gtx, l, model.MessageRights{Delete: allowed}, b.count, false)
+	}
+	if p.queue != nil {
+		allowed := !p.overChat.frozen.Frozen()
+		if b.sendNow.Clicked(gtx) && allowed {
+			p.queue.ask(gtx, actionSendNow, p.selectedParts())
+		}
+		if b.remove.Clicked(gtx) && allowed {
+			p.queue.ask(gtx, actionDelete, p.selectedParts())
+		}
+		return b.layoutNarrow(gtx, l, model.MessageRights{Delete: allowed}, b.count, allowed)
+	}
 	if b.forward.Clicked(gtx) && rights.Forward {
 		p.openForward(gtx)
 	}
@@ -147,7 +175,7 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 	count := b.count
 	size := gtx.Constraints.Max
 	if !b.fits(gtx, l, rights, count) {
-		return b.layoutNarrow(gtx, l, rights, count)
+		return b.layoutNarrow(gtx, l, rights, count, false)
 	}
 	gap := layout.Rigid(layout.Spacer{Width: 8}.Layout)
 	var buttons []layout.FlexChild
@@ -236,7 +264,7 @@ func (b *selectionBar) fits(gtx layout.Context, l localization.Catalog, rights m
 // action mode has it (ChatActivity.createActionMode): what closes the
 // selection and the number of messages at the start, the actions as icons at
 // the end, delete the last.
-func (b *selectionBar) layoutNarrow(gtx layout.Context, l localization.Catalog, rights model.MessageRights, count int) layout.Dimensions {
+func (b *selectionBar) layoutNarrow(gtx layout.Context, l localization.Catalog, rights model.MessageRights, count int, sendNow bool) layout.Dimensions {
 	size := gtx.Constraints.Max
 	area := b.tips.begin(gtx)
 	icon := func(s *surface, icon wdk.IconWidget, key string) layout.FlexChild {
@@ -255,6 +283,9 @@ func (b *selectionBar) layoutNarrow(gtx layout.Context, l localization.Catalog, 
 				return label(gtx, l.Count("history.selection_count", count, nil), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 1)
 			})
 		}),
+	}
+	if sendNow {
+		row = append(row, icon(&b.sendNow, iconSend, "schedule.send_now"))
 	}
 	if rights.Save {
 		row = append(row, icon(&b.snapshot, iconSnapshot, "history.select_snapshot"))

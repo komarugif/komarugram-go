@@ -325,6 +325,7 @@ func (d *albumSaveDialog) layout(gtx layout.Context, p *chatPage, l localization
 			d.modal.Close()
 		}
 	}
+	d.modal.confirms(&d.all.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

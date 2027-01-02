@@ -1030,3 +1030,24 @@ func TestRoundVideoPreference(t *testing.T) {
 		t.Fatalf("lost video mode: %v", err)
 	}
 }
+
+func TestUkrainianLanguagePersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLanguage("uk"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLanguage("unknown"); err == nil {
+		t.Fatal("accepted unsupported language")
+	}
+	reopened, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Global().Language; got != "uk" {
+		t.Fatalf("language after restart = %q", got)
+	}
+}

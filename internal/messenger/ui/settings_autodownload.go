@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/checkbox"
 	"gio-mw/widget/slider"
 
@@ -132,10 +133,11 @@ func (v *autoDownloadView) overlay(gtx layout.Context, l localization.Catalog) {
 	for _, kind := range settingrules.AutoKinds {
 		labels[kind] = l.T(kind)
 	}
+	v.dialog.confirms(&v.save.click)
 	v.dialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return v.scroll.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+			return keynav.PlainList(gtx, &v.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 				sc := scheme(gtx)
 				v.kinds.Update(gtx)
 				return storageDialog(gtx, l.T(settingrules.AutoPeerKeys[v.peer]), []string{l.T("autoload.pick")}, "",

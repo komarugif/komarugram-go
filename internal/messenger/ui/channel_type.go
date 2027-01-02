@@ -129,6 +129,9 @@ func (e *typeEditor) check(name string, probe bool) {
 }
 
 func (e *typeEditor) edit(gtx layout.Context, l localization.Catalog) {
+	if t := e.toggles["onlyMembers"]; t != nil {
+		t.Update(gtx)
+	}
 	e.field.Submitted(gtx)
 	if e.choice.GetValue() && e.field.Text() != e.checked {
 		e.check(e.field.Text(), false)
@@ -154,15 +157,15 @@ func (e *typeEditor) commit() {
 	e.stop()
 	b.Names = slices.Clone(e.links.links)
 	b.Username = e.field.Text()
-	if e.choice.GetValue() {
+	public := e.choice.GetValue()
+	if !b.CanApprove(public) {
 		b.JoinRequest = m.original.JoinRequest
-		m.draft = b
-		m.back()
-		return
 	}
-	b.Username = ""
-	for i := range b.Names {
-		b.Names[i].Active = false
+	if !public {
+		b.Username = ""
+		for i := range b.Names {
+			b.Names[i].Active = false
+		}
 	}
 	finish := func(all bool) { b.ApplyToInvites = all; m.draft = b; m.back() }
 	approve := func() {
@@ -183,8 +186,8 @@ func (e *typeEditor) commit() {
 			m.decline = func() { finish(false) }
 		})
 	}
-	if m.draft.PublicName() != "" && slices.ContainsFunc(m.original.Names, func(n model.Username) bool { return n.Active && n.Collectible }) {
-		m.ask(l.T("manage.dropNames"), l.T("manage.private"), approve)
+	if !public && m.draft.PublicName() != "" && slices.ContainsFunc(m.original.Names, func(n model.Username) bool { return n.Active && n.Collectible }) {
+		m.ask(m.text(l, "dropNames"), m.text(l, "private"), approve)
 	} else {
 		approve()
 	}
@@ -212,7 +215,10 @@ func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.D
 	m := e.m
 	e.choice.Update(gtx)
 	choice := func(gtx layout.Context) layout.Dimensions {
-		return e.choice.Layout(gtx, radio.LeadingKind, map[bool]string{true: l.T("manage.public") + " · " + l.T("manage.publicHint"), false: l.T("manage.private") + " · " + l.T("manage.privateHint")})
+		return e.choice.LayoutWithDescriptions(gtx, radio.LeadingKind,
+			map[bool]string{true: m.text(l, "publicTitle"), false: m.text(l, "privateTitle")},
+			map[bool]string{true: m.text(l, "publicHint"), false: m.text(l, "privateHint")},
+		)
 	}
 	var rows []layout.Widget
 	if e.choice.GetValue() {
@@ -223,19 +229,30 @@ func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.D
 		}, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return m.info.layoutNames(gtx, l, &e.links, false) })
 		})
-	} else {
-		if e.value.Permanent != "" {
-			rows = append(rows, m.linkRows(gtx, l, e.value.Permanent)...)
-		}
-		rows = append(rows, e.toggle("approve", l.T("manage.approve"), e.value.JoinRequest, func(on bool) { e.value.JoinRequest = on }))
+	} else if e.value.Permanent != "" {
+		rows = append(rows, m.linkRows(gtx, l, e.value.Permanent)...)
+	}
+	approve := e.toggle("approve", m.text(l, "approve"), e.value.JoinRequest, func(on bool) { e.value.JoinRequest = on })
+	if !e.value.Group() && !e.choice.GetValue() && e.value.CanApprove(false) {
+		rows = append(rows, approve)
 	}
 	if e.status != "" && (e.choice.GetValue() || e.status == "publicLimit" || e.status == "publicDisabled") {
-		rows = append(rows, manageHint(l.T("manage."+e.status)))
+		rows = append(rows, manageHint(m.text(l, e.status)))
 	}
 	for _, ch := range e.blocked {
 		rows = append(rows, e.row(ch.Username, iconLink, ch.Chat.Title, "@"+ch.Username, func() { e.release(ch) }))
 	}
-	return manageColumn(gtx, e.card(0, choice), e.card(1, rows...), e.card(2, e.toggle("protect", l.T("manage.protect"), e.value.NoForwards, func(on bool) { e.value.NoForwards = on }), manageHint(l.T("manage.protectHint"))))
+	if e.value.CanEdit(model.ChannelJoinToSend) {
+		rows = append(rows, manageHint(m.text(l, "sendTitle")),
+			e.toggle("onlyMembers", m.text(l, "onlyMembers"), e.value.JoinToSend, func(on bool) { e.value.JoinToSend = on }))
+		if !e.value.JoinToSend {
+			rows = append(rows, manageHint(m.text(l, "onlyMembersHint")))
+		}
+	}
+	if e.value.Group() && e.value.CanApprove(e.choice.GetValue()) {
+		rows = append(rows, approve)
+	}
+	return manageColumn(gtx, e.card(0, choice), e.card(1, rows...), e.card(2, e.toggle("protect", l.T("manage.protect"), e.value.NoForwards, func(on bool) { e.value.NoForwards = on }), manageHint(m.text(l, "protectHint"))))
 }
 
 func (m *managePage) linkRows(gtx layout.Context, l localization.Catalog, url string) []layout.Widget {

@@ -67,6 +67,7 @@ func (p *chatPage) gifFallbackDialog(gtx layout.Context, l localization.Catalog)
 	default:
 		text += " " + l.T("gif_fallback.player_only")
 	}
+	d.modal.confirms(&d.viaFFmpeg.click, &d.viaPlayer.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

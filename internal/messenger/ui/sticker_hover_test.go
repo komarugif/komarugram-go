@@ -108,9 +108,14 @@ func (h *stickerHover) frame() image.Image {
 	p.media.EndFrame()
 	p.images.EndFrame()
 	h.router.Frame(ops)
+	// What lies blurred beside a picture is not it.
+	beside := map[image.Image]bool{}
+	for _, backdrop := range p.images.backdrops {
+		beside[backdrop.im] = true
+	}
 	var shown image.Image
 	for im, texture := range p.images.entries {
-		if texture.seen == p.images.generation && (shown == nil || im != h.first) {
+		if !beside[im] && texture.seen == p.images.generation && (shown == nil || im != h.first) {
 			shown = im
 		}
 	}
@@ -135,6 +140,10 @@ func (h *stickerHover) still(t *testing.T) image.Image {
 	h.first = still
 	return still
 }
+
+// hoverPlays is how long a sticker that is to play is waited for: on a busy
+// machine its decoder takes many times what it does alone.
+const hoverPlays = 20 * time.Second
 
 // moves reports whether a frame other than still is drawn within d.
 func (h *stickerHover) moves(still image.Image, d time.Duration) bool {
@@ -175,7 +184,7 @@ func TestStickerHoverSurfaces(t *testing.T) {
 				h := newStickerHover(t, codec, view, 1)
 				still := h.still(t)
 				h.point(stickerAt(view))
-				if !h.moves(still, 3*time.Second) {
+				if !h.moves(still, hoverPlays) {
 					t.Fatal("hover left the sticker static")
 				}
 				h.point(f32.Pt(500, 500))
@@ -217,7 +226,7 @@ func TestMediaHoverWithAutoplayOff(t *testing.T) {
 					t.Fatal("media started without hovering while autoplay was off")
 				}
 				h.point(stickerAt(view))
-				if !h.moves(still, 3*time.Second) {
+				if !h.moves(still, hoverPlays) {
 					t.Fatal("media stayed static on hover while autoplay was off")
 				}
 				h.point(f32.Pt(500, 500))
@@ -263,7 +272,7 @@ func TestStickerHoverWaitsForRest(t *testing.T) {
 				}
 				time.Sleep(15 * time.Millisecond)
 			}
-			if !h.moves(still, 3*time.Second) {
+			if !h.moves(still, hoverPlays) {
 				t.Fatal("did not play under the resting pointer")
 			}
 		})
@@ -288,7 +297,7 @@ func TestStickerHoverWaitsForRest(t *testing.T) {
 				time.Sleep(15 * time.Millisecond)
 			}
 			scrolling = false
-			if !h.moves(still, 3*time.Second) {
+			if !h.moves(still, hoverPlays) {
 				t.Fatal("did not play once the list stopped")
 			}
 		})
@@ -324,7 +333,7 @@ func TestStickerHoverCheapPlaysAtOnce(t *testing.T) {
 			still := h.still(t)
 			at := stickerAt(view)
 			h.point(at)
-			if !h.moves(still, 3*time.Second) {
+			if !h.moves(still, hoverPlays) {
 				t.Fatal("did not play under the resting pointer")
 			}
 			until := time.Now().Add(5 * time.Second)

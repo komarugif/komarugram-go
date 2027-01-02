@@ -5,7 +5,6 @@ package ui
 import (
 	"image"
 	"strings"
-	"unicode/utf8"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -72,7 +71,7 @@ func loneEmoji(m model.Message) (emoji string, doc int64, ok bool) {
 	if len(m.Entities) > 1 {
 		return "", 0, false
 	}
-	if doc == 0 && !isEmoji(text) {
+	if doc == 0 && !model.IsEmoji(text) {
 		return "", 0, false
 	}
 	return text, doc, true
@@ -93,29 +92,6 @@ func singleGrapheme(s string) bool {
 	return n == 1
 }
 
-// isEmoji reports whether the grapheme g is an emoji: a pictograph, a
-// flag, a keycap, or a character asked to show as emoji (U+FE0F). Symbols
-// that are emoji only on request, such as © or a digit, are text without it.
-func isEmoji(g string) bool {
-	if strings.ContainsRune(g, 0xFE0F) || strings.ContainsRune(g, 0x20E3) {
-		return true
-	}
-	r, _ := utf8.DecodeRuneInString(g)
-	switch {
-	case r >= 0x1F000 && r <= 0x1FAFF: // pictographs, flags, emoticons
-		return true
-	case r >= 0x2600 && r <= 0x27BF: // ☀ ❤ ✅ and the like
-		return true
-	case r >= 0x2300 && r <= 0x23FF: // ⌚ ⏰ ⏳
-		return true
-	case r >= 0x2B00 && r <= 0x2BFF: // ⬛ ⭐
-		return true
-	case r == 0x3030 || r == 0x303D || r == 0x3297 || r == 0x3299:
-		return true
-	}
-	return false
-}
-
 // unwrappedBody draws m, a message without a bubble.
 func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, animate bool) layout.Dimensions {
 	// The closures read the message from the row: captured, m itself would
@@ -130,6 +106,13 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 	}
 	info := func(gtx layout.Context) layout.Dimensions { return infoPlate(gtx, *msg, l, p.sendState(gtx, *msg)) }
 	side := p.unwrappedSide(msg, join, l, r)
+	// A plain message has all of that over it, and its time too; the plate
+	// is for what else that line tells, where there is no name over it.
+	plain := p.bubbleless(msg)
+	timed := !plain || join&joinAbove != 0 && plainTold(msg)
+	if plain {
+		side = nil
+	}
 
 	// The picture, with its time over the corner for the account's own.
 	media := func(gtx layout.Context) layout.Dimensions {
@@ -140,7 +123,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		// A video message has it inside for anyone's, in the corner under
 		// the circle's right, as its duration is under its left, as
 		// Telegram Desktop puts it.
-		if !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID != 0 || plain || !msg.Outgoing && msg.Kind != model.MessageRound {
 			return dims
 		}
 		// Over a sticker or lone emoji the time shows only on hover, as
@@ -168,6 +151,11 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		// In the corner of a video message's square, as its duration is:
 		// the square keeps the circle off it (roundPad).
 		at := dims.Size.Sub(idims.Size)
+		if msg.Kind == model.MessageRound && !msg.Outgoing {
+			// The floating transcript button extends the row to the right
+			// of the square. Keep the time within the square.
+			at.X = dims.Size.Y - idims.Size.X
+		}
 		if msg.Kind != model.MessageRound {
 			at = at.Sub(image.Pt(gtx.Dp(4), gtx.Dp(4)))
 		}
@@ -178,6 +166,11 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 		return dims
 	}
 	column := []layout.FlexChild{layout.Rigid(media)}
+	if r.transcript != nil && r.transcript.expanded {
+		column = append(column, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.roundTranscript(gtx, r.transcript, msg, l)
+		}))
+	}
 	if len(msg.Reactions) > 0 {
 		column = append(column, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.reactions(gtx, r, *msg, animate)
@@ -200,7 +193,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 			top = side(gtx)
 		}
 		width, height := top.Size.X, top.Size.Y
-		if !msg.Outgoing && msg.Kind != model.MessageRound {
+		if msg.WelcomeID == 0 && timed && !msg.Outgoing && (plain || msg.Kind != model.MessageRound) {
 			imacro := op.Record(gtx.Ops)
 			idims := info(gtx)
 			icall := imacro.Stop()
@@ -250,7 +243,7 @@ func (p *chatPage) unwrappedSide(m *model.Message, join bubbleJoin, l localizati
 		var children []layout.FlexChild
 		if m.SenderName != "" && !m.Outgoing && join&joinAbove == 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutSenderLine(gtx, r, m, l)
+				return p.layoutSenderLine(gtx, r, m, m.SenderID, m.SenderName, l)
 			}), vspace(3))
 		}
 		if forward {
@@ -322,17 +315,30 @@ func (p *chatPage) largeEmoji(gtx layout.Context, m model.Message, animate bool)
 	})
 }
 
+// Video messages use the same dark backing for the two times and the
+// floating transcript control, even on a dark wallpaper.
+func videoPlateColors(gtx layout.Context) token.MatColorSet {
+	sc := scheme(gtx)
+	if isDark(gtx) {
+		return token.MatColorSet{Color: sc.SurfaceContainerHighest, OnColor: sc.Surface.OnColor}
+	}
+	return sc.InverseSurface
+}
+
 // infoPlate is the time of a message without a bubble, on a plate that
 // keeps it readable over any background, with its views, edit mark and the
 // mark of state.
 func infoPlate(gtx layout.Context, m model.Message, l localization.Catalog, state model.SendState) layout.Dimensions {
-	sc := scheme(gtx)
+	plate := scheme(gtx).InverseSurface
+	if m.Kind == model.MessageRound {
+		plate = videoPlateColors(gtx)
+	}
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return messageFooterIn(gtx, m, l, true, state, sc.InverseSurface.OnColor)
+		return messageFooterIn(gtx, m, l, true, state, plate.OnColor)
 	})
 	call := macro.Stop()
-	fillRounded(gtx, sc.InverseSurface.Color.SetOpacity(0.55), dims.Size, dims.Size.Y/2)
+	fillRounded(gtx, plate.Color.SetOpacity(0.55), dims.Size, dims.Size.Y/2)
 	call.Add(gtx.Ops)
 	return dims
 }

@@ -112,6 +112,9 @@ func (s *Store) ghostSettings() model.Ghost {
 // MarkRead implements model.GhostStore with messages.readHistory, or
 // channels.readHistory in a channel. Each message is read once.
 func (s *Store) MarkRead(chat int64, id model.MessageID, asked bool) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if id <= 0 {
 		return
 	}
@@ -121,7 +124,7 @@ func (s *Store) MarkRead(chat int64, id model.MessageID, asked bool) {
 	}
 	// The messages read before: those after them up to id are read now.
 	prev, unread := s.readUpTo(chat), 0
-	for _, ch := range s.FolderDialogs() {
+	for _, ch := range s.allDialogs() {
 		if ch.ID == chat {
 			prev, unread = max(prev, ch.ReadInbox), ch.Unread
 		}
@@ -332,6 +335,13 @@ func (s *Store) SendAction(chat int64, action model.ChatAction) {
 // in Saved Messages, a channel, a bot's chat, nor to a user offline for
 // longer than actionOfflineFor.
 func (s *Store) sendAction(chat int64, action model.ChatAction, progress int) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
+	s.dispatchAction(chat, action, progress)
+}
+
+func (s *Store) dispatchAction(chat int64, action model.ChatAction, progress int) {
 	gs := &s.ghost
 	now := time.Now()
 	key := actionKey{chat, action}
@@ -345,6 +355,15 @@ func (s *Store) sendAction(chat int64, action model.ChatAction, progress int) {
 	}
 	gs.acted[key] = now
 	gs.mu.Unlock()
+	if model.IsSecretDialog(chat) {
+		i := s.secretInbox.Load()
+		if enabled, online, _ := s.SecretStatus(); i != nil && enabled && online && action == model.ActionTyping {
+			s.goSend("private typing", func(ctx context.Context, api *tg.Client) error {
+				return i.SendTyping(ctx, model.SecretChatID(chat), api)
+			})
+		}
+		return
+	}
 	c := s.history
 	c.mu.Lock()
 	real, top := c.threadChat(chat)

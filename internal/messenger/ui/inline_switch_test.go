@@ -12,6 +12,7 @@ import (
 	"gio-mw/widget/scroll"
 
 	"gioui.org/f32"
+	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -231,6 +232,86 @@ func TestInlineRoundStrip(t *testing.T) {
 	}
 	if d.pending.Inline.Shown.Text != "" {
 		t.Fatal("the result label became part of the outgoing message")
+	}
+}
+
+// Enter sends the result the viewer shows, of a gallery and of the strip of
+// video messages, as the viewer's button does; not the Enter that opened the
+// viewer, however it is held.
+func TestInlineEnterSends(t *testing.T) {
+	press, release := key.Event{Name: key.NameReturn, State: key.Press}, key.Event{Name: key.NameReturn, State: key.Release}
+	for query, strip := range map[string]bool{"@gallery_bot q": false, "@demo_bot rounds": true} {
+		t.Run(query, func(t *testing.T) {
+			h := newWalletApp(t, image.Pt(1100, 900))
+			a := h.app
+			var router input.Router
+			frame := h.inlineFrame(&router)
+			draw := func() { frame(h.context()) }
+			keys := func(events ...event.Event) {
+				router.Queue(events...)
+				draw()
+				draw()
+			}
+			a.openSection(h.context(), folderSection(0, false))
+			a.open(chatPick{ID: 2})
+			draw()
+			c, v := a.history.composer, a.viewer
+			d := c.draft(2)
+			waitFor(t, "the message field to take the keyboard", draw, func() bool { return router.Source().Focused(&d.editor) })
+			d.editor.SetText(query)
+			waitFor(t, "results", draw, func() bool { return len(c.inline.rows) > 1 && c.inline.height.value == c.inline.height.target })
+			choose := func() {
+				t.Helper()
+				waitFor(t, "the message field to take the keyboard back", draw, func() bool { return !v.open && router.Source().Focused(&d.editor) })
+				for c.inline.selected < 0 || !c.inline.rows[c.inline.selected].mediaResult() || strip && c.inline.rows[c.inline.selected].result.ContentKind != model.MessageRound {
+					keys(key.Event{Name: key.NameDownArrow, State: key.Press})
+				}
+				keys(press)
+				if !v.open || v.inline == nil || (v.rounds != nil) != strip {
+					t.Fatal("Enter in the field did not open the viewer")
+				}
+			}
+			for name, held := range map[string][][]event.Event{
+				"let go":        {{release}},
+				"repeated once": {{press}, {release}},
+				"repeated":      {{press}, {press}, {press}, {release}},
+				// X11 tells a repeat as the key let go and pressed at once.
+				"repeated by X11": {{release, press}, {release, press}, {release}},
+			} {
+				choose()
+				for _, events := range held {
+					keys(events...)
+				}
+				if !v.open || d.sending {
+					t.Fatalf("the Enter that opened the viewer sent the result: %s", name)
+				}
+				keys(key.Event{Name: key.NameEscape, State: key.Press}, key.Event{Name: key.NameEscape, State: key.Release})
+				waitFor(t, "the viewer to close", draw, func() bool { return !v.open })
+			}
+			choose()
+			keys(release)
+			keys(key.Event{Name: key.NameRightArrow, State: key.Press})
+			// On another button Enter is that one's.
+			router.Source().Execute(key.FocusCmd{Tag: &v.close})
+			draw()
+			keys(press)
+			if d.sending {
+				t.Fatal("Enter on another button sent the result")
+			}
+			router.Source().Execute(key.FocusCmd{Tag: &v.keys})
+			draw()
+			shown := c.inline.rows[v.current-1]
+			keys(press)
+			if !v.open || d.sending {
+				t.Fatal("Enter sent the result before it was let go")
+			}
+			// One frame: the demo has sent it by the next.
+			router.Queue(release)
+			draw()
+			if v.open || d.pending == nil || d.pending.Inline == nil || d.pending.Inline.QueryID != shown.queryID || d.pending.Inline.ResultID != shown.result.ID {
+				t.Fatal("Enter did not send the result shown")
+			}
+		})
 	}
 }
 

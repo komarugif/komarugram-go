@@ -47,9 +47,15 @@ var imageFiles = fileFilter{"Images", []string{".jpg", ".jpeg", ".png", ".webp"}
 // one for the dark, as Telegram Desktop keeps a theme for the day and one
 // for the night.
 type chatsSettings struct {
-	themesHeight, wallpaperHeight heightTransition
-	chats                         func() preferences.ChatLook
-	setChats                      func(preferences.ChatLook) error
+	styleHeight, themesHeight, wallpaperHeight heightTransition
+	chats                                      func() preferences.ChatLook
+	setChats                                   func(preferences.ChatLook) error
+	// look is how messages are drawn, with bubbles or plain, and setLook
+	// changes it; nil where that is not chosen here.
+	look    func() preferences.Look
+	setLook func(preferences.Look)
+	// styles are the cards of the two.
+	styles [2]surface
 	// dark reports whether the application is dark; setDark makes it so,
 	// for a theme of the other kind.
 	dark    func() bool
@@ -111,6 +117,14 @@ func (s *chatsSettings) Update(gtx layout.Context) {
 		return
 	}
 	s.gallery.drain()
+	for i := range s.styles {
+		if s.styles[i].Clicked(gtx) && s.look != nil {
+			if look := s.look(); look.Plain != (i == stylePlain) {
+				look.Plain = i == stylePlain
+				s.setLook(look)
+			}
+		}
+	}
 	dark := s.dark()
 	for i, p := range chattheme.Presets {
 		if !s.presets[i].Clicked(gtx) {
@@ -172,15 +186,115 @@ func (s *chatsSettings) subtitle(l localization.Catalog) string {
 // Layout draws the cards of the themes and of the wallpaper.
 func (s *chatsSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	s.thumbs.Frame()
+	var cards []layout.FlexChild
+	if s.look != nil {
+		cards = append(cards, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return s.styleHeight.Card(gtx, func(gtx layout.Context) layout.Dimensions { return s.layoutStyles(gtx, l) }, defaultCardPadding)
+		}), vspace(12))
+	}
+	cards = append(cards, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return s.themesHeight.Card(gtx, func(gtx layout.Context) layout.Dimensions { return s.layoutThemes(gtx, l) }, defaultCardPadding)
+	}))
+	if s.look == nil || !s.look().Plain {
+		// Plain messages lie on a page of one color, not on a wallpaper.
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return s.wallpaperHeight.Card(gtx, func(gtx layout.Context) layout.Dimensions { return s.layoutWallpaper(gtx, l) }, defaultCardPadding)
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, cards...)
+}
+
+// The styles of messages, by their cards: others' plain, or all in bubbles.
+const (
+	stylePlain = iota
+	styleBubbles
+)
+
+const (
+	styleCardWidth  unit.Dp = 132
+	styleCardHeight unit.Dp = 84
+)
+
+// layoutStyles draws the choice between plain messages and bubbles, as the
+// two cards at the top of Telegram Desktop's Chat Settings, and what
+// changing it costs.
+func (s *chatsSettings) layoutStyles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	chosen := styleBubbles
+	if s.look().Plain {
+		chosen = stylePlain
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.themesHeight.Card(gtx, func(gtx layout.Context) layout.Dimensions { return s.layoutThemes(gtx, l) }, defaultCardPadding)
+			return label(gtx, l.T("chats.style"), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return s.wallpaperHeight.Card(gtx, func(gtx layout.Context) layout.Dimensions { return s.layoutWallpaper(gtx, l) }, defaultCardPadding)
+			gap, titleH := gtx.Dp(12), gtx.Dp(26)
+			w := min(gtx.Dp(styleCardWidth), (gtx.Constraints.Max.X-gap)/2)
+			h := w * gtx.Dp(styleCardHeight) / gtx.Dp(styleCardWidth)
+			for i, title := range [...]string{stylePlain: l.T("chats.style_plain"), styleBubbles: l.T("chats.style_bubbles")} {
+				offset(gtx, image.Pt(i*(w+gap), 0), func(gtx layout.Context) layout.Dimensions {
+					size, radius := image.Pt(w, h), gtx.Dp(12)
+					stylePreview(gtx, size, radius, i == styleBubbles)
+					outline(gtx, size, radius, i == chosen)
+					s.styles[i].Layout(gtx, image.Pt(w, h+titleH), surfaceStyle{radius: radius, content: sc.Surface.OnColor,
+						button: title, role: semantic.RadioButton, checkable: true, selected: i == chosen}, nil)
+					return offset(gtx, image.Pt(0, h+gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints = layout.Exact(image.Pt(w, titleH-gtx.Dp(6)))
+						col := sc.SurfaceVariant.OnColor
+						if i == chosen {
+							col = sc.Primary.Color
+						}
+						return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return centeredLabel(gtx, title, token.TypestyleLabelMedium, col, 1)
+						})
+					})
+				})
+			}
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h+titleH)}
+		}),
+		vspace(12),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("chats.style_hint"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 		}),
 	)
+}
+
+// stylePreview draws two messages of somebody in a card of size, as lines of
+// text beside an avatar, in bubbles or on the card itself.
+func stylePreview(gtx layout.Context, size image.Point, radius int, bubbles bool) {
+	sc := scheme(gtx)
+	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+	fillRect(gtx, sc.SurfaceContainerHigh, size)
+	line := sc.Surface.OnColor.SetOpacity(.3)
+	unit := size.Y / 14
+	dot, left := 3*unit, 2*unit
+	x := left + dot + unit
+	for i, lengths := range [][2]float32{{.9, .55}, {.7, .85}} {
+		y := (1 + i*6) * unit
+		y += unit / 2
+		wide := float32(size.X - x - 2*unit)
+		if bubbles {
+			bubble := image.Pt(int(wide*max(lengths[0], lengths[1]))+2*unit, 5*unit)
+			offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, sc.Surface.Color, bubble, unit+unit/2)
+				return layout.Dimensions{}
+			})
+			wide -= float32(2 * unit)
+		}
+		at := y + unit
+		offset(gtx, image.Pt(left, at), func(gtx layout.Context) layout.Dimensions {
+			fillRounded(gtx, sc.Primary.Color.SetOpacity(.6), image.Pt(dot, dot), dot/2)
+			return layout.Dimensions{}
+		})
+		for k, n := range lengths {
+			offset(gtx, image.Pt(x+unit, at+k*2*unit), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, line, image.Pt(int(wide*n), unit), unit/2)
+				return layout.Dimensions{}
+			})
+		}
+	}
 }
 
 const (

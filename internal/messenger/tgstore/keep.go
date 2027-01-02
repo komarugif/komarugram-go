@@ -11,6 +11,7 @@ import (
 
 // SetKeep implements model.KeepStore.
 func (s *Store) SetKeep(k model.Keep) {
+	s.keepSettings.Store(&k)
 	if cache := s.Cache(); cache != nil {
 		changed := cache.KeepsDeleted() != k.Deleted
 		cache.SetKeep(k.Deleted, k.Edits)
@@ -65,6 +66,8 @@ func (s *Store) deleteFromUpdate(ctx context.Context, chat int64, ids []int) (ma
 	if cache == nil || !cache.KeepsDeleted() {
 		return s.deleteMessages(ctx, chat, ids)
 	}
+	// What is kept of a message deleted is not pinned.
+	s.unpinDeleted(ctx, chat, ids)
 	c.apply.Lock()
 	kept, err := cache.MarkDeleted(ctx, chat, ids, s.isBotChat)
 	err = s.unkept("keep deleted messages", err)

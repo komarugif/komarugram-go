@@ -302,6 +302,7 @@ func (v *sessionsView) layoutDialog(gtx layout.Context, l localization.Catalog) 
 	if s.Official {
 		yes = l.T("sessions.yes")
 	}
+	v.dialog.confirms(&v.done.click)
 	v.dialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {

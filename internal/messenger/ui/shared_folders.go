@@ -217,6 +217,10 @@ func (v *sharedFoldersView) apply(a *App, keep bool) {
 		}
 	}
 	source, f, leave := v.source, d.folder, d.leave
+	if leave && a.removeFolder(f, ids, func(ctx context.Context) error { return source.LeaveSharedFolder(ctx, f, ids) }) {
+		d.modal.Close()
+		return
+	}
 	afterRemoval := a.afterFolderRemoval()
 	d.run(true, func(ctx context.Context) sharedFolderResult {
 		if leave {
@@ -298,6 +302,7 @@ func (v *sharedFoldersView) layout(gtx layout.Context, a *App, l localization.Ca
 			v.apply(a, false)
 		}
 	}
+	d.modal.confirms(&d.keep.click, &d.accept.click)
 	if !d.modal.Layout(gtx, d.mutating, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(450))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions { return d.content(gtx, a, l) }, 16)

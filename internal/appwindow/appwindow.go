@@ -26,6 +26,7 @@ import (
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/app"
 	"gioui.org/io/event"
@@ -110,8 +111,10 @@ type Window struct {
 	Motion *motion.Settings
 	// Appearance follows the system color scheme; the window redraws when
 	// it changes.
-	Appearance  *appearance.Monitor
-	fullscreen  bool
+	Appearance *appearance.Monitor
+	fullscreen bool
+	// keys moves the keyboard over what the window shows, with the arrows.
+	keys        keynav.Nav
 	pendingSize app.Option
 	profileName string
 	titleMu     sync.Mutex
@@ -919,12 +922,16 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 					demoPanicked = true
 					panic("demo panic (-demo-panic)")
 				}
-				content.Update(gtx)
-				if trace != nil {
-					frame.Update = time.Since(phase)
-					phase = time.Now()
-				}
-				content.Layout(gtx)
+				// Around Update as well: a search field takes the arrows
+				// there, which are for the rows under it.
+				keynav.Layout(gtx, &w.keys, func(gtx layout.Context) {
+					content.Update(gtx)
+					if trace != nil {
+						frame.Update = time.Since(phase)
+						phase = time.Now()
+					}
+					content.Layout(gtx)
+				})
 			}); p != nil {
 				// A panic leaves clip/transform stacks unbalanced and the frame
 				// half recorded, so it is dropped as a whole.

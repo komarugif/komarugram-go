@@ -20,6 +20,39 @@ platforms' own behaviour.
   (`mockstore.Store.UseStickers`). They are read from the repository, not built
   in: run the demo from its root, or there is no such chat, as in a browser and
   on Android.
+- Shaped video messages, which Telegram's servers keep off for now:
+  `-demo -demo-quiet -demo-open round-shapes` shows a heart, a hexagon, a
+  squircle and one that changes its shape every four seconds as it plays.
+- To test group message prices in `-demo -demo-quiet`, open Manage Group →
+  Permissions. «Команда разработки» starts free. «Клуб Go: обсуждения»
+  starts at 25 Stars. Set a price between slider stops, cancel or save,
+  reopen and disable the charge. Basic groups have no price switch.
+  The demo never charges Stars.
+- In `-demo -demo-quiet`, open the management page of «Команда разработки»
+  or Material Design. Scroll to Add Group or Add Channel to a Community.
+  Create a community, choose visibility and open it from the linked row.
+  Add a second chat, try Show as One Chat, then remove the link. Deleting
+  a community should leave the chats in the list. «Сообщество Go» has
+  two incoming suggestions and an editable admin. «Фотоклуб» requires
+  approval and leaves a proposed chat unlinked. Run `cmd/render-all`
+  with `-only '^community-manage$'` for the phone screens.
+- In `-demo -demo-quiet`, open the menu of someone else's message in «Команда
+  разработки» and choose Delete for the dialog of a group's admin. Restricted
+  or banned, Анна appears in Manage Group → Permissions. The demo keeps no
+  names under reactions: deleting hers takes one of each.
+- `-demo -demo-open ephemeral` opens a cycling group with two public
+  messages and a private bot exchange. Send `/ticket`, press the button
+  below the answer, then try Reply and Delete. The chat list should keep
+  the public preview. The demo accepts text replies and simulates reports.
+- `-demo -demo-open gigagroup` opens a supergroup with 199,500 members
+  as its owner. In Manage Group → Permissions, choose Broadcast group
+  to try the conversion. Two more chats in the list show the result as
+  an admin and as a member. Restart the demo to undo the conversion.
+- In `-demo`, open «Клуб Go: обсуждения» → Manage Group → Appearance.
+  This forum has level 10. Try a profile pattern, an emoji status, a
+  wallpaper and the `DemoEmoji` pack. Open a topic and use the group tab
+  next to recent emoji. In «Команда разработки» (level 0), locked options
+  open the group boost link instead.
 - **Files of your own in the demo:** `-demo-dir DIR` (or
   `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
   read where they are, nothing built in. They are the messages of a chat named

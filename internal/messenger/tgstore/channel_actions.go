@@ -32,7 +32,7 @@ func (s *Store) DirectMessages(ctx context.Context, chat int64) (model.Chat, err
 	if peer.Kind != "channel" {
 		return model.Chat{}, errors.New("not a channel")
 	}
-	full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 	if err != nil {
 		return model.Chat{}, err
 	}

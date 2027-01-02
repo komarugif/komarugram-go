@@ -4,6 +4,7 @@ package ui
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"gio-mw/wdk"
 	"gio-mw/widget/scroll"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -24,6 +26,7 @@ import (
 // The floating player borrows the playing message's decoder and clock.
 // Its corner survives scrolling back to the row and playing another round.
 type floatingRound struct {
+	outline      roundOutline
 	key          model.MessageKey
 	left, bottom bool
 	at, grab     image.Point
@@ -107,11 +110,18 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 		// through no layer.
 		defer paint.PushOpacity(gtx.Ops, opacity).Pop()
 	}
-	drawShadow(gtx, rect, d/2, menuShadow)
+	outline := outlineAt(m.Media, state.frameAt, state.timescale)
+	f.outline = outline
+	if outline == (roundOutline{}) {
+		drawShadow(gtx, rect, d/2, menuShadow)
+	} else {
+		paint.FillShape(gtx.Ops, color.NRGBA{A: 52}, outline.mask(gtx.Ops, rect.Add(image.Pt(0, gtx.Dp(2)))))
+	}
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: rect.Size()}.Push(gtx.Ops).Pop()
-		p.roundFrame(gtx, rect.Size(), im, hole, true, f, l)
-		roundProgress(gtx, d, float32(gtx.Dp(3)), float32(gtx.Dp(3)), state.progress)
+		p.roundFrame(gtx, rect.Size(), outline, im, hole, true, func() {
+			roundProgress(gtx, outline, d, float32(gtx.Dp(3)), float32(gtx.Dp(3)), state.progress)
+		}, f, l)
 		if f.dragging {
 			pointer.CursorGrabbing.Add(gtx.Ops)
 		}
@@ -143,6 +153,13 @@ func (f *floatingRound) input(gtx layout.Context, p *chatPage, m model.Message, 
 			p.list.ScrollBy(gtx, scroll.Distance(gtx.Metric, e).Y)
 			gtx.Execute(op.InvalidateCmd{})
 		case pointer.Press:
+			// Gio hit-tests a path by its bounds. Ignore the space outside
+			// the visible frame, including the notch above a heart.
+			half := float32(d) / 2
+			delta := e.Position.Sub(f32.Pt(half, half))
+			if math.Hypot(float64(delta.X), float64(delta.Y)) > float64(f.outline.radius(half, roundAngle(delta))) {
+				continue
+			}
 			if e.Buttons != pointer.ButtonPrimary && e.Buttons != pointer.ButtonTertiary && e.Source != pointer.Touch {
 				continue
 			}

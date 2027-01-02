@@ -31,7 +31,10 @@ func (a *articleDraw) measure(gtx layout.Context, leaf int, max image.Point) ima
 	start := len(a.r.text.fragments)
 	macro := op.Record(gtx.Ops)
 	gtx.Constraints = layout.Constraints{Max: max}
-	dims := a.p.textFlow(gtx, a.r, &a.doc.leaves[leaf], image.Point{}, a.animate)
+	sizing := a.p.sizing
+	a.p.sizing = true
+	dims := a.p.drawFlow(gtx, a.r, &a.doc.leaves[leaf], image.Point{}, false)
+	a.p.sizing = sizing
 	macro.Stop()
 	// A word wider than max runs past it, and the size does not say so:
 	// the lines of text do.
@@ -74,7 +77,7 @@ func (a *articleDraw) table(gtx layout.Context, b *articleBlock, origin image.Po
 	padX, padY := gtx.Dp(8), gtx.Dp(6)
 	ty := wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleBodyLarge]
 	line := gtx.Sp(ty.LineHeight)
-	columns := a.columnWidths(gtx, b, places, width, padX)
+	columns := a.columns(gtx, b, places, width, padX)
 	left := make([]int, len(columns)+1)
 	for i, w := range columns {
 		left[i+1] = left[i] + w
@@ -83,14 +86,13 @@ func (a *articleDraw) table(gtx layout.Context, b *articleBlock, origin image.Po
 	// A table wider than the article scrolls sideways under its view.
 	scroll := a.r.articleState.tableScroll(b.id)
 	shift := scroll.update(gtx, max(0, tableWidth-width), width)
-	// Each cell is laid out where it starts, then moved to its row once
-	// the heights of the rows are known.
+	// The cells' sizes make the rows' heights, and those tell where each
+	// cell is drawn.
 	type laid struct {
-		place          tablePlace
-		cell           articleCell
-		call           op.CallOp
-		size           image.Point
-		first, through int
+		place tablePlace
+		cell  articleCell
+		inner layout.Context
+		size  image.Point
 	}
 	var cells []laid
 	heights := make([]int, len(b.rows))
@@ -103,13 +105,10 @@ func (a *articleDraw) table(gtx layout.Context, b *articleBlock, origin image.Po
 			w := left[min(p.column+p.colspan, len(columns))] - left[min(p.column, len(columns))]
 			inner := gtx
 			inner.Constraints = layout.Constraints{Max: image.Pt(max(1, w-2*padX), gtx.Constraints.Max.Y)}
-			first := len(a.r.text.fragments)
-			macro := op.Record(gtx.Ops)
-			dims := a.flow(inner, cell.leaf, origin.Add(image.Pt(left[min(p.column, len(columns))]+padX, 0)))
-			call := macro.Stop()
-			cells = append(cells, laid{place: p, cell: cell, call: call, size: dims.Size, first: first, through: len(a.r.text.fragments)})
+			size := a.extent(inner, cell.leaf)
+			cells = append(cells, laid{place: p, cell: cell, inner: inner, size: size})
 			if p.rowspan == 1 {
-				heights[i] = max(heights[i], dims.Size.Y+2*padY)
+				heights[i] = max(heights[i], size.Y+2*padY)
 			}
 		}
 	}
@@ -169,19 +168,9 @@ func (a *articleDraw) table(gtx layout.Context, b *articleBlock, origin image.Po
 				dy = rect.Dy() - padY - c.size.Y
 			}
 			at := image.Pt(rect.Min.X+padX, rect.Min.Y+dy)
-			offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-				c.call.Add(gtx.Ops)
-				return layout.Dimensions{}
+			offset(c.inner, at, func(gtx layout.Context) layout.Dimensions {
+				return a.flow(gtx, c.cell.leaf, origin.Add(image.Pt(at.X-shift, y+at.Y)))
 			})
-			// The cell was laid out at the top of the table.
-			for i := c.first; i < c.through; i++ {
-				f := &a.r.text.fragments[i]
-				d := image.Pt(-shift, y+at.Y)
-				f.Bounds = f.Bounds.Add(d)
-				for j := range f.Clusters {
-					f.Clusters[j].Bounds = f.Clusters[j].Bounds.Add(d)
-				}
-			}
 		}
 		if b.bordered {
 			border := max(gtx.Dp(1), 1)

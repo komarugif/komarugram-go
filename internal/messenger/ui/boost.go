@@ -420,6 +420,7 @@ func (d *boostDialog) layout(gtx layout.Context, l localization.Catalog) {
 	if d.ask.modal.Shown() {
 		under = gtx.Disabled()
 	}
+	d.modal.confirms(&d.give.click, &d.retry.click)
 	shown := d.modal.Layout(under, d.giving, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(boostWidth)), min(gtx.Constraints.Max.Y, gtx.Dp(boostHeight)))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}
@@ -517,6 +518,16 @@ func (d *boostDialog) body(gtx layout.Context, l localization.Catalog) layout.Di
 func (d *boostDialog) title(l localization.Catalog) string {
 	switch {
 	case d.need != nil:
+		if d.chat.Kind == model.KindGroup {
+			switch d.need.kind {
+			case needColor:
+				return l.T("manage.profileColor")
+			case needWallpaper:
+				return l.T("manage_group.wallpaper")
+			case needEmojiPack:
+				return l.T("manage_group.emojiSet")
+			}
+		}
 		return l.T("boost.need." + d.need.key())
 	case d.status.Mine > 0:
 		return l.Format("boost.you", map[string]string{"channel": l.ChatTitle(d.chat)})
@@ -532,6 +543,9 @@ func (d *boostDialog) about(l localization.Catalog) string {
 	s := d.status
 	switch n := d.lifting(); {
 	case d.need != nil:
+		if d.chat.Kind == model.KindGroup {
+			return levelText(l, d.need.level) + "\n\n" + l.T("boost.link_about_group")
+		}
 		return d.need.text(l) + "\n\n" + l.T("boost.need.ask")
 	case n > 1:
 		return l.Count("boost.lift_many", n, nil)
@@ -616,10 +630,11 @@ const (
 	needWallpaper
 	needReactions
 	needTranslation
+	needEmojiPack
 )
 
 func (n boostNeed) key() string {
-	return [...]string{"color", "icon", "status", "wallpaper", "reactions", "translation"}[n.kind]
+	return [...]string{"color", "icon", "status", "wallpaper", "reactions", "translation", "emojiPack"}[n.kind]
 }
 
 func (n boostNeed) text(l localization.Catalog) string {
@@ -840,6 +855,7 @@ func (a *boostAsk) layout(gtx layout.Context, l localization.Catalog, chat model
 		words = l.Format("boost.reassign_text", map[string]string{"channel": "**" + l.ChatTitle(chat) + "**"})
 		confirm = l.T("boost.reassign")
 	}
+	a.modal.confirms(&a.confirm.click)
 	a.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(400)), min(gtx.Constraints.Max.Y, gtx.Dp(560)))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}

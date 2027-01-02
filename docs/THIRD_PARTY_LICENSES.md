@@ -70,7 +70,11 @@ The Go modules linked into `messenger`, `cli` and `kitchen`, as `go version -m` 
 | `avcdec.wasm`, downloaded at run time: FFmpeg's H.264 and MPEG-4 Part 2 decoders ([libavcodec-wasm](https://github.com/komarugif/libavcodec-wasm)) | LGPL-2.1-or-later |
 | `aacdec.wasm`, downloaded at run time: the Fraunhofer FDK AAC decoder ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)) | Fraunhofer FDK AAC license, no patent grant |
 | `langid.wasm`, downloaded at run time: [fastText](https://github.com/facebookresearch/fastText)'s prediction with its language identification model `lid.176.ftz` by Facebook (now Meta), trained on data from Wikipedia, Tatoeba and SETimes ([fasttext-wasm](https://github.com/komarugif/fasttext-wasm); its `NOTICE`), with WASI libc, LLVM's libc++ and libc++abi | MIT (fastText); CC BY-SA 3.0 (the model); MIT, Apache-2.0 WITH LLVM-exception (libc, libc++) |
+| `tinyasr.wasm`, downloaded at run time: [tinyasr](https://github.com/dkaraush/tinyasr), speech recognition, and its models, which the user downloads from [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR), trained on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0); with them [Silero VAD](https://github.com/snakers4/silero-vad) | Apache-2.0 (the module and the models); MIT (Silero VAD) |
+| `tinytranslate.wasm`, downloaded at run time: [tinytranslate](https://github.com/dkaraush/tinytranslate), machine translation, and its models, which the user downloads from the same repository; trained with Tencent Hy-MT3 and Qwen3.8 on FineWeb, FineWeb2, HPLT, Wikipedia, Aya and OpenAssistant, as its README tells | Apache-2.0 (the module and the models) |
 | FFmpeg and ffprobe for the tests, downloaded by `cmd/test-full` when the system has none, into the cache directory's `komarugram-go-test`, never shipped nor run by the client: the static GPL builds of [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (release `latest`, the n9.1 line), with x264, libvpx, Opus and the other libraries they link | GPL-3.0-or-later (the build as a whole); the libraries' own licenses |
+| The Ukrainian country names in `internal/messenger/localization/languages/uk.strings` and emoji search data in `internal/messenger/ui/emoji_keywords.go` from [Unicode CLDR 46](https://github.com/unicode-org/cldr/tree/release-46/common) | © 2004–2024 Unicode, Inc. [Unicode License v3](#unicode-license-v3) |
+| The shared Telegram texts in `internal/messenger/localization/languages/uk.strings` from the [Ukrainian Telegram Desktop translation](https://translations.telegram.org/uk/tdesktop) | Telegram translation contributors, no separate license stated on the translation page |
 | `internal/messenger/langnames/names.zst`, embedded: names of languages from the [Unicode CLDR](https://cldr.unicode.org/) 32, as `golang.org/x/text/language/display` keeps them, taken out by `cmd/language-names` | Unicode License (CLDR); BSD-3-Clause (x/text) |
 | Claude's mascot, scenes downloaded when the settings' About section opens, from [clawd-animations](https://github.com/komarugif/clawd-animations): extracted from [Wale-Durojaye Ayotomiwa](https://ayotomcs.me/claude-mascot)'s reconstruction of its animations; played by `pkg/rectanim`, not in this repository nor the program | © Anthropic, the character and the brand; the reconstruction its author's. No license stated; removed with that repository on request |
 | The lists of the badges beside names (`internal/messenger/peerbadges`), downloaded every hour, each unless the settings hide its badges (the arrows and the faces apart), and kept in the settings' directory (in a browser, through the relay of the page's server, `cmd/web-build`): of the developers and supporters of exteraGram and AyuGram (`update.ayugram.one/rc/current/desktop2`, then `api.exteragram.app/api/v1/profiles/compact`) and of KomaruGram (`badges.txt`, `donates.txt`, `statuses.txt` of a [gist](https://gist.github.com/svatoshgpt/300f51e5b67854aa23ab5b592bca0aa8) of svatoshgpt). Only ids, colors, the emoji statuses' custom emoji or emoji sets, and their texts are read. The marks are not in the repository nor drawn by the client: the Premium star, the Komaru faces and the arrow are custom emoji of Telegram's sets [TgAndroidIcons](https://t.me/addemoji/TgAndroidIcons), [KomaruGramAdaptive](https://t.me/addemoji/KomaruGramAdaptive) and [ExteraArrowAdaptive](https://t.me/addemoji/ExteraArrowAdaptive), loaded through the account; nothing is drawn until they are; only the sparkles around a face are drawn by the client | Data of those projects, no license stated |
@@ -111,3 +115,49 @@ Fetched by `.github/workflows/android.yml`, and part of the APK.
 | Component | License |
 |---|---|
 | `wasm_exec.js`, copied by `cmd/web-build` from the Go toolchain (`$(go env GOROOT)/lib/wasm`) into the page it builds; it runs the client's WebAssembly | BSD-3-Clause (Go) |
+
+## Unicode License v3
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 2004-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+```

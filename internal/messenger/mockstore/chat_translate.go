@@ -11,7 +11,7 @@ import (
 
 // TranslateMessages has no translator in the demo: it marks each text
 // with the language asked, as TranslateNewsPosts does.
-func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string) ([]model.TranslatedText, error) {
+func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string, fromNews bool) ([]model.TranslatedText, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -65,7 +65,10 @@ func (s *pinnedStore) PinnedMessages(int64) []model.MessageID {
 	}
 	return s.ids
 }
-func (s *pinnedStore) HidePinned(int64) { s.hidden = true }
+func (s *pinnedStore) HidePinned(int64) func() {
+	s.hidden = true
+	return func() { s.hidden = false }
+}
 
 // The bar shows the latest pinned message above the history's bottom; a
 // click goes to it and shows the one before, and after the oldest the

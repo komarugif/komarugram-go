@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/wdk/block"
+	"gio-mw/wdk/keynav"
 	"image"
 	"image/color"
 
@@ -32,6 +33,7 @@ const (
 type widgetStyle[T comparable] struct {
 	*Radios[T]
 	rLabels       map[T]string
+	rDescriptions map[T]string
 	rDisplayState map[T]*widgetState
 	rKind         Kind
 	rTheme        *Theme
@@ -46,37 +48,22 @@ func (w *widgetStyle[T]) layout(gtx layout.Context) layout.Dimensions {
 				return w.layoutClickable(gtx, value, func(gtx layout.Context) layout.Dimensions {
 					return w.layoutButton(gtx, value)
 				})
-			case LeadingKind:
-				// The whole row (icon and label) is clickable, not just the icon.
+			case LeadingKind, TrailingKind:
 				return w.layoutClickable(gtx, value, func(gtx layout.Context) layout.Dimensions {
-					return block.Line{
-						Axis:     block.AxisHorizontal,
-						Overflow: block.OverflowClip,
-					}.Layout(gtx,
-						block.NewSegment(func(gtx layout.Context) layout.Dimensions {
-							return w.layoutButton(gtx, value)
-						}).AlignMiddle(),
-						block.NewFlexSegment(func(gtx layout.Context) layout.Dimensions {
-							label := w.rLabels[value]
-							return w.layoutLabel(gtx, label)
-						}).AlignMiddle(),
-					)
-				})
-			case TrailingKind:
-				// The whole row (label and icon) is clickable, not just the icon.
-				return w.layoutClickable(gtx, value, func(gtx layout.Context) layout.Dimensions {
-					return block.Line{
-						Axis:     block.AxisHorizontal,
-						Overflow: block.OverflowClip,
-					}.Layout(gtx,
-						block.NewFlexSegment(func(gtx layout.Context) layout.Dimensions {
-							label := w.rLabels[value]
-							return w.layoutLabel(gtx, label)
-						}).AlignMiddle(),
-						block.NewSegment(func(gtx layout.Context) layout.Dimensions {
-							return w.layoutButton(gtx, value)
-						}).AlignMiddle(),
-					)
+					icon := block.NewSegment(func(gtx layout.Context) layout.Dimensions {
+						return w.layoutButton(gtx, value)
+					}).AlignMiddle()
+					label := block.NewFlexSegment(func(gtx layout.Context) layout.Dimensions {
+						return w.layoutLabel(gtx, value)
+					}).AlignMiddle()
+					if w.rDescriptions[value] != "" {
+						label = label.AlignBaseline()
+					}
+					line := block.Line{Axis: block.AxisHorizontal, Overflow: block.OverflowClip}
+					if w.rKind == TrailingKind {
+						return line.Layout(gtx, label, icon)
+					}
+					return line.Layout(gtx, icon, label)
 				})
 			default:
 				panic("radio.Radios: invalid radio.Kind value")
@@ -89,20 +76,44 @@ func (w *widgetStyle[T]) layout(gtx layout.Context) layout.Dimensions {
 	}.Layout(gtx, radioButtons...)
 }
 
-func (w *widgetStyle[T]) layoutLabel(gtx layout.Context, label string) layout.Dimensions {
-	p := block.UniformPadding(unit.Dp(4))
-	return p.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		lStyle := wdk.LabelStyle{
-			Typestyle: token.TypestyleBodyLarge,
+func (w *widgetStyle[T]) layoutLabel(gtx layout.Context, value T) layout.Dimensions {
+	return block.UniformPadding(4).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		style := wdk.LabelStyle{Typestyle: token.TypestyleBodyLarge}
+		description := w.rDescriptions[value]
+		if description == "" {
+			return wdk.LayoutLabel(gtx, style, w.rLabels[value])
 		}
-		return wdk.LayoutLabel(gtx, lStyle, label)
+		theme := wdk.GetMaterialTheme(gtx)
+		var titleCenter int
+		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				d := wdk.LayoutLabel(gtx, style, w.rLabels[value])
+				// The first baseline stays put when the title wraps.
+				// The optical center of mixed-case text sits about
+				// 0.3 em above that baseline.
+				titleCenter = d.Size.Y - d.Baseline - gtx.Sp(theme.Typescale[style.Typestyle].Size*0.3)
+				return d
+			}),
+			layout.Rigid(layout.Spacer{Height: 2}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return wdk.LayoutLabel(gtx, wdk.LabelStyle{
+					Typestyle: token.TypestyleBodySmall,
+					Color:     theme.Scheme.Outline,
+				}, description)
+			}),
+		)
+		dims.Baseline = dims.Size.Y - titleCenter
+		return dims
 	})
 }
 
 // layoutClickable makes the area of content clickable for the radio button of value.
 // Disabled radio buttons receive no input.
 func (w *widgetStyle[T]) layoutClickable(gtx layout.Context, value T, content layout.Widget) layout.Dimensions {
-	desc := wdk.Semantic{Class: semantic.RadioButton, Label: w.rLabels[value], Checkable: true, Selected: w.Radios.value == value}
+	desc := wdk.Semantic{
+		Class: semantic.RadioButton, Label: w.rLabels[value], Description: w.rDescriptions[value],
+		Checkable: true, Selected: w.Radios.value == value,
+	}
 	if w.Radios.disabled[value] {
 		return desc.Layout(gtx, false, content)
 	}
@@ -110,10 +121,12 @@ func (w *widgetStyle[T]) layoutClickable(gtx layout.Context, value T, content la
 	if state == hovered || state == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return w.Radios.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := w.Radios.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		desc.Add(gtx.Ops)
 		return content(gtx)
 	})
+	keynav.Add(gtx, w.Radios.clickable[value], dims.Size, w.Radios.value == value)
+	return dims
 }
 
 // layoutButton draws the radio button icon. Input is handled by layoutClickable.
@@ -146,7 +159,7 @@ func (w *widgetStyle[T]) layoutButtonContents(gtx layout.Context, value T, state
 
 	w.drawButtonStateLayer(gtx, value, anim, state, selected)
 
-	if state == focused {
+	if state != disabled && keynav.On(gtx, w.Radios.clickable[value]) {
 		transformStack := op.Offset(image.Pt(focusOffset, focusOffset)).Push(gtx.Ops)
 		outlinePathSpec := clip.Ellipse{
 			Max: image.Point{X: focusStrokeSize, Y: focusStrokeSize},
@@ -288,7 +301,7 @@ func (w *widgetStyle[T]) getButtonState(gtx layout.Context, value T) widgetState
 		return pressed
 	} else if w.Radios.clickable[value].Hovered() {
 		return hovered
-	} else if gtx.Focused(w.Radios.clickable[value]) {
+	} else if keynav.On(gtx, w.Radios.clickable[value]) {
 		return focused
 	}
 	return enabled

@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // onlineRefresh is how often a group's members online are asked again
@@ -42,6 +43,15 @@ func (p *chatPage) chatStatusLine(gtx layout.Context, c model.Chat, full bool, l
 		return p.chatStatusOnline(c, gtx.Now, l), false
 	}
 	source.RefreshPresence(c.ID)
+	return cachedPresenceLine(gtx, source, c, full, l)
+}
+
+// Lists already receive users and status updates from Telegram. Drawing a
+// page should not start a separate users.getUsers request for every row.
+func cachedPresenceLine(gtx layout.Context, source model.PresenceSource, c model.Chat, full bool, l localization.Catalog) (string, bool) {
+	if c.Kind != model.KindUser || source == nil || calmOf(gtx)&calmOnline != 0 {
+		return chatStatus(c, l), false
+	}
 	presence, known := source.Presence(c.ID)
 	if !known {
 		return chatStatus(c, l), false
@@ -105,6 +115,6 @@ func (p *chatPage) chatStatusOnline(c model.Chat, now time.Time, l localization.
 	if o.count <= 1 {
 		return status
 	}
-	online := l.Count("status.online", o.count, map[string]string{"count": groupDigits(o.count)})
+	online := l.Count("status.online", o.count, map[string]string{"count": settingrules.GroupDigits(o.count)})
 	return l.Format("status.members_online", map[string]string{"members_count": status, "online_count": online})
 }

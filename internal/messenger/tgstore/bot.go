@@ -20,13 +20,37 @@ func (s *Store) PressButton(ctx context.Context, key model.MessageKey, data []by
 	c := s.history
 	c.mu.Lock()
 	api := c.api
-	chat, _ := c.threadChat(key.ChatID)
+	chat, top := c.threadChat(key.ChatID)
 	peer := c.peers[chat]
+	var privateID int
+	if key.MessageID < 0 {
+		if e := c.ephemeralRow(chat, key.MessageID); e != nil {
+			privateID = e.id
+			if top == 0 {
+				top = e.top
+			}
+			if top > model.GeneralTopic && !e.message.Outgoing {
+				if c.ephemeral.callbackTopic == nil {
+					c.ephemeral.callbackTopic = make(map[callbackOrigin]int)
+				}
+				c.ephemeral.callbackTopic[callbackOrigin{chat, e.message.SenderID}] = top
+			}
+		}
+	}
 	c.mu.Unlock()
 	if api == nil || peer.ID == 0 {
 		return model.BotAnswer{}, errNotConnected
 	}
-	res, err := api.MessagesGetBotCallbackAnswer(ctx, &tg.MessagesGetBotCallbackAnswerRequest{Peer: peer.input(), MsgID: int(key.MessageID), Data: data})
+	var res *tg.MessagesBotCallbackAnswer
+	var err error
+	if key.MessageID < 0 {
+		if privateID == 0 {
+			return model.BotAnswer{}, model.ErrEphemeralGone
+		}
+		res, err = api.EphemeralGetCallbackAnswer(ctx, &tg.EphemeralGetCallbackAnswerRequest{Peer: peer.input(), ID: privateID, Data: data})
+	} else {
+		res, err = api.MessagesGetBotCallbackAnswer(ctx, &tg.MessagesGetBotCallbackAnswerRequest{Peer: peer.input(), MsgID: int(key.MessageID), Data: data})
+	}
 	switch {
 	case tgerr.Is(err, "BOT_RESPONSE_TIMEOUT"):
 		return model.BotAnswer{}, model.ErrBotSilent
@@ -90,7 +114,7 @@ func (s *Store) BotInfo(chat int64) model.BotInfo {
 		if info, ok := full.FullUser.GetBotInfo(); ok {
 			list, _ := info.GetCommands()
 			for _, cmd := range list {
-				got.Commands = append(got.Commands, model.BotCommand{Command: cmd.Command, Description: cmd.Description})
+				got.Commands = append(got.Commands, model.BotCommand{Command: cmd.Command, Description: cmd.Description, Ephemeral: cmd.Ephemeral})
 			}
 			if menu, ok := info.GetMenuButton(); ok {
 				if m, ok := menu.(*tg.BotMenuButton); ok && m.URL != "" {
@@ -98,6 +122,7 @@ func (s *Store) BotInfo(chat int64) model.BotInfo {
 				}
 			}
 		}
+		s.rememberCommands(chat, []tg.BotInfo{full.FullUser.BotInfo})
 		b.mu.Lock()
 		if b.info == nil {
 			b.info = map[int64]model.BotInfo{}

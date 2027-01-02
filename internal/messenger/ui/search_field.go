@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -93,12 +94,24 @@ func (b *searchBar) Focus(gtx layout.Context) {
 	gtx.Execute(key.FocusCmd{Tag: &b.field})
 }
 
-// Update takes what was typed and the click on the button that clears it.
-func (b *searchBar) Update(gtx layout.Context) {
+// Update takes what was typed and the click on the button that clears it,
+// and reports whether Enter was pressed in the field.
+func (b *searchBar) Update(gtx layout.Context) bool {
 	b.clear.update(gtx, &b.field)
+	return fieldSubmitted(gtx, &b.field)
+}
+
+// fieldSubmitted takes what was typed in field, and reports whether Enter
+// was among it.
+func fieldSubmitted(gtx layout.Context, field *widget.Editor) bool {
+	submitted := false
 	for {
-		if _, ok := b.field.Update(gtx); !ok {
-			break
+		ev, ok := field.Update(gtx)
+		if !ok {
+			return submitted
+		}
+		if _, ok := ev.(widget.SubmitEvent); ok {
+			submitted = true
 		}
 	}
 }
@@ -168,7 +181,9 @@ func layoutSearchFieldHint(gtx layout.Context, field *widget.Editor, clear *sear
 		color = op.Record(gtx.Ops)
 		paint.ColorOp{Color: sc.Primary.Color.SetOpacity(token.OpacityLevel3).AsNRGBA()}.Add(gtx.Ops)
 		selection := color.Stop()
-		return field.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection)
+		dims := field.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection)
+		keynav.AddField(gtx, field, dims.Size)
+		return dims
 	})
 	clear.layout(gtx, image.Rect(0, top, size.X, top+height), field, l)
 	return layout.Dimensions{Size: size}

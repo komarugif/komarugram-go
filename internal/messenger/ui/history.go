@@ -41,8 +41,9 @@ import (
 
 type messageRow struct {
 	// boosts is the mark beside the sender's name of the boosts they gave.
-	boosts surface
-	news   bool
+	boosts     surface
+	transcript *transcriptView
+	news       bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message
@@ -65,11 +66,20 @@ type messageRow struct {
 	bodyLeft    int
 	bodySize    image.Point
 	bodyTop     int
-	resize      messageResize
-	album       map[model.MessageID]*messageRow
+	// avatarTop is where in the body the avatar of a plain message is, and
+	// under the space under the body.
+	avatarTop, under int
+	resize           messageResize
+	album            map[model.MessageID]*messageRow
 	// albumSizes are the sizes of the pictures of the album the row shows,
 	// kept for its tiles to be placed by in the next frame.
-	albumSizes     []image.Point
+	albumSizes []image.Point
+	// fill is how wide the row's media are drawn in their bubble, where
+	// that is wider than they: see media_backdrop.go.
+	fill int
+	// blurSides is the GIF that had a frame whose sides are not of one
+	// color: what lies beside it is blurred from then on, not by turns.
+	blurSides      string
 	attachmentPick gesture.Click
 	// attachmentPressed is the album member under the press, or zero
 	// when the click would select the whole message.
@@ -193,11 +203,23 @@ type messageRow struct {
 	// it, when viewKnown: media out of sight are not loaded.
 	viewTop   int
 	viewKnown bool
+	// viewExact is set when viewTop is this frame's, not the last one's,
+	// so that text out of sight need not be drawn.
+	viewExact bool
+	// flows is what of the article's text is drawn, while it is laid out.
+	flows flowView
 	// alone is set for the row of an article's photo, which opens alone,
 	// not among the chat's photos.
 	alone bool
 }
 type chatPage struct {
+	secret *secretPage
+	// speech recognizes recordings on the device; nil where nothing does.
+	// secretSpeech are the texts of a secret chat's, which go with the page.
+	speech       *speechTools
+	secretSpeech speechResults
+	// translate translates on the device; nil where nothing does.
+	translate          *translateTools
 	reactNews          func(model.Message, model.Reaction)
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
@@ -242,15 +264,26 @@ type chatPage struct {
 	// edits is the history of a message's edits, over the page, whose own
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits   editsView
-	journal journalView
+	edits     editsView
+	journal   journalView
+	scheduled scheduledView
+	welcome   welcomeView
+	templates *welcomeView   // only on the welcome page
+	queue     *scheduledView // only on the page displaying its parent's queue
+	// pinnedList is the list of the pinned messages, over the page, whose own
+	// page newPinnedPage makes; pins is set on that page alone.
+	pinnedList    pinnedListView
+	newPinnedPage func() *chatPage
+	pins          *pinnedListView
 	// over is what the last frame drew in place of the page.
-	over                        pageOver
-	journalVisible              func() bool
-	journalPrefs                func() preferences.Visibility
-	showJournal                 func(model.MessageID)
-	newEditsPage                func(model.ConversationStore) *chatPage
-	overChat                    *chatPage
+	over           pageOver
+	journalVisible func() bool
+	journalPrefs   func() preferences.Visibility
+	showJournal    func(model.MessageID)
+	newEditsPage   func(model.ConversationStore) *chatPage
+	overChat       *chatPage
+	// fileEditSeq is the composer's as the messages were read last.
+	fileEditSeq                 int
 	overlayEmpty, overlayFailed string
 	// overlayTold is what the page over a chat last said in place of
 	// messages: it stays while other ones are read.
@@ -262,6 +295,8 @@ type chatPage struct {
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
 	gift *giftDialog
+	// giftOps converts a gift of the history to Stars.
+	giftOps *giftManage
 	// openGiftPeer opens the info of a peer the gift's dialog names; nil
 	// where there is none to open. me is the account, who sent the gifts
 	// outgoing.
@@ -269,21 +304,26 @@ type chatPage struct {
 	me           func() model.Profile
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
-	sendGift func()
-	stats    *channelStats
-	boosts   *boostDialogs
-	pollStop pollStop
+	sendGift      func()
+	stats         *channelStats
+	boosts        *boostDialogs
+	pollStop      pollStop
+	pinning       pinDialog
+	privateReport ephemeralReportDialog
 	// translation shows a message translated.
 	translation translateDialog
 	// chatTr is the chat's translation as a whole (chat_translate.go);
 	// prefs keeps its settings, and account names the account they are
 	// kept under.
-	chatTr  chatTranslation
-	prefs   *preferences.Store
-	account func() string
+	chatTr chatTranslation
+	// fromNews are the channels opened from News that go on translated.
+	fromNews map[int64]*newsChat
+	prefs    *preferences.Store
+	account  func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
-	chatSearch chatSearch
-	chatMenu   chatMenu
+	chatSearch   chatSearch
+	chatMenu     chatMenu
+	historyTimer historyTimerDialog
 	// glide is the history's way to a message, nil when it is on none, and
 	// tint what tells the message it went to; infoAsked, set when the menu
 	// asks for the chat's info.
@@ -311,6 +351,7 @@ type chatPage struct {
 	// themeShown keeps for the info opened.
 	themeAsked, themeShown   bool
 	manageAsked, manageShown bool
+	editGroupPack            func(emoji bool)
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *filters.Filter
@@ -368,12 +409,19 @@ type chatPage struct {
 	toast    toast
 	images   *imageOps
 	revision uint64
+	previous previousGroup
 	dates    []string
 	dayStart []bool
 	joins    []bubbleJoin
-	nextDay  []int
-	avatar   avatarLayout
-	kind     model.ChatKind
+	// joinsUnsure is how many of the first joins what is not loaded may
+	// change (joinsOf).
+	joinsUnsure int
+	// plain is set while others' messages are drawn without bubbles, on the
+	// pages that may (canPlain): see history_plain.go.
+	plain, canPlain bool
+	nextDay         []int
+	avatar          avatarLayout
+	kind            model.ChatKind
 	// senderBadges are the marks beside the name of a message's sender, the
 	// user or channel id called name; nil draws none.
 	senderBadges func(id int64, name string) (before, after layout.Widget)
@@ -381,13 +429,14 @@ type chatPage struct {
 	// sender's name.
 	statusSet chan emojiSetResult
 	// readOutbox is the newest of the account's messages the chat read.
-	readOutbox model.MessageID
-	direct     bool // the chat of a channel's direct messages
-	linkModal  modal
-	source     model.ConversationStore
-	media      *chatmedia.Manager
-	animate    bool
-	chat       int64
+	readOutbox  model.MessageID
+	direct      bool // the chat of a channel's direct messages
+	previewLink surface
+	linkModal   modal
+	source      model.ConversationStore
+	media       *chatmedia.Manager
+	animate     bool
+	chat        int64
 	// forgot is the chat forget dropped, to be loaded again, not left;
 	// jumping, that it is loaded again so, until its messages come: the
 	// ring of the load is the one over the buttons, not the empty page's.
@@ -611,6 +660,8 @@ type chatPage struct {
 	// topic is set when the thread shown is a topic of a forum, whose
 	// messages are read like a chat's.
 	topic bool
+	// Topics inherit the forum wallpaper and any local theme override.
+	topicForum int64
 	// threadRoot is the root of the thread shown, which replies to it do
 	// not quote.
 	threadRoot model.MessageID
@@ -650,7 +701,15 @@ type chatPage struct {
 	shot                   shotDialog
 	// deleted is told the messages the page deleted, for a list of them
 	// that is not the history, as a chat's shared files.
-	deleted func([]model.MessageID)
+	// It returns what brings them back, once their deletion is undone.
+	deleted func([]model.MessageID) (restore func())
+	// undo offers to undo what the page does, nil where it is done for good;
+	// restricted, to take back what was given to people of a chat.
+	undo       *undoBar
+	restricted func(chat int64, given []restrictionGiven, restored func())
+	// toastLift is how far the page's toasts are from its bottom, over the
+	// message field.
+	toastLift int
 	// stickerVideo saves a Lottie sticker as a video.
 	stickerVideo stickerVideoDialog
 	// albumSave asks what of an album to save.
@@ -771,6 +830,7 @@ func (p *chatPage) forget() {
 }
 
 func (p *chatPage) Close() {
+	p.secretSpeech.close()
 	p.folderInvite.stop()
 	if w, ok := p.source.(model.ChatWatcher); ok {
 		w.WatchChat(p, 0)
@@ -788,9 +848,21 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.welcome.page != nil {
+		p.welcome.close()
+		p.welcome.page.Close()
+	}
+	if p.scheduled.page != nil {
+		p.scheduled.close()
+		p.scheduled.page.Close()
+	}
 	if p.journal.page != nil {
 		p.journal.close()
 		p.journal.page.Close()
+	}
+	if p.pinnedList.page != nil {
+		p.pinnedList.close()
+		p.pinnedList.page.Close()
 	}
 	if p.edits.page != nil {
 		p.edits.source.clear()
@@ -842,6 +914,17 @@ func (p *chatPage) save(force bool) {
 		// opens the chat at.
 		anchor = p.above[pos.First].id
 	case first < len(p.messages):
+		// The viewport belongs to the supergroup. Anchor it at the
+		// boundary when the visible rows start in the basic group.
+		if p.messages[first].MigratedID != 0 {
+			for first < len(p.messages) && p.messages[first].MigratedID != 0 {
+				first++
+			}
+			if first == len(p.messages) {
+				return
+			}
+			pos.First, pos.Offset = first+len(p.above), 0
+		}
 		if p.messages[first].Local() {
 			return
 		}
@@ -880,6 +963,7 @@ func (p *chatPage) save(force bool) {
 func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animated = animate
 	if p.composer != nil {
+		p.scheduled.sync(p, c.ID, l)
 		defer p.composer.control.local.draw(gtx)
 		free := gtx.Focused(nil) || gtx.Focused(&p.keyboard) && !p.holdsKeyboard()
 		p.composer.takeKeyboard(gtx, c.ID, free)
@@ -917,11 +1001,16 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 		p.layoutAudioBar(gtx, l, false)
 	}
 	p.layoutTranslationOverlays(gtx, playing+pinned, l)
+	p.layoutPinnedMenu(gtx, playing, l)
 	return layout.Dimensions{Size: size}
 }
 
 func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animate = animate
+	if plain := p.canPlain && lookOf(gtx).Plain; plain != p.plain {
+		p.plain = plain
+		p.plainReset()
+	}
 	if p.composer != nil {
 		defer p.composer.control.tips.begin(gtx).Pop()
 	}
@@ -977,6 +1066,8 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.pollVotes.stop()
 			p.gift = nil
 			p.pollStop.modal.Hide()
+			p.pinning.modal.Hide()
+			p.privateReport.modal.Hide()
 			p.closeEdits()
 			p.shot.stop()
 			p.stickerVideo.close()
@@ -995,7 +1086,8 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			o.OpenUnread(c.ID)
 		}
 		p.revision = 0
-		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+		p.previous = previousGroup{}
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 		p.pace = scrollPace{}
 		p.messages = nil
 		p.rows = map[model.MessageID]*messageRow{}
@@ -1035,21 +1127,18 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.filterShown = p.filter
 		p.revision = 0
 	}
-	var history model.History
-	fresh := true
-	if source, ok := p.source.(interface {
-		HistorySince(int64, uint64) (model.History, bool)
-	}); ok {
-		history, fresh = source.HistorySince(c.ID, p.revision)
-	} else {
-		history = p.source.History(c.ID)
+	if c := p.composer; c != nil && p.fileEditSeq != c.fileEditSeq {
+		// A file on its way to a message came or went: it is shown again.
+		p.fileEditSeq = c.fileEditSeq
+		p.revision = 0
 	}
+	history, fresh := p.historySnapshot()
 	p.threadRoot = history.ThreadRoot
-	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
+	if (p.thread || p.pins != nil) && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
 		// The thread is read anew, as after updates missed: it opens at its
 		// end, not where the messages let go of were scrolled to.
 		p.restored = false
-		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}, OneStop: true}
 	}
 	known := p.newest
 	if fresh {
@@ -1071,10 +1160,13 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				}
 			}
 		}
+		if p.composer != nil {
+			messages = p.composer.fileEditsShown(c.ID, messages)
+		}
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
-		if p.restored && !p.newerBelow && !history.HasNewer {
+		if p.secret == nil && p.restored && !p.newerBelow && !history.HasNewer {
 			p.announceNew(history.Messages, known, l)
 		}
 	} else {
@@ -1101,11 +1193,18 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	page := image.Pt(size.X, size.Y+p.barsHeight)
 	if p.appearance != nil {
 		p.appearance.SetPage(page)
-		p.appearance.Update(c.ID, token.IsDarkColorSet(sc.Surface))
+		chat := c.ID
+		if p.topic && p.topicForum != 0 {
+			chat = p.topicForum
+		}
+		if p.pins != nil {
+			chat = p.pins.paper
+		}
+		p.appearance.Update(chat, token.IsDarkColorSet(sc.Surface))
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
 	// heights, and finds those kept at another such width.
-	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: lookRevision(lookOf(gtx)), RendererRevision: rendererRevision(gtx)}
+	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X, p.plain), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: p.lookRevision(gtx), RendererRevision: rendererRevision(gtx)}
 	if p.trace != nil {
 		p.trace.History.Environment = fmt.Sprintf("width:%d dp:%d sp:%d locale:%s font:%d look:%x renderer:%d", env.WidthPx, env.ScaleMilli, env.TextScaleMilli, env.Locale, env.FontRevision, env.LookRevision, env.RendererRevision)
 	}
@@ -1233,8 +1332,16 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		// cut, not drawn smaller, so that a reply strip does not render it
 		// again.
 		area := clip.Rect{Max: image.Pt(size.X, max(0, size.Y-bottom))}.Push(gtx.Ops)
-		fillRect(gtx, sc.SurfaceContainerLow, size)
-		if p.appearance != nil {
+		if p.plain {
+			page := gtx
+			if p.appearance != nil {
+				page = p.appearance.plainPage(gtx)
+			}
+			fillRect(gtx, scheme(page).Surface.Color, size)
+		} else {
+			fillRect(gtx, sc.SurfaceContainerLow, size)
+		}
+		if p.appearance != nil && !p.plain {
 			paper := gtx
 			paper.Constraints = layout.Exact(page)
 			offset(paper, image.Pt(0, -p.barsHeight), func(gtx layout.Context) layout.Dimensions {
@@ -1247,8 +1354,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	body := gtx
 	body.Constraints = layout.Exact(image.Pt(size.X, max(0, size.Y-top-bottom)))
 	if p.appearance != nil {
-		// Dates and service messages lie on the wallpaper.
-		body = p.appearance.historyContext(body)
+		// Dates and service messages lie on the wallpaper, or the page.
+		if p.plain {
+			body = p.appearance.plainPage(body)
+		} else {
+			body = p.appearance.historyContext(body)
+		}
 	}
 	var commentsNotice op.CallOp
 	noticeHeight := 0
@@ -1269,7 +1380,23 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	p.tail = tail + noticeHeight
 	offset(body, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+		if len(p.messages) == 0 && len(p.leavings) > 0 {
+			// The last message goes before the history tells it is empty.
+			p.list.Position, p.moves = layout.Position{}, nil
+			p.layoutLeaving(gtx, l)
+			if len(p.leavings) > 0 {
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			}
+		}
 		if len(p.messages) == 0 {
+			if p.secret != nil && len(p.leavings) > 0 {
+				// Let the last bubbles leave before showing the key button.
+				p.moves = nil
+				p.layoutLeaving(gtx, l)
+				if len(p.leavings) > 0 {
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				}
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
 				if p.jumping {
@@ -1289,12 +1416,18 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
+				if p.templates != nil && history.Err == nil {
+					return welcomeEmpty(gtx, l)
+				}
 				if p.overChat != nil {
 					p.overlayTold = p.overlayEmpty
 					if history.Err != nil {
 						p.overlayTold = p.overlayFailed
 					}
 					return pill(gtx, l.T(p.overlayTold))
+				}
+				if p.secret != nil {
+					return textIconButton(gtx, &p.secret.compare, l.T("secret_chat.key"), sc.Primary.Color, iconSecretKey)
 				}
 				return pill(gtx, l.T("history.empty"))
 			})
@@ -1391,7 +1524,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
 		p.stickyAvatars(gtx, cover)
-		p.stickyDate(gtx)
+		p.stickyDate(gtx, l)
 		p.selectionAreas(gtx)
 		p.menuArea(gtx, top)
 		return layout.Dimensions{Size: view}
@@ -1432,6 +1565,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.botUpdate(l)
 	p.toast.bd = p.toastBackdrop()
 	p.toast.Layout(gtx, image.Rect(0, top, size.X, end))
+	p.toastLift = size.Y - end
 	// Audio of a format no decoder here takes goes to the external player.
 	if m, at := p.audio.takeExternal(); m != nil {
 		p.playFrom(gtx, *m, at, p.reportMedia, l)
@@ -1439,19 +1573,24 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.layoutMarkMenu(gtx, l)
 	p.menuLayout(gtx, l)
 	p.entityMenuLayout(gtx, l)
+	// Keep the popup above the jump buttons and reaction counters.
+	if p.composer != nil {
+		_, right := barSides(gtx, size.X, classic)
+		p.composer.sendMenu.layout(gtx, p.menuBackdrop(), image.Pt(right, end-gtx.Dp(4)), l)
+	}
 	p.logPaging(history)
 	// Far in the skeletons, the history leaps there; near the first loaded
 	// message, or in the rows let go of above it, it pages.
 	leapt := p.leap(history)
 	first := p.list.Position.First - len(p.above)
 	if !leapt && p.restored && first < 3 && history.HasOlder && !history.LoadingOlder && history.Err == nil {
-		p.source.LoadOlder(p.chat)
+		p.source.LoadOlder(p.olderChat())
 	}
 	if !leapt && p.restored && first+p.list.Position.Count >= len(p.messages)-2 && history.HasNewer && !history.LoadingNewer && history.Err == nil {
-		p.source.LoadNewer(p.chat)
+		p.source.LoadNewer(p.newerChat())
 	}
 	p.save(false)
-	if g, ok := p.source.(model.GhostStore); ok && (p.threadRoot == 0 || p.topic) {
+	if g, ok := p.source.(model.GhostStore); ok && p.pins == nil && (p.threadRoot == 0 || p.topic) {
 		// What the history shows is read, if Ghost allows telling that.
 		if id := p.bottomMessage(); id > 0 {
 			if !p.list.Position.BeforeEnd && !history.HasNewer {
@@ -1493,6 +1632,12 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.link != "" {
 		p.linkDialog(gtx, l)
 	}
+	if p.queue != nil {
+		p.queue.dialogs(gtx, l)
+	}
+	if p.templates != nil {
+		p.templates.dialogs(gtx, l)
+	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
@@ -1504,10 +1649,13 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.stickers.layout(gtx, p, l)
 	p.reacted.layout(gtx, p, l)
 	p.pollVotes.layout(gtx, p, l)
+	p.updateGiftConvert(l)
 	if d := p.gift; d != nil && (d.update(gtx, p) || !d.layout(gtx, p, l, p.animated)) && p.gift == d {
 		p.gift = nil
 	}
 	p.pollStop.layout(gtx, p, l)
+	p.pinning.layout(gtx, p, l)
+	p.privateReport.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)
 	p.stickerVideo.layout(gtx, p, l)
 	p.albumSave.layout(gtx, p, l)
@@ -1517,6 +1665,10 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.composer.layoutConfirm(gtx, p, l)
 		p.composer.layoutLinkDialog(gtx, l)
 		p.composer.layoutFilesBox(gtx, p, l)
+		p.composer.consent.layout(gtx, p.composer, l)
+		if d := &p.composer.sendMenu.dialog; d.modal.Shown() {
+			d.layout(gtx, l)
+		}
 	}
 }
 
@@ -1628,12 +1780,12 @@ func (p *chatPage) rebuild(messages []model.Message, env model.RenderEnvironment
 	p.messages = messages
 	p.dates = make([]string, len(messages))
 	p.dayStart = make([]bool, len(messages))
-	p.joins = messageJoins(messages, p.kind == model.KindSaved)
+	p.joins, p.joinsUnsure = p.joinsOf(messages)
 	p.nextDay = make([]int, len(messages))
 	next := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
 		p.dates[i] = messages[i].Date.Local().Format("02.01.2006")
-		p.dayStart[i] = i == 0 || !sameDay(messages[i].Date, messages[i-1].Date)
+		p.dayStart[i] = i == 0 || p.templates == nil && !sameDay(messages[i].Date, messages[i-1].Date)
 		p.nextDay[i] = next
 		if p.dayStart[i] {
 			next = i
@@ -1744,6 +1896,15 @@ func (p *chatPage) keepMeasure(msg model.Message, height int, env model.RenderEn
 		// Only the settled layout belongs in the persistent cache.
 		return
 	}
+	if r := p.rows[id]; msg.Translated != 0 || r != nil && r.transcript != nil && r.transcript.expanded {
+		// A translation and an open transcript are this view's: the cache keeps
+		// the height of the message as it opens. The row is measured, and not
+		// to be measured again, as one at an end of what is loaded is.
+		p.measures[id] = model.MessageLayout{Key: msg.Key, Environment: env, ContentRevision: msg.ContentRevision, HeightPx: height, MeasuredAt: time.Now()}
+		delete(p.unsaved, id)
+		delete(p.dirty, id)
+		return
+	}
 	if !keep {
 		if p.unsaved == nil {
 			p.unsaved = map[model.MessageID]bool{}
@@ -1805,7 +1966,7 @@ func (p *chatPage) articleGuess(m model.Message, env model.RenderEnvironment) in
 		return g.height
 	}
 	metric := unit.Metric{PxPerDp: float32(env.ScaleMilli) / 1000, PxPerSp: float32(env.TextScaleMilli) / 1000}
-	h := metric.Dp(42) + articleEstimate(m, localization.For(env.Locale), metric, env.WidthPx)
+	h := metric.Dp(42) + articleEstimate(m, localization.For(env.Locale), metric, env.WidthPx, p.bubbleless(&m))
 	if p.articleHeights == nil {
 		p.articleHeights = map[model.MessageID]articleGuess{}
 	}
@@ -1813,7 +1974,10 @@ func (p *chatPage) articleGuess(m model.Message, env model.RenderEnvironment) in
 	return h
 }
 
-func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTextBlock, origin image.Point, animate bool) layout.Dimensions {
+// drawFlow lays out the text of block at origin and draws it, unless only
+// sizes are asked for; textFlow leaves out what an article's view does not
+// show.
+func (p *chatPage) drawFlow(gtx layout.Context, r *messageRow, block *messageTextBlock, origin image.Point, animate bool) layout.Dimensions {
 	runs := r.runs[block.first:block.end]
 	fragmentStart := len(r.text.fragments)
 	theme := wdk.GetMaterialTheme(gtx)
@@ -1866,6 +2030,9 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 		}
 		if run.Sub {
 			st.Shift = unit.Sp(float32(size) * .45)
+		}
+		if run.Faint {
+			st.Color.A = uint8(float32(st.Color.A) * faintText)
 		}
 		if run.Emoji != 0 {
 			// A square of its own, as a custom emoji has in any text: see
@@ -1981,6 +2148,9 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 			}
 			draw()
 			if frames[i] != nil {
+				if run.Faint {
+					defer paint.PushOpacity(gtx.Ops, faintText).Pop()
+				}
 				drawImage(gtx, p.images, frames[i], size)
 			}
 			if formulas[i] != nil {
@@ -2051,12 +2221,20 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 	if p.cancel.Clicked(gtx) {
 		p.linkModal.Close()
 	}
+	offer := p.secret != nil && p.composer != nil && p.composer.previewSource() != nil
+	if offer && p.previewLink.Clicked(gtx) {
+		p.composer.consent.open(p.chat, p.link, nil)
+		p.linkModal.Hide()
+		p.link = ""
+		return
+	}
 	p.linkSite.Update(gtx)
 	if p.open.Clicked(gtx) {
 		target := p.link
 		p.linkModal.Close()
 		p.openLinkTarget(target)
 	}
+	p.linkModal.confirms(&p.open.click)
 	shown := p.linkModal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(480))
 		return p.linkModal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -2068,6 +2246,11 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, p.link, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 8)
 				}),
+			}
+			if offer {
+				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return textButton(gtx, &p.previewLink, l.T("preview.title"))
+				}))
 			}
 			if p.siteBrowser != nil && p.siteBrowser() {
 				children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

@@ -214,6 +214,7 @@ const (
 	historyValues = iota
 	incomingValues
 	outgoingValues
+	pageValues
 )
 
 func newChatThemeController(source model.ConversationStore, images *imageOps, invalidate func()) *chatThemeController {
@@ -735,6 +736,27 @@ func (t *chatThemeController) historyContext(gtx layout.Context) layout.Context 
 		sc.SecondaryContainer.OnColor = token.NewMatColorFromHexRGB(0xffffff)
 		sc.InverseSurface.Color = plate.SetOpacity(1)
 		sc.InverseSurface.OnColor = token.NewMatColorFromHexRGB(0xffffff)
+	})
+}
+
+// plainPage is gtx for a history of plain messages, which lie on the page
+// itself (history_plain.go): the page has the color of the bubbles they
+// would have, and dates, service messages and buttons are on plates a shade
+// off it, as Telegram Desktop's AdjustPaletteForPage makes them.
+func (t *chatThemeController) plainPage(gtx layout.Context) layout.Context {
+	return t.themed(gtx, pageValues, func(sc *token.Scheme) {
+		if s := t.style; s != nil {
+			// Its color may let what is behind through: the window's is.
+			in := token.NewMatColorFromHexRGBA(s.Incoming)
+			sc.Surface.Color = token.LerpColor(sc.Surface.Color, in.SetOpacity(1), float32(s.Incoming&0xff)/255)
+			sc.Surface.OnColor = token.NewMatColorFromHexRGBA(s.Text)
+		}
+		shade := float32(.07)
+		if token.IsDarkColorSet(sc.Surface) {
+			shade = .10
+		}
+		sc.SecondaryContainer.Color = token.LerpColor(sc.Surface.Color, sc.Surface.OnColor, shade)
+		sc.SecondaryContainer.OnColor = sc.Surface.OnColor
 	})
 }
 

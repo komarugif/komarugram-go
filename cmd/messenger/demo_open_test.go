@@ -15,10 +15,12 @@ func TestDemoMessage(t *testing.T) {
 	store := mockstore.New(time.Now(), 0)
 	album, _ := store.Landmark("album")
 	for value, want := range map[string]model.MessageKey{
-		"":      {},
-		"3":     {ChatID: 3},
-		"3/150": {ChatID: 3, MessageID: 150},
-		"album": album,
+		"":          {},
+		"3":         {ChatID: 3},
+		"3/150":     {ChatID: 3, MessageID: 150},
+		"album":     album,
+		"gigagroup": {ChatID: mockstore.DemoLargeGroup},
+		"ephemeral": {ChatID: mockstore.DemoEphemeral},
 	} {
 		if got, err := demoMessage(store, value); err != nil || got != want {
 			t.Errorf("%q: %+v, %v; want %+v", value, got, err, want)

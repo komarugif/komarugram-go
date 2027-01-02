@@ -34,6 +34,7 @@ type walletSection struct {
 	recoveryCancel  context.CancelFunc
 	gasless         walletGaslessInfo
 	gaslessRevision uint64
+	staking         *model.WalletStaking
 
 	// The connected dApps and the requests of theirs that wait, reread by
 	// pollWalletDapps.
@@ -61,6 +62,10 @@ func (s *Store) WalletAccount() model.WalletAccount {
 	if w.gasless.current(time.Now()) {
 		account.FreeTransfers, account.GaslessKnown = w.gasless.left, true
 		account.GaslessResetAt = w.gasless.resetAt
+	}
+	if w.staking != nil {
+		staking := *w.staking
+		account.Staking = &staking
 	}
 	account.Activity, account.Collectibles = w.activity.phase, w.collectibles.phase
 	canPage := !w.loading && w.refresh != nil && w.refresh.Err() == nil
@@ -268,17 +273,20 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 		w.activity = walletList[model.WalletTransaction]{}
 		w.collectibles = walletList[model.WalletCollectible]{}
 		w.gasless = walletGaslessInfo{}
+		w.staking = nil
 	}
 	if account.Address != w.account.Address || recoveryKey != w.recoveryKey || account.RecoveryAvailable != w.account.RecoveryAvailable {
 		w.cancelRecovery()
 		w.recoveryKey = recoveryKey
 		account.RecoveryRevision = w.account.RecoveryRevision
 	}
+	moved := account.Address == w.account.Address && account.Balance != w.account.Balance
 	w.account = account
 	if account.Address != "" {
 		s.readWalletActivityLocked(false)
 		s.readWalletCollectiblesLocked(false)
 		s.readWalletGaslessInfoLocked()
+		s.readWalletStakingLocked(moved)
 	}
 }
 
@@ -442,6 +450,8 @@ func walletTransaction(t tg.WalletTransaction, names map[int64]string) model.Wal
 		row.Peer = model.WalletPeer{Address: p.Address, Domain: p.Domain}
 	case *tg.WalletTransactionPeerOnramp:
 		row.Peer = model.WalletPeer{Address: p.Address, Domain: p.Domain, Onramp: strings.TrimSpace(p.ProviderName)}
+	case *tg.WalletTransactionPeerStaking:
+		row.Staking = walletStakingAction(p.Action)
 	}
 	if nft, ok := t.GetNft(); ok {
 		if item, ok := walletCollectible(nft); ok {

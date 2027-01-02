@@ -14,8 +14,8 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/widget"
 )
 
 var itemId int64
@@ -33,7 +33,7 @@ type Item struct {
 	tDuration  time.Duration
 	tDisplayed time.Time
 	id         int64
-	iClickable *widget.Clickable
+	iClickable *wdk.ClickArea
 }
 
 func NewItem(lWidget layout.Widget, lGravity block.Gravity) *Item {
@@ -42,7 +42,7 @@ func NewItem(lWidget layout.Widget, lGravity block.Gravity) *Item {
 		lWidget:    lWidget,
 		lGravity:   lGravity,
 		id:         itemId,
-		iClickable: &widget.Clickable{},
+		iClickable: &wdk.ClickArea{},
 	}
 }
 
@@ -160,12 +160,12 @@ func (i *Item) layout(gtx layout.Context, oTheme *Theme) layout.Dimensions {
 		return layout.Dimensions{}
 	}
 	if i.showScrim {
-		i.iClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			scrimColor := oTheme.EnabledScrimColor.SetOpacity(oTheme.EnabledScrimOpacity)
-			scrimColor.A = uint8(float32(scrimColor.A)*visibility + 0.5)
-			paint.Fill(gtx.Ops, scrimColor.AsNRGBA())
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})
+		scrimColor := oTheme.EnabledScrimColor.SetOpacity(oTheme.EnabledScrimOpacity)
+		scrimColor.A = uint8(float32(scrimColor.A)*visibility + 0.5)
+		area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+		paint.Fill(gtx.Ops, scrimColor.AsNRGBA())
+		area.Pop()
+		i.iClickable.Layout(gtx, gtx.Constraints.Max)
 	}
 
 	return block.Container{

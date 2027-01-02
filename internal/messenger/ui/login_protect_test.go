@@ -13,7 +13,6 @@ import (
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
-	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -95,11 +94,6 @@ func TestRenderProtectLow(t *testing.T) {
 // imageOf draws one frame of draw, in a window of size, at 1 pixel to a dp.
 func imageOf(t *testing.T, size image.Point, frames int, draw func(gtx layout.Context)) *image.RGBA {
 	t.Helper()
-	win, err := headless.NewWindow(size.X, size.Y)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer win.Release()
 	ops := new(op.Ops)
 	for range frames {
 		settleBubble()
@@ -108,11 +102,9 @@ func imageOf(t *testing.T, size image.Point, frames int, draw func(gtx layout.Co
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		draw(gtx)
 	}
-	if err := win.Frame(ops); err != nil {
-		t.Fatal(err)
-	}
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	if err := win.Screenshot(img); err != nil {
+	// One at a time, on one thread: another's release ends the display of all.
+	img, err := renderSnapshot(ops, size)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return img

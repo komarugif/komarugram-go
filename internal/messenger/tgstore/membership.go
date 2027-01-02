@@ -72,7 +72,7 @@ func (s *Store) SetNewsMembership(ctx context.Context, chat int64, add bool) err
 	if !add {
 		// leaveChannel also ends ordinary subscriptions. Recheck in case the
 		// channel moved to Chats on another device while the menu was open.
-		if err := s.RefreshSendPermissions(ctx, chat); err != nil {
+		if err := s.refreshPermissions(ctx, chat, true); err != nil {
 			return err
 		}
 	}
@@ -139,7 +139,7 @@ func (s *Store) joinChannel(ctx context.Context, api *tg.Client, chat int64, pee
 	})
 	if tgerr.Is(err, "USER_ALREADY_PARTICIPANT") {
 		if forNews || peer.Rights.InNews {
-			if refreshErr := s.RefreshSendPermissions(ctx, chat); refreshErr != nil {
+			if refreshErr := s.refreshPermissions(ctx, chat, true); refreshErr != nil {
 				return refreshErr
 			}
 			m := s.Membership(chat)
@@ -167,7 +167,7 @@ func (s *Store) joinChannel(ctx context.Context, api *tg.Client, chat int64, pee
 
 func (s *Store) PrepareLeave(ctx context.Context, chat int64) (model.LeavePlan, error) {
 	// Refresh creator status before deciding whether the ownership warning is needed.
-	if err := s.RefreshSendPermissions(ctx, chat); err != nil {
+	if err := s.refreshPermissions(ctx, chat, true); err != nil {
 		return model.LeavePlan{}, err
 	}
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)

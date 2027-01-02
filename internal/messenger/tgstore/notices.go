@@ -27,7 +27,7 @@ func (s *Store) SetNotices(f func(model.MessageNotice)) {
 // notice tells of m, a new message of chat that came in raw.
 func (s *Store) notice(m model.Message, chat model.Chat, raw tg.MessageClass) {
 	f := s.notices.Load()
-	if f == nil || chat.ID == 0 || m.Outgoing || m.Kind == model.MessageService || chat.Kind == model.KindSaved || time.Since(m.Date) > noticeAge {
+	if f == nil || chat.ID == 0 || m.Outgoing || m.Kind == model.MessageService || m.Key.MessageID <= chat.ReadInbox || chat.Kind == model.KindSaved || time.Since(m.Date) > noticeAge {
 		return
 	}
 	n := model.MessageNotice{Chat: chat, Message: messagePreview(m, chat.Kind == model.KindGroup)}
@@ -47,6 +47,12 @@ func mutedNow(settings tg.PeerNotifySettings) bool {
 func (s *Store) setMuted(id int64, settings tg.PeerNotifySettings) {
 	muted := mutedNow(settings)
 	s.mu.Lock()
+	for from, move := range s.migrations {
+		if move.To == id && move.Muted {
+			move.Muted = false
+			s.migrations[from] = move
+		}
+	}
 	chats := append([]model.Chat(nil), s.chats...)
 	for i := range chats {
 		if chats[i].ID == id {

@@ -25,7 +25,8 @@ func TestMain(m *testing.M) {
 	// told nothing of.
 	offlineAfter, offlineRetry = 100*time.Millisecond, 20*time.Millisecond
 	sendLaterCheck = 50 * time.Millisecond
-	// A scroll that goes on asks within a tenth of the time.
-	pageActiveGap /= 10
+	// A scroll that goes on asks within half the time: less, and a page may
+	// take longer to load under the race detector.
+	pageActiveGap /= 2
 	os.Exit(m.Run())
 }

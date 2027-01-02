@@ -25,6 +25,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/storage"
 	"komarugram/internal/messenger/tgstore"
@@ -43,6 +44,9 @@ type Runner struct {
 	// Card is what is known of an account before it connects, false when
 	// it was not read.
 	Card func(id string) (account.Card, bool)
+	// ReadOnly has the secret chats exchange nothing with the other side
+	// (-read-only).
+	ReadOnly bool
 	// Loaded, if set, is called each time the store has loaded what it
 	// starts with; ctx ends with the connection.
 	Loaded func(ctx context.Context, a *account.Account, store *tgstore.Store)
@@ -55,9 +59,12 @@ type Runner struct {
 // one lets it go. The store holds the account from its
 // first connection until it is closed, which is for whoever made it to do.
 func (r Runner) Run(ctx context.Context, a *account.Account, store *tgstore.Store) {
+	// The secret chats' database closes while the store still holds the
+	// account: another process would go on from keys already used.
+	defer store.UseSecretInbox(nil)
 	keepConnected(ctx, func(ctx context.Context) error {
 		err := r.runStore(ctx, a, store)
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && !errors.Is(err, tgstore.ErrSimConfirmed) {
 			log.Printf("account %s: %v", a.ID, err)
 		}
 		return err
@@ -80,8 +87,9 @@ type proxyWatch interface {
 // after any other failure it waits to be asked for the connection again.
 // A change of the proxy, which watch tells of unless it is nil, makes the
 // connection again at once, whether it is running or was told as failed:
-// what it was ended for is what the user has just changed. So does free, which
-// waits until no other process has the account, after account.ErrInUse.
+// what it was ended for is what the user has just changed. So does the SIM
+// card of a paused account being confirmed, and free, which waits until no
+// other process has the account, after account.ErrInUse.
 func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch, free func(context.Context) error) {
 	changed := func() <-chan struct{} {
 		if watch == nil {
@@ -105,7 +113,7 @@ func keepConnected(ctx context.Context, connect func(context.Context) error, c c
 		if ctx.Err() != nil {
 			return
 		}
-		if proxyChanged.Load() {
+		if proxyChanged.Load() || errors.Is(err, tgstore.ErrSimConfirmed) {
 			continue
 		}
 		if err == nil || tgstore.SessionEnd(err) != model.SessionAlive {
@@ -161,7 +169,26 @@ func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore
 	if card, ok := r.Card(a.ID); ok {
 		store.Remember(Profile(a, card))
 	}
-	err := r.runClient(ctx, a, store)
+	var err error
+	defer func() { store.Secrets.Stop(errors.Join(err, context.Canceled)) }()
+	for {
+		err = r.runClient(ctx, a, store)
+		if !errors.Is(err, secretchat.ErrSwitch) || ctx.Err() != nil {
+			break
+		}
+		if err = store.UseSecretInbox(nil); err != nil {
+			break
+		}
+		store.Secrets.Switch(ctx, func(ctx context.Context) error {
+			i, err := r.Manager.SecretInbox(ctx, a, true)
+			if err != nil {
+				return err
+			}
+			return i.Close()
+		}, func(ctx context.Context) error {
+			return r.Manager.RetireSecretInbox(ctx, a)
+		})
+	}
 	if why := tgstore.SessionEnd(err); why != model.SessionAlive {
 		// The window asks whether to log out; the account stays until then.
 		store.EndSession(why)
@@ -172,36 +199,85 @@ func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore
 func (r Runner) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(r.Preferences.Global().MediaRules).Limit)
+	keep := r.Preferences.VisibilityOf(a.ID).Keep
+	store.SetKeep(model.Keep{Deleted: keep.Deleted, Edits: keep.Edits})
 	store.SetAutoPolicy(storage.AutoPolicy(r.Preferences.Global().AutoDownload))
 	if err := r.open(ctx, a, store); err != nil {
 		return err
 	}
 	defer store.Disconnect()
 	store.SetLocalPremium(model.LocalPremium(r.Preferences.LocalPremiumOf(a.ID)))
-	manager := store.Updates()
-	return r.Manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
+	// A missing or locked provisioned inbox must stop the connection
+	// before an ordinary getDifference can acknowledge its queue.
+	// One opened before stays: two on one database would each write the
+	// state of a chat over the other's.
+	inbox := store.SecretInbox()
+	if inbox == nil {
+		var err error
+		if inbox, err = r.Manager.SecretInbox(ctx, a, false); err != nil {
+			return err
+		}
+	}
+	var manager interface {
+		telegram.UpdateHandler
+		hook.AffectedHandler
+	}
+	var runUpdates func(context.Context, *telegram.Client) error
+	ready := make(chan struct{})
+	options := updates.AuthOptions{OnStart: func(context.Context) { close(ready) }}
+	if inbox == nil {
+		m := store.Updates()
+		manager = m
+		runUpdates = func(ctx context.Context, client *telegram.Client) error {
+			return m.Run(ctx, client.API(), a.UserID, options)
+		}
+	} else {
+		if err := store.UseSecretInbox(inbox); err != nil {
+			return err
+		}
+		m := store.UpdatesWithInbox(inbox)
+		manager = m
+		runUpdates = func(ctx context.Context, client *telegram.Client) error {
+			return m.Run(ctx, client.API(), a.UserID, options)
+		}
+	}
+	watched := store.Watch(manager)
+	return r.Manager.RunClient(ctx, a, watched, func(ctx context.Context, client *telegram.Client) error {
 		store.Attach(client)
-		group, runCtx := errgroup.WithContext(ctx)
-		group.Go(func() error {
-			return manager.Run(runCtx, client.API(), a.UserID, updates.AuthOptions{OnStart: func(context.Context) {}})
-		})
-		group.Go(func() error {
-			if err := store.Load(runCtx, client.API()); err != nil {
-				return err
+		return store.RunUnpaused(ctx, client.API(), func(ctx context.Context) error {
+			group, runCtx := errgroup.WithContext(ctx)
+			group.Go(func() error {
+				return runUpdates(runCtx, client)
+			})
+			if !r.ReadOnly {
+				group.Go(func() (err error) {
+					defer crash.Recover("secret chat exchanges", func(p *crash.Panic) { err = p })
+					select {
+					case <-runCtx.Done():
+						return runCtx.Err()
+					case <-ready:
+						return store.RunSecrets(runCtx, client.API(), inbox)
+					}
+				})
 			}
-			if r.Loaded != nil {
-				r.Loaded(runCtx, a, store)
-			}
-			<-runCtx.Done()
-			return nil
+			group.Go(func() error {
+				if err := store.Load(runCtx, client.API()); err != nil {
+					return err
+				}
+				if r.Loaded != nil {
+					r.Loaded(runCtx, a, store)
+				}
+				<-runCtx.Done()
+				return nil
+			})
+			return group.Wait()
 		})
-		return group.Wait()
 	},
 		// Updates that come as replies to requests, and the pts of their
 		// messages.affected* replies, go to the manager too: without them
 		// its pts falls behind after each read, deletion or message sent,
 		// and the next update waits for a getDifference.
-		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+		store.Middleware(), hook.UpdateHook(watched.Handle), hook.AffectedHook(manager))
 }
 
 // open has the store hold the account and open its cache, unless it has both

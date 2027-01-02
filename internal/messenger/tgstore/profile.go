@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,13 +124,18 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 				status, color, usernames, username = u.EmojiStatus, u.ProfileColor, u.Usernames, u.Username
 				out.Badges, out.BadgesKnown = userBadges(u, time.Now()), true
 				out.Phone = u.Phone
-				out.ManageUsernames = u.Self
+				out.ManageUsernames = u.Self || u.Bot && u.BotCanEdit
 			}
 		}
 		channelID, channelMsg = full.FullUser.PersonalChannelID, full.FullUser.PersonalChannelMessage
 		out.About = full.FullUser.About
 		if card, ok := full.FullUser.GetWalletCard(); ok && card.Address != "" && card.Balance >= 0 {
-			out.WalletCard = &model.WalletCard{Address: card.Address, Balance: uint64(card.Balance)}
+			staked, _ := card.GetStakedBalance()
+			profit, _ := card.GetMonthlyProfit()
+			out.WalletCard = &model.WalletCard{
+				Address: card.Address, Balance: uint64(card.Balance),
+				Staked: uint64(max(staked, 0)), MonthlyProfit: uint64(max(profit, 0)),
+			}
 		}
 		if doc, ok := full.FullUser.GetSavedMusic(); ok {
 			// The first of the playlist, under the key it has there.
@@ -138,7 +144,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 			}
 		}
 	case "channel":
-		full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, e := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if e != nil {
 			return out, e
 		}
@@ -173,6 +179,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	l := s.peerList(users, chats)
 	if channelFull != nil {
+		s.rememberPredecessor(peer, channelFull)
 		s.rememberGiftChannel(chat, channelFull)
 		s.rememberProfileCount(chat, channelFull)
 	}
@@ -264,7 +271,7 @@ func (s *Store) personalChannel(ctx context.Context, api *tg.Client, l *list, ch
 	input := &tg.InputChannel{ChannelID: id, AccessHash: channel.AccessHash}
 	out := &model.PersonalChannel{Chat: s.chatFor(chat, l)}
 	if _, known := channel.GetParticipantsCount(); !known {
-		if full, err := api.ChannelsGetFullChannel(ctx, input); err == nil {
+		if full, err := s.fullChannel(ctx, api, input); err == nil {
 			s.rememberPeers(full.Users, full.Chats)
 			if f, ok := full.FullChat.(*tg.ChannelFull); ok {
 				if n, ok := f.GetParticipantsCount(); ok {
@@ -340,6 +347,21 @@ func profileBackground(set tg.HelpPeerColorSetClass) []uint32 {
 	return out
 }
 
+func collectibleBackdropKey(username string) string {
+	return "collectible-backdrop/" + strings.ToLower(username)
+}
+
+// CachedCollectibleBackdrop implements model.PeerProfileSource.
+func (s *Store) CachedCollectibleBackdrop(ctx context.Context, username string) (*model.CollectibleBackdrop, bool) {
+	cache := s.historyCache()
+	if cache == nil {
+		return nil, false
+	}
+	var b *model.CollectibleBackdrop
+	ok, err := cache.Get(ctx, collectibleBackdropKey(username), &b)
+	return b, ok && err == nil
+}
+
 // CollectibleUsername implements model.PeerProfileSource.
 func (s *Store) CollectibleUsername(ctx context.Context, username string) (model.CollectibleUsername, error) {
 	out := model.CollectibleUsername{Username: username}
@@ -357,10 +379,34 @@ func (s *Store) CollectibleUsername(ctx context.Context, username string) (model
 	if err != nil {
 		return out, err
 	}
+	out.OwnerAddress, _ = info.GetOwnerAddress()
+	if b, ok := info.GetBackdrop(); ok {
+		out.Backdrop = &model.CollectibleBackdrop{
+			CenterColor:  uint32(b.CenterColor) & 0xffffff,
+			EdgeColor:    uint32(b.EdgeColor) & 0xffffff,
+			PatternColor: uint32(b.PatternColor) & 0xffffff,
+			TextColor:    uint32(b.TextColor) & 0xffffff,
+		}
+	}
 	out.Bought = time.Unix(int64(info.PurchaseDate), 0)
 	out.Currency, out.Amount = info.Currency, info.Amount
 	out.CryptoCurrency, out.CryptoAmount = info.CryptoCurrency, info.CryptoAmount
 	out.URL = info.URL
+	out.LinkedToWallet, out.BotsAllowed = info.IsAssignedToMyWallet, info.BotAllowed
+	s.rememberPeers(info.Users, info.Chats)
+	if to, ok := info.GetAssignedTo(); ok {
+		if c := s.usernameChat(peerID(to)); c.Title != "" {
+			out.LinkedTo = &c
+		}
+	}
+	if _, owner := model.WalletAddressForms(out.OwnerAddress); owner != "" {
+		_, own := model.WalletAddressForms(s.ownWalletAddress(ctx, api))
+		out.Mine = own == owner
+	}
+	// Keep only the colors. The owner and purchase may change hands.
+	if cache := s.historyCache(); cache != nil {
+		_ = cache.Put(ctx, collectibleBackdropKey(username), out.Backdrop)
+	}
 	return out, nil
 }
 

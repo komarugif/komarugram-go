@@ -142,7 +142,8 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	}
 	runner := accountrun.Runner{
 		Manager: h.manager, Preferences: h.prefs, Security: h.protection, Locks: &h.locks,
-		Card: func(id string) (account.Card, bool) { c, ok := h.cards[id]; return c, ok },
+		ReadOnly: h.readOnly,
+		Card:     func(id string) (account.Card, bool) { c, ok := h.cards[id]; return c, ok },
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

@@ -102,7 +102,7 @@ func pageShade(alpha uint8) uint8 {
 }
 
 // loadPage has the page play m from f.
-func (v *viewerVideo) loadPage(ctx context.Context, m model.Message, f *audioFile, start time.Duration) error {
+func (v *viewerVideo) loadPage(ctx context.Context, m model.Message, f *audioFile, start time.Duration, timescale uint32) error {
 	page, err := openPageVideo(ctx, m, f, start, v.changed, func(err error) { v.fail(m, err) })
 	if err != nil {
 		f.close()
@@ -116,6 +116,7 @@ func (v *viewerVideo) loadPage(ctx context.Context, m model.Message, f *audioFil
 		return err
 	}
 	v.loading, v.playback, v.page, v.stretch, v.release = false, page, page, page, f.close
+	v.timescale = timescale
 	v.samples = int64(page.length()) * audio.Rate / int64(time.Second)
 	page.SetVolume(v.volume)
 	page.SetTempo(v.speed)

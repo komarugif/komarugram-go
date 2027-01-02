@@ -22,13 +22,13 @@ import (
 var Err = errors.New("the client only reads")
 
 // reads are the methods let through besides those Reads knows by name:
-// a data center other than the account's is authorized with the first two,
-// and a file of a CDN is asked for with the last.
+// including the availability check when opening the chat type editor.
 var reads = map[string]bool{
 	"auth.exportAuthorization": true,
 	"auth.importAuthorization": true,
 	"upload.reuploadCdnFile":   true,
 	"stats.loadAsyncGraph":     true,
+	"channels.checkUsername":   true,
 }
 
 // changes are methods named as reads that are not only that: they press a
@@ -36,6 +36,7 @@ var reads = map[string]bool{
 // day's free searches.
 var changes = map[string]bool{
 	"messages.getBotCallbackAnswer": true,
+	"ephemeral.getCallbackAnswer":   true,
 	"messages.getInlineBotResults":  true,
 	"payments.getPaymentForm":       true,
 	"channels.searchPosts":          true,
@@ -82,6 +83,26 @@ func Middleware() telegram.Middleware {
 				quiet := *views
 				quiet.Increment = false
 				in = &quiet
+			}
+			// A positive input qts acknowledges the secret queue, even
+			// without an explicit messages.receivedQueue.
+			if diff, ok := in.(*tg.UpdatesGetDifferenceRequest); ok {
+				quiet := *diff
+				quiet.Qts = 0
+				if err := next.Invoke(ctx, &quiet, out); err != nil {
+					return err
+				}
+				// Continuing a slice that advances only qts would issue
+				// the same request forever with the acknowledgement removed.
+				if box, ok := out.(*tg.UpdatesDifferenceBox); ok {
+					if slice, ok := box.Difference.(*tg.UpdatesDifferenceSlice); ok {
+						st := slice.IntermediateState
+						if st.Pts == quiet.Pts && st.Date == quiet.Date && st.Qts > 0 {
+							return fmt.Errorf("continuing the secret queue: %w", Err)
+						}
+					}
+				}
+				return nil
 			}
 			return next.Invoke(ctx, in, out)
 		}

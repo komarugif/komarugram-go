@@ -73,10 +73,13 @@ type measurer struct {
 	// otherwise waits for the run after it, which tells how it joins.
 	gap   []model.Message
 	joins []bubbleJoin
-	days  []bool
-	next  int
-	laid  []skeletonRow
-	whole bool
+	// unsureJoins is how many of its first rows may join otherwise after
+	// what is before the run (joinsOf): their heights are not kept.
+	unsureJoins int
+	days        []bool
+	next        int
+	laid        []skeletonRow
+	whole       bool
 	// reading is set while a read of the cache is on its way, and done
 	// brings it; growing while the reserve's own read after the gap is.
 	reading, growing bool
@@ -510,7 +513,7 @@ func (p *chatPage) askGap() {
 		}
 		var ids []model.MessageID
 		for _, msg := range r.msgs {
-			if id := msg.ReplyToMessageID; id > 0 && !have[id] {
+			if id := msg.ReplyToMessageID; id != 0 && !have[id] {
 				ids = append(ids, id)
 			}
 		}
@@ -538,7 +541,7 @@ func (p *chatPage) takeGap(r measureRead) {
 		return
 	}
 	m.gap, m.whole, m.next, m.laid = msgs, whole, 1, nil
-	m.joins = messageJoins(msgs, p.kind == model.KindSaved)
+	m.joins, m.unsureJoins = p.joinsOf(msgs)
 	m.days = make([]bool, len(msgs))
 	for i := 1; i < len(msgs); i++ {
 		m.days[i] = !sameDay(msgs[i].Date, msgs[i-1].Date)
@@ -570,15 +573,13 @@ func (p *chatPage) measureGap(l localization.Catalog) bool {
 	if !sure {
 		p.logNotKept(msg)
 	}
-	if sure {
+	if sure && i >= m.unsureJoins {
 		p.keepMeasure(msg, height, p.env, true)
 		p.noteOffScreen(msg.Key.MessageID, height)
 	}
 	s := skeletonRow{id: msg.Key.MessageID, height: height, outgoing: msg.Outgoing, service: msg.ServicePill()}
 	if r := p.rows[msg.Key.MessageID]; r != nil {
-		if p.senderAvatar(msg) != 0 && p.avatar != nil {
-			s.slot = m.gtx.Dp(34) + m.gtx.Dp(8)
-		}
+		s.slot, s.under = p.avatarRoom(&msg), r.under
 		s.bubble = image.Pt(max(0, r.bodySize.X-s.slot), r.bodySize.Y)
 		s.shape = shapeMeasured
 		if !loaded {

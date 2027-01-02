@@ -34,8 +34,9 @@ type BlockedSource interface {
 type ChatTranslator interface {
 	// TranslateMessages translates messages of chat by their ids, with
 	// messages.translateText: a text for each id, in their order; an
-	// empty one Telegram did not translate.
-	TranslateMessages(ctx context.Context, chat int64, ids []MessageID, to string) ([]TranslatedText, error)
+	// empty one Telegram did not translate. fromNews: the channel was
+	// opened from News and goes on translated, which Telegram is told.
+	TranslateMessages(ctx context.Context, chat int64, ids []MessageID, to string, fromNews bool) ([]TranslatedText, error)
 	// ChatAutoTranslated tells a channel whose owner turned
 	// autotranslation on: translated without Premium, and at once.
 	ChatAutoTranslated(chat int64) bool

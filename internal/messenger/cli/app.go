@@ -568,11 +568,12 @@ func (a *App) retry() {
 }
 
 // latin is the letter of a QWERTY keyboard on the key that types r in the
-// Russian layout: the commands are keys, whatever the layout.
+// Russian layout, or in the Ukrainian one, which has і for ы: the commands are
+// keys, whatever the layout.
 func latin(r rune) rune {
-	const russian, english = "йцукенгшщзфывапролдячсмитьЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ", "qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM"
+	const cyrillic, english = "йцукенгшщзфывапролдячсмитьіЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬІ", "qwertyuiopasdfghjklzxcvbnmsQWERTYUIOPASDFGHJKLZXCVBNMS"
 	i := 0
-	for _, c := range russian {
+	for _, c := range cyrillic {
 		if c == r {
 			return rune(english[i])
 		}

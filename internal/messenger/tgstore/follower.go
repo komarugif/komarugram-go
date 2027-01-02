@@ -98,7 +98,7 @@ func (f *Follower) Layouts(chat int64, env model.RenderEnvironment) []model.Mess
 func (f *Follower) PinnedMessages(chat int64) []model.MessageID { return f.s.PinnedMessages(chat) }
 
 // HidePinned does nothing: what is hidden is the account's.
-func (f *Follower) HidePinned(int64) {}
+func (f *Follower) HidePinned(int64) func() { return nil }
 
 // Media is what the other client keeps. What it does not is refused as what is
 // not downloaded on its own, and asked for again as the cache changes
@@ -164,6 +164,12 @@ func (f *Follower) PeerProfile(_ context.Context, chat int64) (model.PeerProfile
 }
 func (f *Follower) CachedPeerProfile(chat int64) (model.PeerProfile, bool) {
 	return f.s.CachedPeerProfile(chat)
+}
+
+// CachedCollectibleBackdrop implements model.PeerProfileSource: it is in the
+// cache.
+func (f *Follower) CachedCollectibleBackdrop(ctx context.Context, username string) (*model.CollectibleBackdrop, bool) {
+	return f.s.CachedCollectibleBackdrop(ctx, username)
 }
 func (f *Follower) CollectibleUsername(context.Context, string) (model.CollectibleUsername, error) {
 	return model.CollectibleUsername{}, errFollows

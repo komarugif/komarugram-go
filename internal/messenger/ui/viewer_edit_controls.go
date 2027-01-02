@@ -288,7 +288,7 @@ func editIcon(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.
 	}
 	gap := gtx.Dp(2)
 	gtx.Constraints = layout.Exact(size.Add(image.Pt(2*gap, 0)))
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, c, gtx.Constraints.Max.Y/2, func(gtx layout.Context) layout.Dimensions {
 		tgtx := gtx
 		tgtx.Source = source
 		wdk.Semantic{Class: semantic.Button, Label: tip, Checkable: lit, Selected: lit}.Add(gtx.Ops)
@@ -492,7 +492,7 @@ func (e *viewerEdit) layoutSwatch(gtx layout.Context, i int) layout.Dimensions {
 	c := &e.colors[i]
 	d := gtx.Dp(30)
 	gtx.Constraints = layout.Exact(image.Pt(d, d))
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, c, d/2, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		r := gtx.Dp(10)
 		center := image.Pt(d/2, d/2)

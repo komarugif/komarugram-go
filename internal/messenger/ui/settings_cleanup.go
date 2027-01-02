@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"gio-mw/wdk/keynav"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -277,6 +279,7 @@ func (p *settingsPage) updateCleanup(gtx layout.Context, l localization.Catalog)
 }
 
 func (v *cleanupView) overlay(gtx layout.Context, l localization.Catalog) {
+	v.dialog.confirms(&v.confirm.click)
 	v.dialog.Layout(gtx, v.running != nil, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -338,7 +341,7 @@ func (v *cleanupView) overlay(gtx layout.Context, l localization.Catalog) {
 				body = append(body, l.T("cleanup.nothing"))
 			}
 			actions = append(actions, vspace(12), storageButtons(buttons...))
-			return v.scroll.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+			return keynav.PlainList(gtx, &v.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 				return storageDialog(gtx, title, body, warning, actions...)
 			})
 		}, defaultCardPadding)

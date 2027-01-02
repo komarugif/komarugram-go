@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"gio-mw/wdk/keynav"
+
 	"gio-mw/widget/indicator"
 	"gio-mw/widget/radio"
 
@@ -190,10 +192,11 @@ func (u *usageView) overlayMessages(gtx layout.Context, l localization.Catalog) 
 	if !v.dialog.Shown() {
 		return
 	}
+	v.dialog.confirms(&v.confirm.click, &v.next.click)
 	v.dialog.Layout(gtx, v.running != nil, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return v.scroll.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return v.content(gtx, l) })
+			return keynav.PlainList(gtx, &v.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions { return v.content(gtx, l) })
 		}, defaultCardPadding)
 	})
 }
@@ -201,13 +204,13 @@ func (u *usageView) overlayMessages(gtx layout.Context, l localization.Catalog) 
 func (v *clearMessages) content(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	title := l.T("messages.clear")
 	cancel := func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &v.cancel, l.T("account.cancel")) }
-	count := func(n int64) map[string]string { return map[string]string{"count": groupDigits(int(n))} }
+	count := func(n int64) map[string]string { return map[string]string{"count": settingrules.GroupDigits(int(n))} }
 	switch {
 	case v.planning != nil:
 		return storageDialog(gtx, title, []string{l.T("usage.loading")}, "", vspace(16), storageButtons(cancel))
 	case v.running != nil:
 		done, all := v.progress.Load(), max(v.plan.Clear.Count, 1)
-		text := l.Format("messages.status", map[string]string{"done": groupDigits(int(done)), "total": groupDigits(int(v.plan.Clear.Count))})
+		text := l.Format("messages.status", map[string]string{"done": settingrules.GroupDigits(int(done)), "total": settingrules.GroupDigits(int(v.plan.Clear.Count))})
 		rows := append([]layout.FlexChild{vspace(12)}, progressRows(v.bar, text, min(1, float32(done)/float32(all)))...)
 		return storageDialog(gtx, title, []string{v.scope}, "", append(rows, vspace(8), storageButtons(cancel))...)
 	case v.plan.Run == nil:
