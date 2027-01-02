@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"bytes"
 	"context"
 	"image"
 	"image/color"
@@ -24,6 +23,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 )
 
 // The private transcript uses the spoiler cover for attachments that must
@@ -258,17 +258,17 @@ func (p *chatPage) recordingTime(gtx layout.Context, m model.Message, text strin
 			if until, active := s.MediaDeadline(m.Key); active && !until.IsZero() {
 				left := max(1, int(math.Ceil(until.Sub(gtx.Now).Seconds())))
 				gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
-				return text + " · " + attachmentDuration(l, left)
+				return text + " · " + secretview.MediaDuration(l, left)
 			}
 		}
-		return text + " · " + attachmentDuration(l, m.MediaTTL)
+		return text + " · " + secretview.MediaDuration(l, m.MediaTTL)
 	}
 	if p.secret != nil && timedSecretMedia(m) {
 		if timer, ok := p.secret.data.timers[m.Key.MessageID]; ok {
 			left := int(math.Ceil(timer.until.Sub(gtx.Now).Seconds()))
 			if left > 0 {
 				gtx.Execute(op.InvalidateCmd{At: timer.until.Add(-time.Duration(left-1) * time.Second)})
-				return text + " · " + secretDuration(l, left)
+				return text + " · " + secretview.Duration(l, left)
 			}
 		}
 	}
@@ -276,19 +276,10 @@ func (p *chatPage) recordingTime(gtx layout.Context, m model.Message, text strin
 }
 
 func (s *secretConversation) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, int64, func(), error) {
-	if m.Key.ChatID != s.id || m.Media == nil {
+	if m.Key.ChatID != s.id {
 		return nil, 0, nil, secretchat.ErrOperation
 	}
-	if store, ok := s.store.(interface {
-		SecretStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
-	}); ok && m.Media.Size > secretchat.PartSize && m.Kind != model.MessageSticker {
-		return store.SecretStream(ctx, m)
-	}
-	b, err := s.Media(ctx, m)
-	if err != nil {
-		return nil, 0, nil, err
-	}
-	return bytes.NewReader(b), int64(len(b)), func() { clear(b) }, nil
+	return secretview.MediaStream(ctx, s.store, m)
 }
 
 type secretUploads interface {

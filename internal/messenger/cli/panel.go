@@ -12,6 +12,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretview"
 	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/terminal"
 )
@@ -110,6 +111,22 @@ func (a *App) commands(l localization.Catalog) []offer {
 		o := command(l.T("panel.picker"), a.togglePicker)
 		o.about = l.T("panel.picker_about")
 		out = append(out, o)
+	}
+	if a.screen == screenChats && !a.locked && a.session != nil && a.dialog == nil && a.chat != nil {
+		for _, c := range a.chatActions(l) {
+			o := command(c.text, func() {
+				a.help, a.inChat, a.shown, a.set = false, true, nil, nil
+				c.act()
+			})
+			o.where = terminal.CleanLine(l.ChatTitle(a.chat.chat))
+			out = append(out, o)
+		}
+	}
+	if _, ok := a.secretStore(); ok && a.secrets.provisioned && a.secrets.online && a.secrets.listed && secretview.AllClosed(a.secrets.states) {
+		out = append(out, command(l.T("secret_chat.retire"), func() {
+			a.leaveFor(screenChats)
+			a.retireSecrets()
+		}))
 	}
 	out = append(out, command(l.T("panel.help"), func() { a.help = true }), command(l.T("panel.quit"), a.stop))
 	if a.locked {

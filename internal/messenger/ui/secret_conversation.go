@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 )
 
 // The UI owns the snapshot. Background operations only read store and id.
@@ -86,12 +87,6 @@ func (s *secretConversation) CannotSendPaid(chat int64, emoji bool) bool {
 	return ok && filter.CannotSendPaid(chat, emoji)
 }
 
-type secretMediaStore interface {
-	SecretFiles(context.Context, int64, model.OutgoingMessage) ([]secretchat.Message, error)
-	SecretMedia(context.Context, model.Message) ([]byte, error)
-	SecretPicker(context.Context, model.PickerTab) (model.PickerPage, error)
-}
-
 func (s *secretConversation) History(id int64) model.History {
 	if id != s.id {
 		return model.History{}
@@ -120,82 +115,24 @@ func (*secretConversation) Viewport(int64) (model.Viewport, bool)               
 func (*secretConversation) SaveView(model.Viewport, []model.MessageLayout)               {}
 func (*secretConversation) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
 func (s *secretConversation) Media(ctx context.Context, m model.Message) ([]byte, error) {
-	files, ok := s.store.(secretMediaStore)
+	files, ok := s.store.(secretview.MediaStore)
 	if !ok || m.Key.ChatID != s.id && m.Key.ChatID != 0 {
 		return nil, secretchat.ErrUnsupported
 	}
 	return files.SecretMedia(ctx, m)
 }
 func (s *secretConversation) Picker(ctx context.Context, req model.PickerRequest) (model.PickerPage, error) {
-	files, ok := s.store.(secretMediaStore)
-	if !ok {
-		return model.PickerPage{}, nil
-	}
-	page, err := files.SecretPicker(ctx, req.Tab)
-	if err != nil {
-		return model.PickerPage{}, err
-	}
-	page.Next, page.Stale = "", false
-	if q := strings.ToLower(strings.TrimSpace(req.Query)); q != "" {
-		var found []model.PickerItem
-		match := func(title string, items []model.PickerItem) {
-			for _, item := range items {
-				if strings.Contains(strings.ToLower(title+" "+item.Emoji+" "+item.Keywords), q) {
-					found = append(found, item)
-				}
-			}
-		}
-		match("", page.Items)
-		for _, pack := range page.Packs {
-			match(pack.Title, pack.Items)
-		}
-		page.Items = found
-	}
-	return page, nil
+	return secretview.PickerPage(ctx, s.store, req)
 }
-
-const privateSendKinds = model.SendText | model.SendAttachments | model.SendVoice | model.SendRoundVideo | model.SendSticker
 
 func (s *secretConversation) SendPermissions(id int64) model.SendPermissions {
-	return model.SendPermissions{Unavailable: id != s.id || !s.ready, Default: model.SendAll &^ privateSendKinds}
+	return secretview.Permissions(id == s.id && s.ready)
 }
 func (s *secretConversation) Send(ctx context.Context, id int64, m model.OutgoingMessage) error {
-	if id != s.id || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
+	if id != s.id {
 		return secretchat.ErrOperation
 	}
-	if enabled, _, _ := s.store.SecretStatus(); !enabled || !s.store.SecretHasInbox() {
-		return secretchat.ErrOperation
-	}
-	// A paid emoji of an account without Premium goes as the field shows it:
-	// Telegram, which sees nothing here, would not refuse it.
-	m.Entities = slices.DeleteFunc(slices.Clone(m.Entities), func(e model.Entity) bool {
-		return e.Kind == model.EntityEmoji && s.HidesCustomEmoji(id, e.DocumentID)
-	})
-	// What was sent goes though the user leaves the chat, or the window
-	// locks: the page's composer ends with the page.
-	ctx = context.WithoutCancel(ctx)
-	var messages []secretchat.Message
-	var err error
-	if m.Path != "" || m.Files != nil || m.Item != nil {
-		files, ok := s.store.(secretMediaStore)
-		if !ok {
-			return secretchat.ErrUnsupported
-		}
-		messages, err = files.SecretFiles(ctx, id, m)
-	} else {
-		if strings.TrimSpace(m.Text) == "" || m.Voice != nil || m.Round != nil {
-			return secretchat.ErrOperation
-		}
-		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
-		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, WebPage: m.WebPage, Silent: m.Silent, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
-	}
-	// After local commit the outbox owns the message. Retry its stored
-	// packet via the message menu, never submit the same text a second time.
-	if len(messages) == 0 {
-		return err
-	}
-	return nil
+	return secretview.Send(ctx, s.store, id, m, func(document int64) bool { return s.HidesCustomEmoji(id, document) })
 }
 
 // inChat is whether the page shows a conversation, one closed by the other
@@ -460,7 +397,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 	clear(s.timers)
 	for _, v := range p.messages {
 		visible[v.LocalID] = true
-		if v.Expires > 0 && v.TimedMedia() {
+		if secretview.Counting(v) {
 			if s.timers == nil {
 				s.timers = make(map[model.MessageID]secretCountdown)
 			}
@@ -512,74 +449,13 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		draft.reply = nil
 		p.page.composer.replies = replyBar{}
 	}
+	conversation := secretview.Conversation{Chat: p.state, Dialog: s.id, Visible: func(local int) bool { return visible[local] }, Online: p.online, Now: gtx.Now, Revision: s.history.Revision, Catalog: l}
+	conversation.Chat.Peer = p.chat.SecretPeer
 	for i, v := range p.messages {
 		id := model.MessageID(v.LocalID)
-		m := model.Message{Key: model.MessageKey{ChatID: s.id, MessageID: id}, Outgoing: v.Outgoing, NoForwards: true, Kind: model.MessageText, Text: v.Text, Date: time.Unix(int64(v.Date), 0), ContentRevision: s.history.Revision}
-		if visible[v.ReplyTo] {
-			m.ReplyToMessageID = model.MessageID(v.ReplyTo)
-		}
-		if !v.Outgoing {
-			m.SenderID = p.chat.SecretPeer
-		}
-		if v.UnsupportedMedia {
-			m.Text = l.T("secret_chat.media")
-			if v.Text != "" {
-				m.Text += "\n\n" + v.Text
-			}
-		} else if v.Outgoing || v.Read || v.TTL == 0 {
-			m.Entities = v.Entities
-			// Telegram may send a plain URL without an explicit URL entity.
-			// Recognising one is local and never starts a preview request.
-			if len(m.Entities) == 0 && strings.Contains(m.Text, ".") {
-				for _, e := range model.PlainEntities(m.Text) {
-					if e.Kind == model.EntityURL {
-						m.Entities = append(m.Entities, e)
-					}
-				}
-			}
-		}
-		if !v.Outgoing && !v.Read && v.TTL > 0 {
-			m.Text = l.T("secret_chat.hidden")
-		} else if a := v.Attachment; a != nil {
-			m.Kind, m.Media, m.Contact, m.Place, m.GroupedID = a.Kind, a.Media, a.Contact, a.Place, a.Group
-			// Keep short-lived media covered in history, even after viewing.
-			m.MediaSpoiler = v.TimedMedia()
-			if a.WebPage != nil {
-				m.WebPage = a.WebPage
-				m.Kind = model.MessageText
-			}
-			if a.Screenshot {
-				m.Kind, m.Text = model.MessageService, l.T("secret_chat.screenshot")
-			}
-		}
-		if v.Timer != nil {
-			m.Kind = model.MessageService
-			m.Service = &model.ServiceAction{Kind: model.ServiceTTL, Count: int64(*v.Timer)}
-		}
+		m := conversation.Message(v)
 		if v.Outgoing && v.Read && v.Timer == nil {
 			s.readOutbox = max(s.readOutbox, id)
-		}
-		if v.Outgoing && v.Date == 0 {
-			m.Date = gtx.Now
-			m.Sending = true
-			// It waits, unless the chat is closed or its sending has stopped.
-			// Without a connection it goes on by itself.
-			if p.state.Kept || p.state.Stuck && p.online {
-				m.SendError = l.T("secret_chat.not_sent")
-			}
-		}
-		if v.Delivered && v.Outgoing && !v.Read {
-			m.LocalStatus = l.T("secret_chat.delivered")
-		}
-		if _, counted := s.timers[id]; counted {
-			// Its picture, or its recording's time, counts down.
-		} else if v.Expires > 0 {
-			m.ExpiresAt, m.LifeTime = time.Unix(v.Expires, 0), v.TTL
-		} else if v.TTL > 0 {
-			if m.LocalStatus != "" {
-				m.LocalStatus += " · "
-			}
-			m.LocalStatus += secretDuration(l, v.TTL)
 		}
 		// Appending or acknowledging one message should not invalidate the
 		// layout and text shaping of the entire conversation.
@@ -655,7 +531,7 @@ func (p *secretPage) layoutConversation(a *App, gtx layout.Context, l localizati
 	defer mediaFrame(gtx, h.media)()
 	c := p.chat
 	c.ReadOutbox = p.data.readOutbox
-	c.Title = secretTitle(l, c)
+	c.Title = secretview.Title(l, c)
 	draw := func(gtx layout.Context, _ int64, _ model.ChatKind, title string, size unit.Dp) layout.Dimensions {
 		if a.avatars != nil {
 			return a.layoutAvatar(gtx, c.SecretPeer, model.KindUser, title, size)
@@ -710,7 +586,7 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 				if !p.state.Ready {
 					return layout.Dimensions{}
 				}
-				return textIconButton(gtx, &p.timer, secretDuration(l, p.state.TTL), sc.Primary.Color, iconHistory)
+				return textIconButton(gtx, &p.timer, secretview.Duration(l, p.state.TTL), sc.Primary.Color, iconHistory)
 			}))
 	})
 	content := record.Stop()

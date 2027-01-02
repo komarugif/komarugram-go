@@ -82,7 +82,7 @@ func (a *App) togglePicker() {
 	case p.open:
 		a.panel, p.keys = nil, true
 	case a.composerShown() && a.dialog == nil:
-		if _, ok := storeAs[model.ComposerStore](a); !ok {
+		if _, ok := writtenAs[model.ComposerStore](a); !ok {
 			return
 		}
 		a.panel, a.shown, a.set = nil, nil, nil
@@ -116,7 +116,7 @@ func (p *picker) cancel() {
 
 // allows reports whether what a tab has may be sent to the chat.
 func (a *App) allows(tab model.PickerTab) bool {
-	return model.SendPermissionsOf(a.session.Store, a.chat.chat.ID).Allows(model.PickerSendKind(tab))
+	return a.permissions().Allows(model.PickerSendKind(tab))
 }
 
 // hidesPaid reports whether the settings leave out what is paid for, where it
@@ -180,7 +180,7 @@ func (a *App) searchPicker(text string) {
 // was found.
 func (a *App) fillPicker(more bool) {
 	p := &a.picker
-	store, ok := storeAs[model.ComposerStore](a)
+	store, ok := writtenAs[model.ComposerStore](a)
 	if !ok {
 		return
 	}
@@ -383,7 +383,7 @@ func (a *App) choosePicked(item model.PickerItem) {
 		return
 	}
 	if !a.allows(p.tab) {
-		a.tell(l.SendRestriction(model.SendPermissionsOf(a.session.Store, a.chat.chat.ID), model.PickerSendKind(p.tab)))
+		a.tell(l.SendRestriction(a.permissions(), model.PickerSendKind(p.tab)))
 		return
 	}
 	tab := p.tab
@@ -403,11 +403,11 @@ func (a *App) choosePicked(item model.PickerItem) {
 	}
 	send := func() {
 		msg := model.OutgoingMessage{RandomID: model.RandomID(), Item: &item}
-		if err := errors.Join(msg.Validate(), model.SendPermissionsOf(a.session.Store, a.chat.chat.ID).Check(model.ItemSendKind(item))); err != nil {
+		if err := errors.Join(msg.Validate(), a.permissions().Check(model.ItemSendKind(item))); err != nil {
 			a.tell(l.T("composer.send_failed") + ": " + terminal.CleanLine(err.Error()))
 			return
 		}
-		a.deliver(msg, nil)
+		a.dispatch(msg, nil)
 		a.rememberPicked(tab, item)
 	}
 	a.closePicker()
@@ -436,7 +436,7 @@ func (a *App) rememberPicked(tab model.PickerTab, item model.PickerItem) {
 	recent := model.PreferSaved([]model.PickerItem{item}, p.recent[tab])
 	p.recent[tab] = recent[:min(len(recent), pickerRecent)]
 	p.version++
-	if store, ok := storeAs[model.PickerRecentStore](a); ok {
+	if store, ok := writtenAs[model.PickerRecentStore](a); ok {
 		a.request("remember what was picked", func(ctx context.Context) error { return store.RememberPicker(ctx, tab, item) }, func(error) {})
 	}
 }

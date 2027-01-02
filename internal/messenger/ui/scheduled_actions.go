@@ -12,6 +12,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 )
 
 func (v *scheduledView) actions(m model.Message) []menuAction {
@@ -98,8 +99,8 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 			d.schedule.clock.Set(d.schedule.day)
 		}
 		d.schedule.originalRepeat = when.Repeat
-		for i, period := range repeatPeriods {
-			if when.Repeat == time.Duration(period.days)*24*time.Hour {
+		for i := range schedule.Periods {
+			if when.Repeat == schedule.Period(i) {
 				d.schedule.repeat, d.schedule.originalRepeat = i, 0
 			}
 		}

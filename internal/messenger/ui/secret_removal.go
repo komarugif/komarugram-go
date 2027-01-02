@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 )
 
 // The menu of the list of chats works on a secret chat without opening it:
@@ -241,7 +242,7 @@ func (d *secretRemoval) layout(gtx layout.Context, l localization.Catalog) {
 							gtx.Constraints.Min = image.Point{}
 							// The picture is of who it is with: the chat has none.
 							id, kind := recipientAvatar(d.chat)
-							return draw(gtx, id, kind, secretTitle(l, d.chat), 40)
+							return draw(gtx, id, kind, secretview.Title(l, d.chat), 40)
 						}),
 						layout.Rigid(layout.Spacer{Width: 12}.Layout),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -250,7 +251,7 @@ func (d *secretRemoval) layout(gtx layout.Context, l localization.Catalog) {
 									return label(gtx, l.T(title), token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return label(gtx, l.T("secret_chat.title")+" · "+secretTitle(l, d.chat), token.TypestyleBodySmall, secretAccent(gtx), 1)
+									return label(gtx, l.T("secret_chat.title")+" · "+secretview.Title(l, d.chat), token.TypestyleBodySmall, secretAccent(gtx), 1)
 								}))
 						}),
 					)

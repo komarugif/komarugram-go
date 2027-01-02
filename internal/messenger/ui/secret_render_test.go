@@ -31,6 +31,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 	"komarugram/internal/messenger/security"
 )
 
@@ -1204,7 +1205,7 @@ func TestSecretAttachmentTimer(t *testing.T) {
 		}
 		choose(l.T("secret_chat.t10"))
 		waitFor(t, "timer picker closed", h.frame, boxReady)
-		chosen := l.Format("secret_chat.timer_value", map[string]string{"time": secretDuration(l, 10)})
+		chosen := l.Format("secret_chat.timer_value", map[string]string{"time": secretview.Duration(l, 10)})
 		capture(chosen)
 		if f.dir != "" {
 			f.save("private-attachment-timer")
@@ -1214,7 +1215,7 @@ func TestSecretAttachmentTimer(t *testing.T) {
 		hoverLabel(t, &h.router, chosen)
 		h.frame()
 		h.tap(chosen)
-		h.tap(l.Format("secret_chat.file_timer_default", map[string]string{"time": secretDuration(l, 0)}))
+		h.tap(l.Format("secret_chat.file_timer_default", map[string]string{"time": secretview.Duration(l, 0)}))
 		waitFor(t, "use chat timer", h.frame, boxReady)
 		if b.files[0].ttl != 0 {
 			t.Fatal("returning to the chat default retained the override")
@@ -1558,7 +1559,7 @@ func TestSecretWindow(t *testing.T) {
 		clickLabel(t, &h.router, a.catalog().T("secret_chat.title")+", "+d.SecretPeerName(2), 0)
 		h.frame()
 		waitFor(t, "private history without a connection", h.frame, func() bool { return p.page != nil && len(p.page.messages) > 0 })
-		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || !p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^privateSendKinds) {
+		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || !p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^secretview.SendKinds) {
 			t.Fatal("private conversation did not use the isolated source")
 		}
 		if !h.shows(a.catalog().T("composer.attach")) || !h.shows(a.catalog().T("composer.emoji")) {

@@ -16,6 +16,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 )
 
 // delivery travels with a send request even when its files need conversion.
@@ -102,21 +103,10 @@ func (c *messageComposer) canSendOnline(p *chatPage) bool {
 	return c.targetFor(p, true, false).canSendOnline()
 }
 
-// Telegram Desktop's CanScheduleUntilOnline requires a visible last seen
-// and excludes bots, Saved Messages, paid chats and service notifications.
+// canSendOnline tells whether the message may wait for the other one to come
+// online.
 func (t sendTarget) canSendOnline() bool {
-	if t.undated || t.chat == 0 || t.kind != model.KindUser || t.thread || t.chat == 777000 {
-		return false
-	}
-	if source, ok := t.source.(model.GiftSender); ok && source.GiftTaker(t.chat).NoMessage {
-		return false
-	}
-	source, ok := t.source.(model.PresenceSource)
-	if !ok {
-		return false
-	}
-	presence, known := source.Presence(t.chat)
-	return known && presence.Seen == model.SeenAt
+	return !t.undated && !t.thread && schedule.WhenOnline(t.source, t.chat, t.kind)
 }
 
 func (m *sendMenu) target(gtx layout.Context, size image.Point) {
@@ -207,14 +197,9 @@ func (c *messageComposer) scheduleMedia(gtx layout.Context, p *chatPage, l local
 	}
 	m := &c.sendMenu
 	m.media, m.tab, m.ready = &msg, c.tab, false
-	m.dialog.open(gtx.Now, p.kind == model.KindSaved, canRepeat(c.source) && repeats(msg))
+	m.dialog.open(gtx.Now, p.kind == model.KindSaved, schedule.CanRepeat(c.source) && repeats(msg))
 	m.dialog.silence(msg.Silent)
 	m.dialog.update(gtx, l)
-}
-
-func canRepeat(source any) bool {
-	premium, ok := source.(model.PremiumSource)
-	return ok && premium.Premium().Active
 }
 
 func scheduledNotice(when model.Schedule, l localization.Catalog) string {
@@ -223,13 +208,6 @@ func scheduledNotice(when model.Schedule, l localization.Catalog) string {
 	}
 	at := when.At.Local()
 	return l.Format("schedule.queued", map[string]string{"date": dayOfMonth(l, at, time.Now(), true) + " " + at.Format("15:04")})
-}
-
-func scheduleAction(kind model.ChatKind) string {
-	if kind == model.KindSaved {
-		return "schedule.reminder"
-	}
-	return "schedule.message"
 }
 
 func (m *sendMenu) show(gtx layout.Context, t sendTarget) {
@@ -305,7 +283,7 @@ func (m *sendMenu) update(gtx layout.Context, t sendTarget, l localization.Catal
 
 // date opens the calendar.
 func (m *sendMenu) date(gtx layout.Context, t sendTarget, l localization.Catalog, silent bool) {
-	m.dialog.open(gtx.Now, m.saved, t.repeat && canRepeat(t.source))
+	m.dialog.open(gtx.Now, m.saved, t.repeat && schedule.CanRepeat(t.source))
 	m.dialog.silence(silent)
 	m.dialog.update(gtx, l)
 }

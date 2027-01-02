@@ -4,7 +4,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -17,17 +16,10 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
-	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/secretview"
 )
 
-// This interface deliberately has no cloud send, search or draft methods.
-type secretStore interface {
-	SecretHasInbox() bool
-	SecretStatus() (available, online bool, revision uint64)
-	SecretPeerName(int64) string
-	SecretAction(context.Context, secretchat.Action, int64, int64) ([]secretchat.Chat, error)
-	SecretMessages(context.Context, int64, secretchat.Operation) ([]secretchat.Message, error)
-}
+type secretStore = secretview.Store
 
 type secretDialog struct {
 	model.Chat
@@ -79,7 +71,7 @@ type secretPage struct {
 	saveAt      time.Time
 	saving      <-chan draftSaved
 
-	timerRows                   [len(secretTimers)]surface
+	timerRows                   [len(secretview.Timers)]surface
 	back, confirm, cancelButton surface
 	menu, key, compare          surface
 	timer, again, read          surface
@@ -187,18 +179,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 	}
 	p.revision = r.revision
 	if r.err != nil {
-		switch {
-		case errors.Is(r.err, secretchat.ErrRequestsDisabled):
-			p.problem = "disabled"
-		case errors.Is(r.err, secretchat.ErrUnsupported):
-			p.problem = "unsupported"
-		case errors.Is(r.err, secretchat.ErrNotReady):
-			p.problem = "negotiating"
-		case errors.Is(r.err, security.ErrNotProtected):
-			p.problem = "protect"
-		default:
-			p.problem = "failed"
-		}
+		p.problem = secretview.Problem(r.err)
 	} else if r.action != secretchat.List || r.op != secretchat.History {
 		p.problem = ""
 	}
@@ -228,10 +209,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 		if d == nil {
 			d = new(secretDialog)
 		}
-		d.Chat = model.Chat{ID: id, Pinned: c.Pinned, Kind: model.KindSecret, SecretPeer: c.Peer, Title: p.store.SecretPeerName(c.Peer), Unread: c.Unread}
-		if c.LastDate > 0 {
-			d.LastTime = time.Unix(c.LastDate, 0)
-		}
+		d.Chat = secretview.Dialog(p.store, c)
 		d.state = c
 		d.state.Verification = secretchat.Verification{}
 		rows = append(rows, d)
@@ -266,15 +244,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 			}
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b *secretDialog) int {
-		if a.Pinned != b.Pinned {
-			if a.Pinned {
-				return -1
-			}
-			return 1
-		}
-		return b.SortTime().Compare(a.SortTime())
-	})
+	slices.SortStableFunc(rows, func(a, b *secretDialog) int { return secretview.Order(a.Chat, b.Chat) })
 	// A cancelled first exchange can leave an empty protected database.
 	// Keep its retirement action reachable until the user removes it.
 	if len(rows) == 0 && p.provisioned {
@@ -484,7 +454,7 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 		return
 	}
 	if p.screen == "timer" {
-		for i, seconds := range secretTimers {
+		for i, seconds := range secretview.Timers {
 			if p.timerRows[i].Clicked(gtx) {
 				if seconds != p.state.TTL {
 					p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.SetTTL, TTL: seconds})

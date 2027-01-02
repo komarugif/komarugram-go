@@ -47,6 +47,10 @@ type face struct {
 }
 
 func faceOf(c model.Chat, title string) face {
+	if c.Kind == model.KindSecret {
+		// Whom it is with.
+		return face{id: c.SecretPeer, title: title}
+	}
 	return face{id: c.ID, saved: c.Kind == model.KindSaved, title: title}
 }
 

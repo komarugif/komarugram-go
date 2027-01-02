@@ -18,50 +18,8 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 )
-
-var secretTimers = [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 60, 3600, 86400, 604800}
-
-func secretDuration(l localization.Catalog, seconds int) string {
-	switch seconds {
-	case 0:
-		return l.T("secret_chat.off")
-	case 1:
-		return l.T("secret_chat.t1")
-	case 60:
-		return l.T("secret_chat.minute")
-	case 3600:
-		return l.T("secret_chat.hour")
-	case 86400:
-		return l.T("secret_chat.day")
-	case 604800:
-		return l.T("secret_chat.week")
-	}
-	return l.Count("duration.seconds", seconds, nil)
-}
-
-func secretTitle(l localization.Catalog, c model.Chat) string {
-	if c.Title != "" {
-		return c.Title
-	}
-	if c.SecretPeer != 0 {
-		return l.Format("secret_chat.user", map[string]string{"id": strconv.FormatInt(c.SecretPeer, 10)})
-	}
-	return l.T("secret_chat.title")
-}
-
-func secretStatus(l localization.Catalog, c secretchat.Chat) string {
-	if c.Unsupported {
-		return l.T("secret_chat.unsupported")
-	}
-	if c.State == secretchat.Established && !c.Ready {
-		return l.T("secret_chat.negotiating")
-	}
-	if c.State == "" {
-		return l.T("secret_chat.title")
-	}
-	return l.T("secret_chat." + string(c.State))
-}
 
 func secretAccent(gtx layout.Context) token.MatColor {
 	if token.IsDarkColorSet(scheme(gtx).Surface) {
@@ -72,8 +30,8 @@ func secretAccent(gtx layout.Context) token.MatColor {
 
 func (p *secretPage) layoutRow(gtx layout.Context, l localization.Catalog, narrow bool, list *chatList, d *secretDialog) layout.Dimensions {
 	c := d.Chat
-	c.Title = secretTitle(l, c)
-	c.Last = model.Preview{Text: secretStatus(l, d.state)}
+	c.Title = secretview.Title(l, c)
+	c.Last = model.Preview{Text: secretview.Status(l, d.state)}
 	return list.layoutRowWith(gtx, &d.row, &d.line, c, p.screen != "" && c.ID == p.chat.ID, narrow, gtx.Now, l)
 }
 
@@ -168,7 +126,7 @@ func (p *secretPage) header(gtx layout.Context, l localization.Catalog) layout.D
 				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, sc.Primary.Color) })
 			}), layout.Rigid(layout.Spacer{Width: 10}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				status := secretStatus(l, p.state)
+				status := secretview.Status(l, p.state)
 				if p.state.Ready {
 					status = l.T("secret_chat.title")
 				}
@@ -180,7 +138,7 @@ func (p *secretPage) header(gtx layout.Context, l localization.Catalog) layout.D
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, secretTitle(l, p.chat), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+						return label(gtx, secretview.Title(l, p.chat), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return label(gtx, status, token.TypestyleBodySmall, sc.Primary.Color, 1)
@@ -292,9 +250,9 @@ func (p *secretPage) layoutChoice(gtx layout.Context, l localization.Catalog, d 
 		}
 		title, _ = formattedDate(l, d.LastTime, gtx.Now, format)
 	}
-	status := secretStatus(l, d.state)
+	status := secretview.Status(l, d.state)
 	if d.state.Ready {
-		status = secretDuration(l, d.state.TTL)
+		status = secretview.Duration(l, d.state.TTL)
 		if d.state.TTL > 0 {
 			status = l.Format("secret_chat.timer_value", map[string]string{"time": status})
 		}
@@ -316,14 +274,14 @@ func (p *secretPage) settings(gtx layout.Context, l localization.Catalog) layout
 		gtx.Constraints.Max.X = min(gtx.Dp(480), gtx.Constraints.Max.X)
 		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return card(gtx, func(gtx layout.Context) layout.Dimensions {
-				return keynav.PlainList(gtx, &p.options, len(secretTimers), func(gtx layout.Context, i int) layout.Dimensions {
-					v := secretTimers[i]
+				return keynav.PlainList(gtx, &p.options, len(secretview.Timers), func(gtx layout.Context, i int) layout.Dimensions {
+					v := secretview.Timers[i]
 					var icon wdk.IconWidget = iconHistory
 					if v == p.state.TTL {
 						icon = iconCheck
 					}
 					gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
-					return menuRowChosen(gtx, &p.timerRows[i], icon, secretDuration(l, v), false, v == p.state.TTL)
+					return menuRowChosen(gtx, &p.timerRows[i], icon, secretview.Duration(l, v), false, v == p.state.TTL)
 				})
 			}, 6)
 		})

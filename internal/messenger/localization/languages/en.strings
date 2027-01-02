@@ -368,7 +368,7 @@
 "cli.help_wheel" = "scroll the history, the list, pictures";
 "cli.hint_accounts" = "↑↓ choose · Enter open · Esc back";
 "cli.hint_album" = "← → attachment, link, reaction · ↑↓ message · Ctrl+O view · Esc unselect";
-"cli.hint_chat" = "Enter send · ↑↓ message · PgUp/PgDn scroll · Ctrl+O view · F1 commands · Esc chats";
+"cli.hint_chat" = "Enter send · ↑↓ message · F3 chat menu · Ctrl+O view · F1 commands · Esc chats";
 "cli.hint_dialog" = "↑↓ choose · Enter do it · Esc cancel";
 "cli.hint_find" = "Letters search · ↑↓ choose · Enter mark · Esc back";
 "cli.hint_global" = "↑↓ choose · Enter open · Esc end the search";
@@ -458,6 +458,21 @@
 "cli.trusted_remove_about" = "Links to this site will ask again where to open.";
 "cli.trusted_sites" = "Sites opened without asking";
 "cli.unknown_account" = "No account {id}: -accounts lists them.";
+"cli.chat_menu_none" = "Nothing to do with this chat here";
+"cli.close" = "Close";
+"cli.help_later" = "send what is written later; with nothing written, the messages already scheduled";
+"cli.help_menu" = "what can be done with the chat: a secret chat, sending later; in a secret chat its key, timer and deletion";
+"cli.hint_queue" = "Enter schedule what is written · ↑↓ message · Esc to the chat";
+"cli.hint_queued" = "Enter send, reschedule, delete · ↑↓ message · Ctrl+O view · Esc clear";
+"cli.hint_secret" = "Enter send · ↑↓ message · F3 key, timer, delete · Ctrl+O view · F1 commands · Esc to the chats";
+"cli.hint_step" = "↑↓ choose · ←→ value · Enter done · Esc cancel";
+"cli.hint_when" = "←→ value · PgUp/PgDn a week, an hour · digits the time · ↑↓ choose · Enter done · Esc cancel";
+"cli.later_cancel" = "Cancel sending";
+"cli.later_day" = "Day";
+"cli.later_none" = "No scheduled messages here: write one, then Ctrl+T";
+"cli.later_open" = "View";
+"cli.later_secret" = "Secret chats have no scheduled messages.";
+"cli.later_time" = "Time";
 "cli.unsaved" = "Not saved";
 
 "compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";

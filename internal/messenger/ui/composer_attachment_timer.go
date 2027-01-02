@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretview"
 	"komarugram/internal/messenger/sendfiles"
 )
 
@@ -62,21 +63,6 @@ func (p *chatPage) canTimeAttachment(f *boxFile) bool {
 		(f.Kind == sendfiles.KindPhoto || f.Kind == sendfiles.KindVideo && sendfiles.SentAsVideo(f.MIME))
 }
 
-func attachmentDuration(l localization.Catalog, seconds int) string {
-	switch seconds {
-	case model.ViewOnce:
-		return l.T("files.timer_once")
-	case 0:
-		return l.T("secret_chat.off")
-	case 1:
-		return l.T("secret_chat.t1")
-	case 60:
-		return secretDuration(l, seconds)
-	default:
-		return l.Count("duration.seconds", seconds, nil)
-	}
-}
-
 func (f *boxFile) timerButton(gtx layout.Context, tips *tooltips, d int, l localization.Catalog) layout.Dimensions {
 	if f.ttl == 0 {
 		return boxIconButton(gtx, tips, &f.clock, d, l.T("secret_chat.file_timer"), iconHistory)
@@ -85,7 +71,7 @@ func (f *boxFile) timerButton(gtx layout.Context, tips *tooltips, d int, l local
 	size := image.Pt(d, d)
 	style := surfaceStyle{
 		radius: d / 2, content: sc.Primary.OnColor, background: sc.Primary.Color, tips: tips,
-		button: l.Format("secret_chat.timer_value", map[string]string{"time": attachmentDuration(l, f.ttl)}),
+		button: l.Format("secret_chat.timer_value", map[string]string{"time": secretview.MediaDuration(l, f.ttl)}),
 	}
 	value := strconv.Itoa(f.ttl)
 	if f.ttl == model.ViewOnce {
@@ -138,9 +124,9 @@ func (b *filesBox) layoutTimer(gtx layout.Context, secret *secretPage, l localiz
 					gtx.Constraints.Min.Y = 0
 					return keynav.PlainList(gtx, &d.list, len(d.rows), func(gtx layout.Context, i int) layout.Dimensions {
 						seconds := d.choices[i]
-						title := attachmentDuration(l, seconds)
+						title := secretview.MediaDuration(l, seconds)
 						if seconds == 0 && secret != nil {
-							title = l.Format("secret_chat.file_timer_default", map[string]string{"time": secretDuration(l, secret.state.TTL)})
+							title = l.Format("secret_chat.file_timer_default", map[string]string{"time": secretview.Duration(l, secret.state.TTL)})
 						}
 						var icon wdk.IconWidget = iconHistory
 						if seconds == d.file.ttl {

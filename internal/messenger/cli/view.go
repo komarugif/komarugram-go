@@ -41,6 +41,7 @@ type widgets struct {
 	pickerEdge         *bar
 	asked              *dialogView
 	prompt, files      *bar
+	waiting            *bar
 	refused            *bar
 	settings, accounts *menu
 	helpPage           *tview.TextView
@@ -61,6 +62,8 @@ type arrangement struct {
 	composer             *tview.TextArea
 	composerRows         int
 	filesRows            int
+	// queued has a line that tells of the messages sent later.
+	queued bool
 	// docked has the picker in a column of its own.
 	docked bool
 }
@@ -145,6 +148,10 @@ func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case tcell.KeyF2:
 		a.togglePicker()
+		a.setFocus()
+		return nil
+	case tcell.KeyF3:
+		a.openChatMenu()
 		a.setFocus()
 		return nil
 	}
@@ -264,7 +271,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.graphics, a.sixel = ok && c.Graphics(), ok && c.Sixel()
 	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
-	a.waving = false
+	a.waving, a.counting = false, false
 	// The one of a field that has the keys no more: the help shows none.
 	screen.HideCursor()
 	v.Flex.Draw(screen)
@@ -284,6 +291,10 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.moveOn(motionStep)
 	if a.waving {
 		time.AfterFunc(frameTime, a.Changed)
+	}
+	if a.counting && !a.ticking {
+		a.ticking = true
+		time.AfterFunc(time.Second, func() { a.later(func() { a.ticking = false }); a.Changed() })
 	}
 	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.set != nil) != a.setOpen || (a.picker.open && !a.picker.docked) != a.pickerOver || (a.dialog != nil) != a.dialogOpen {
 		// What the store told changed where the keys go, as the right to
@@ -334,6 +345,8 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 		if s, ok := a.session.Store.(model.SendFailureSource); ok {
 			if failed, ok := s.TakeSendFailure(); ok {
 				switch {
+				case failed.TooSoon:
+					a.tell(l.T("schedule.invalid"))
 				case failed.NoFFprobe:
 					a.tell(l.T("composer.send_no_ffprobe"))
 				case failed.AsFile:
@@ -371,6 +384,8 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 			if !narrow {
 				a.list.width = listWidth(w)
 			}
+			a.syncSecrets()
+			a.syncQueue()
 			a.refreshList(l)
 		}
 		n := arrangement{w: w, narrow: narrow, searching: a.list.searching || a.search.GetText() != ""}
@@ -387,6 +402,7 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 			}
 			if n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l); n.composer != nil {
 				n.filesRows = a.layFiles(chatWidth-2, h)
+				n.queued = a.chat.queue == nil && a.chat.private == nil && a.queue.chat == a.chat.chat.ID && len(a.queue.items) > 0
 			}
 		}
 		if n != a.arranged {
@@ -417,6 +433,9 @@ func (a *App) arrange(n arrangement) {
 		if n.composer == nil {
 			a.opened.AddItem(a.refused, n.composerRows, 0, false)
 		} else {
+			if n.queued {
+				a.opened.AddItem(a.waiting, 1, 0, false)
+			}
 			if n.filesRows > 0 {
 				a.opened.AddItem(tview.NewFlex().AddItem(nil, 2, 0, false).AddItem(a.files, 0, 1, false), n.filesRows, 0, false)
 			}
@@ -500,12 +519,22 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_search"
 	case a.inChat && a.dialog != nil:
 		hint = "cli.hint_dialog"
+		if d := a.dialog; d.at < len(d.rows) && d.rows[d.at].step != nil {
+			hint = "cli.hint_step"
+			if d.rows[d.at].digit != nil {
+				hint = "cli.hint_when"
+			}
+		}
 	case a.inChat && a.set != nil:
 		hint = "cli.hint_set"
 	case a.inChat && a.picker.open && a.picker.keys:
 		hint = "cli.hint_picker"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
+		if a.shown.timed {
+			hint = "cli.hint_help"
+			break
+		}
 		if a.playsOutside(a.shown.message()) {
 			hint = "cli.hint_picture_player"
 		} else if a.View == nil {
@@ -514,6 +543,14 @@ func (a *App) statusLine() line {
 	case a.inChat:
 		hint = "cli.hint_chat"
 		if a.chat != nil {
+			switch {
+			case a.chat.queue != nil && a.chat.selected != 0:
+				return styled(" "+a.catalog().T("cli.hint_queued"), dim)
+			case a.chat.queue != nil:
+				hint = "cli.hint_queue"
+			case a.chat.private != nil:
+				hint = "cli.hint_secret"
+			}
 			if a.composerShown() && a.chat.selected == 0 {
 				if f := a.attachedTo(); f.keys {
 					hint = "cli.hint_files"
@@ -554,14 +591,14 @@ func (a *App) statusLine() line {
 func helpText(l localization.Catalog) string {
 	rows := [][2]string{
 		{"", "cli.help_everywhere"},
-		{"F1", "cli.help_panel"}, {"F2", "cli.help_picker"}, {"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"Ctrl+C", "cli.help_quit"},
+		{"F1", "cli.help_panel"}, {"F2", "cli.help_picker"}, {"F3", "cli.help_menu"}, {"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"Ctrl+C", "cli.help_quit"},
 		{"", "cli.help_chats"},
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
 		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"?", "cli.help_title"}, {"q", "cli.help_quit"},
 		{"", "cli.help_chat"},
 		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"}, {"←", "cli.help_files"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
-		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
+		{"Ctrl+T", "cli.help_later"}, {"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
 		{"", "cli.help_picture"},
 		{"← →", "cli.help_picture_step"}, {"Ctrl+O", "cli.help_picture_window"},
 		{"", "cli.help_mouse"},

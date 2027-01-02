@@ -189,6 +189,10 @@ func (a *App) chatMouse(x, y int, click bool, wheel int) {
 		return
 	}
 	a.inChat = true
+	if a.arranged.queued && a.waiting.InRect(x, y) {
+		a.openQueue()
+		return
+	}
 	if a.arranged.composer != nil {
 		if fx, fy, _, _ := a.files.GetRect(); a.arranged.filesRows > 0 && a.files.InRect(x, y) {
 			a.clickFile(x-fx, y-fy)
@@ -198,6 +202,8 @@ func (a *App) chatMouse(x, y int, click bool, wheel int) {
 	}
 	left, top, _, h := a.history.GetRect()
 	switch row := y - top - 1; {
+	case row < 0 && a.chat.queue != nil:
+		a.closeQueue()
 	case row < 0:
 		if a.arranged.narrow {
 			// The name of the chat, where the list is out of sight.
@@ -205,7 +211,7 @@ func (a *App) chatMouse(x, y int, click bool, wheel int) {
 		}
 	case row == h-2:
 		if !v.following {
-			v.toEnd(a.session.Store)
+			v.toEnd(a.shownStore())
 		}
 	case row < h-2:
 		a.clickMessage(v, x-left-1, row)
@@ -244,12 +250,16 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 		if !a.opens(area.part) {
 			break
 		}
-		if a.hidden(v, area.part) {
+		if a.hidden(v, area.part) && !isTimed(area.part) {
 			from := image.Pt(column, at).Sub(area.picture)
 			a.reveal(v, area.part, &from)
 			return
 		}
 		v.pick(id)
+		if v.queue != nil {
+			a.askScheduled()
+			return
+		}
 		a.openMedia(area.part)
 		return
 	}
@@ -276,7 +286,7 @@ func (a *App) uncover(v *chatView, m model.Message) bool {
 
 // hidden reports whether the picture of m is in the history under a spoiler.
 func (a *App) hidden(v *chatView, m model.Message) bool {
-	return m.MediaSpoiler && !v.revealed[m.Key.MessageID] && a.Preferences.Global().Terminal.PicturesInHistory
+	return (m.MediaSpoiler && !v.revealed[m.Key.MessageID] || isTimed(m)) && a.Preferences.Global().Terminal.PicturesInHistory
 }
 
 // at is the character of l at a column.

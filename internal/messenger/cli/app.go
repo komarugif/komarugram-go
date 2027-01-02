@@ -86,6 +86,8 @@ type Options struct {
 	// when nil.
 	View     func(store Store, m model.Message, known []model.Message) error
 	Viewable func(m model.Message) bool
+	// CloseViews closes the windows View opened; nil for none.
+	CloseViews func()
 	// Display reports whether windows of other programs can open; nil has them
 	// open.
 	Display func() bool
@@ -187,6 +189,10 @@ type App struct {
 	composed []emojiAt
 	// dialog is the question asked over the chat, nil for none.
 	dialog *dialog
+	// queue is the messages sent later of the open chat, and secrets the secret
+	// chats of the account.
+	queue   queued
+	secrets secrets
 	// panel is the panel of commands over everything, nil while it is closed,
 	// and asleep is set while a page is made for its rows alone, which then asks
 	// nothing of Telegram or of the disk.
@@ -200,6 +206,9 @@ type App struct {
 	// later has f run by Run's goroutine once it is done with what it does
 	// now, with a frame after.
 	later func(f func())
+	// synced is later for what was read because the store told of a change,
+	// which nobody asked for.
+	synced func(f func())
 
 	toast      string
 	toastUntil time.Time
@@ -229,6 +238,9 @@ type App struct {
 	motion motion
 	// waving is set by a frame with a wave in it, which has another follow.
 	waving bool
+	// counting is set by a frame with a time that runs out, which changes each
+	// second, and ticking while the next is on its way.
+	counting, ticking bool
 }
 
 // New returns the client, with account id to be opened by Run: the one
@@ -263,6 +275,7 @@ func newApp(o Options, later func(func())) *App {
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
+	a.synced = a.later
 	a.build()
 	settings := o.Preferences.Subscribe(func() {
 		a.changed.Store(true)
@@ -347,6 +360,7 @@ func (a *App) drawChanges(ctx context.Context) {
 func (a *App) close() {
 	a.unsubscribe()
 	if s := a.session; s != nil {
+		a.leavePrivate()
 		a.session = nil
 		a.leave(s)
 	}
@@ -369,14 +383,18 @@ func (a *App) leave(s *Session) {
 // do runs work aside, and then what it returned with the client's state, or
 // failed when it panicked.
 func (a *App) do(what string, failed func(error), work func() func()) {
-	if a.asleep {
-		return
+	if !a.asleep {
+		doThen(a.later, what, failed, work)
 	}
+}
+
+// doThen is do with what runs the end of it.
+func doThen(then func(func()), what string, failed func(error), work func() func()) {
 	go func() {
 		var after func()
 		defer func() {
 			if after != nil {
-				a.later(after)
+				then(after)
 			}
 		}()
 		defer crash.Recover(what, func(p *crash.Panic) { after = func() { failed(p) } })
@@ -432,6 +450,10 @@ func (a *App) open(id string) {
 func (a *App) forget() {
 	// What a page has is of the account, which it may yet change as it closes.
 	a.settings.reset()
+	if a.session != nil {
+		a.leavePrivate()
+	}
+	a.queue, a.secrets = queued{}, secrets{}
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
 	a.shown, a.set, a.dragged, a.dialog, a.panel = nil, nil, nil, nil, nil

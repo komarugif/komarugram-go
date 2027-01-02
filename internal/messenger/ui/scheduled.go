@@ -12,6 +12,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 )
 
 // scheduledView keeps the current chat's queue for the composer button.
@@ -49,13 +50,6 @@ func (v *scheduledView) erase(erased bool, ids ...model.ScheduledID) {
 type scheduledResult struct {
 	items []model.ScheduledMessage
 	err   error
-}
-
-func scheduledTitle(kind model.ChatKind) string {
-	if kind == model.KindSaved {
-		return "schedule.reminders"
-	}
-	return "schedule.messages"
 }
 
 func messageDay(l localization.Catalog, m model.Message, date string, now time.Time) string {
@@ -166,7 +160,7 @@ func (p *chatPage) layoutScheduled(gtx layout.Context, c model.Chat, l localizat
 	}
 	v.layingOut = true
 	v.sync(p, c.ID, l)
-	head := chatHead{back: v.back, title: l.T(scheduledTitle(c.Kind)), subtitle: l.ChatTitle(c)}
+	head := chatHead{back: v.back, title: l.T(schedule.Title(c.Kind)), subtitle: l.ChatTitle(c)}
 	layoutChatPageHead(gtx, c, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
 		return v.page.Layout(gtx, c, l, p.animated)
 	}, v.page, nil)

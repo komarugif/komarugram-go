@@ -221,7 +221,18 @@ const requestTime = 30 * time.Second
 
 // request does work aside, and then done, with how it ended.
 func (a *App) request(what string, work func(ctx context.Context) error, done func(err error)) {
-	a.do(what, func(err error) { done(err) }, func() func() {
+	if !a.asleep {
+		a.requestThen(a.later, what, work, done)
+	}
+}
+
+// sync is request for what the store told of a change in.
+func (a *App) sync(what string, work func(ctx context.Context) error, done func(err error)) {
+	a.requestThen(a.synced, what, work, done)
+}
+
+func (a *App) requestThen(then func(func()), what string, work func(ctx context.Context) error, done func(err error)) {
+	doThen(then, what, func(err error) { done(err) }, func() func() {
 		ctx, cancel := context.WithTimeout(a.ctx, requestTime)
 		defer cancel()
 		err := work(ctx)
@@ -230,6 +241,11 @@ func (a *App) request(what string, work func(ctx context.Context) error, done fu
 		}
 		return func() { done(err) }
 	})
+}
+
+// aside is request for work that tells nothing of its end.
+func (a *App) aside(what string, work func()) {
+	a.request(what, func(context.Context) error { work(); return nil }, func(error) {})
 }
 
 // long is request for work without an end in sight, which the page p stops as
@@ -357,6 +373,38 @@ func (p *page) found(l localization.Catalog, peers []peer, of func(peer) row) []
 		out = append(out, words(l.T("chat.not_found")))
 	}
 	return out
+}
+
+// shownStore is where what the open chat shows comes from: the account's store,
+// or that of a secret chat or of the messages sent later.
+func (a *App) shownStore() Store {
+	if a.chat != nil && a.chat.source != nil {
+		return a.chat.source
+	}
+	return a.session.Store
+}
+
+// writtenStore is what takes the messages written in the open chat.
+func (a *App) writtenStore() Store {
+	if a.chat != nil && a.chat.private != nil {
+		return a.chat.private
+	}
+	return a.session.Store
+}
+
+// writtenAs is writtenStore as T, false where it is none.
+func writtenAs[T any](a *App) (T, bool) {
+	if a.session == nil {
+		var none T
+		return none, false
+	}
+	s, ok := a.writtenStore().(T)
+	return s, ok
+}
+
+// permissions are what may be sent to the open chat.
+func (a *App) permissions() model.SendPermissions {
+	return model.SendPermissionsOf(a.writtenStore(), a.chat.chat.ID)
 }
 
 // storeAs is the open account's store as T, false when there is no account or

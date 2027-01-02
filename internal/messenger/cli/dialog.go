@@ -17,15 +17,25 @@ type dialog struct {
 	// text is what it is about, shown whole as far as there is room.
 	text []line
 	rows []choice
-	// at is the row chosen.
-	at int
+	// at is the row chosen, and main the one Enter presses on a row that only
+	// changes what it has.
+	at, main int
+	// picture is rows drawn as they are over the text, in the middle.
+	picture []line
 }
 
-// choice is a row of a dialog: a checkbox, or a button, which closes it.
+// choice is a row of a dialog: a checkbox, a button, which closes it, or what ←
+// and → change by step, which has a value.
 type choice struct {
 	text string
 	on   *bool
 	act  func()
+
+	value func() string
+	step  func(by int)
+	// leap is step for PgUp and PgDn, and digit takes one written; nil for none.
+	leap  func(by int)
+	digit func(r rune)
 }
 
 // ask opens d.
@@ -48,6 +58,9 @@ func newDialogView(a *App) *dialogView {
 func (p *dialogView) press(i int) {
 	d := p.a.dialog
 	d.at = i
+	if d.rows[i].step != nil {
+		i = d.main
+	}
 	if c := d.rows[i]; c.on != nil {
 		*c.on = !*c.on
 	} else {
@@ -65,6 +78,21 @@ func (p *dialogView) InputHandler() func(*tcell.EventKey, func(tview.Primitive))
 			return
 		}
 		n := len(d.rows)
+		c := d.rows[d.at]
+		switch k.Key() {
+		case tcell.KeyLeft, tcell.KeyRight, tcell.KeyPgUp, tcell.KeyPgDn:
+			change, by := c.step, 1
+			if k.Key() == tcell.KeyPgUp || k.Key() == tcell.KeyPgDn {
+				change = c.leap
+			}
+			if k.Key() == tcell.KeyLeft || k.Key() == tcell.KeyPgUp {
+				by = -1
+			}
+			if change != nil {
+				change(by)
+				return
+			}
+		}
 		switch k.Key() {
 		case tcell.KeyEscape:
 			p.a.dialog = nil
@@ -75,8 +103,10 @@ func (p *dialogView) InputHandler() func(*tcell.EventKey, func(tview.Primitive))
 		case tcell.KeyEnter:
 			p.press(d.at)
 		case tcell.KeyRune:
-			if k.Rune() == ' ' {
+			if r := k.Rune(); r == ' ' && c.step == nil {
 				p.press(d.at)
+			} else if r >= '0' && r <= '9' && c.digit != nil {
+				c.digit(r)
 			}
 		}
 	})
@@ -88,10 +118,21 @@ func (p *dialogView) mouse(x, y int, click bool, _ int) {
 		return
 	}
 	for i, at := range p.rows {
-		if image.Pt(x, y).In(at) {
-			p.press(i)
+		if !image.Pt(x, y).In(at) {
+			continue
+		}
+		if c := p.a.dialog.rows[i]; c.step != nil {
+			// Its halves are the ways to less and to more.
+			p.a.dialog.at = i
+			if x < (at.Min.X+at.Max.X)/2 {
+				c.step(-1)
+			} else {
+				c.step(1)
+			}
 			return
 		}
+		p.press(i)
+		return
 	}
 	if !p.frame.InRect(x, y) {
 		p.a.dialog = nil
@@ -117,18 +158,26 @@ func (p *dialogView) Draw(screen tcell.Screen) {
 			}
 		}
 	}
-	if room := h - len(d.rows) - 3; len(body) > room {
+	picture := d.picture
+	if len(picture) > h-len(d.rows)-3 {
+		picture = nil
+	}
+	if room := h - len(d.rows) - 3 - len(picture); len(body) > room {
 		// The start tells the most, of an address its site.
 		if body = body[:max(room, 0)]; room > 0 {
 			body[room-1] = append(body[room-1], span{"…", dim})
 		}
 	}
-	height := len(body) + len(d.rows) + 3
+	height := len(picture) + len(body) + len(d.rows) + 3
 	left, top := x+(p.width()-w)/2, y+(h-height)/2
 	p.frame.SetRect(left, top, w, height)
 	p.frame.SetTitle(tview.Escape(" " + terminal.Cut(d.title, w-4) + " "))
 	p.frame.Draw(screen)
 	at := top + 1
+	for _, row := range picture {
+		put(screen, left+1, at, w-2, append(styled(repeat(" ", (w-2-row.width())/2), plain), row...), plain)
+		at++
+	}
 	for _, row := range body {
 		put(screen, left+1, at, w-2, append(styled(" ", plain), row...), plain)
 		at++
@@ -146,7 +195,13 @@ func (p *dialogView) Draw(screen tcell.Screen) {
 				mark = " [x] "
 			}
 		}
-		put(screen, left+1, at, w-2, styled(mark+c.text, style), style)
+		text := c.text
+		if c.value != nil {
+			if text += ":  " + c.value(); i == d.at {
+				text = c.text + ": ‹ " + c.value() + " ›"
+			}
+		}
+		put(screen, left+1, at, w-2, styled(mark+text, style), style)
 		p.rows = append(p.rows, image.Rect(left+1, at, left+w-1, at+1))
 		at++
 	}

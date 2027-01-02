@@ -12,6 +12,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 
 	"gio-mw/wdk"
 
@@ -271,7 +272,7 @@ func (c *messageComposer) itemMenuLayout(gtx layout.Context, l localization.Cata
 	for i, a := range m.shown {
 		label := a.label(l)
 		if a == pickerSchedule {
-			label = l.T(scheduleAction(p.kind))
+			label = l.T(schedule.Action(p.kind))
 		}
 		items[i] = infoMenuItem{item: &m.items[a], icon: a.icon(), text: label}
 	}

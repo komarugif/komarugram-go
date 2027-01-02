@@ -247,7 +247,18 @@ changes. No live Telegram account participated.
 
 ### 5. Integrate the desktop UI and verify on Android
 
-The browser, demo and read-only sessions have no secret chat actions.
+The browser, demo and read-only sessions have no secret chat actions. The
+demo of the client in a terminal has: `mockstore.Secrets` pretends the other
+side, and encrypts nothing.
+
+The client in a terminal (`cmd/cli`) has secret chats too (`cli/secret.go`).
+What the two share is `internal/messenger/secretview`: the conversation in the
+terms of an ordinary chat, sending, the picker, the texts. An open one is a
+store of its own there (`privateChat`), with none of the cloud's interfaces.
+Leaving it keeps the draft in the protected database, has the terminal forget
+its pictures, and closes the windows that show its media. The account's
+inbox is opened by `accountrun.Runner` for both, while the store holds the
+account, and closed before it lets go.
 Starting a secret chat from a profile also offers this account's existing
 chats and pending invitations with that peer, most recent first. Closed
 and closing chats are omitted. The picker uses local dialog metadata

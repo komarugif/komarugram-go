@@ -17,6 +17,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/secretview"
 )
 
 // Forwarding to the account's secret chats, beside the others in the picker.
@@ -27,7 +28,7 @@ func isSecret(c model.Chat) bool { return c.Kind == model.KindSecret }
 // recipientTitle names c, a chat to send to: a secret one by its peer.
 func recipientTitle(l localization.Catalog, c model.Chat) string {
 	if isSecret(c) {
-		return secretTitle(l, c)
+		return secretview.Title(l, c)
 	}
 	return l.ChatTitle(c)
 }

@@ -30,6 +30,8 @@ type harness struct {
 	a      *App
 	screen tcell.SimulationScreen
 	done   chan func()
+	// synced is what was read as the store told of a change: a frame takes it.
+	synced chan func()
 }
 
 func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
@@ -52,12 +54,13 @@ func newHarnessOn(t *testing.T, store Store, change func(*Options), on func(*ter
 	if change != nil {
 		change(&o)
 	}
-	h := &harness{t: t, screen: tcell.NewSimulationScreen(""), done: make(chan func(), 16)}
+	h := &harness{t: t, screen: tcell.NewSimulationScreen(""), done: make(chan func(), 16), synced: make(chan func(), 64)}
 	if err := h.screen.Init(); err != nil {
 		t.Fatal(err)
 	}
 	h.screen.SetSize(100, 30)
 	h.a = newApp(o, func(f func()) { h.done <- f })
+	h.a.synced = func(f func()) { h.synced <- f }
 	h.a.app.SetScreen(on(terminal.OnScreen(h.screen, h.a.Focused)))
 	h.a.start("1")
 	if !h.a.locked {
@@ -79,6 +82,9 @@ func (h *harness) settle() {
 
 // draw draws a frame, and returns what the screen shows.
 func (h *harness) draw() string {
+	for len(h.synced) > 0 {
+		(<-h.synced)()
+	}
 	h.a.app.ForceDraw()
 	cells, w, height := h.screen.GetContents()
 	var rows []string

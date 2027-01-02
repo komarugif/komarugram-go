@@ -13,6 +13,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 )
 
 // The menu belongs to the query. Resetting it also drops its target.
@@ -71,7 +72,7 @@ func (c *messageComposer) layoutInlineMenu(gtx layout.Context, p *chatPage, body
 	items := []infoMenuItem{{item: &m.send, icon: iconSend, text: l.T("composer.send")}}
 	choice := c.inlineChoice(m.index)
 	if choice != nil && c.canScheduleMedia(p, model.OutgoingMessage{Inline: choice}) {
-		items = append(items, infoMenuItem{item: &m.later, icon: iconCalendar, text: l.T(scheduleAction(p.kind))})
+		items = append(items, infoMenuItem{item: &m.later, icon: iconCalendar, text: l.T(schedule.Action(p.kind))})
 		if c.canSendOnline(p) {
 			items = append(items, infoMenuItem{item: &m.online, icon: iconPersonal, text: l.T("schedule.online")})
 		}

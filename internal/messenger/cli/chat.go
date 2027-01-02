@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/terminal"
 )
@@ -23,10 +24,18 @@ import (
 // it, and messages gone, do not move what is read.
 type chatView struct {
 	chat model.Chat
+	// source is where it comes from, nil for the account's store: private is
+	// that of a secret chat, and queue that of the messages sent later, over
+	// the chat they are of.
+	source  Store
+	private *privateChat
+	queue   *queueView
 	// restored is set once the history had messages to open at, and target is
 	// the message it was opened for, until it is there.
 	restored bool
 	target   model.MessageID
+	// unread is set for the first message not read: it is only gone to.
+	unread bool
 	// bottom is the last message shown, and below how many of its rows are
 	// under the edge. With following it is whatever is newest.
 	bottom    model.MessageID
@@ -95,7 +104,7 @@ func (v *chatView) indexOf(id model.MessageID) int {
 
 // load takes the history the store has now.
 func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
-	store := a.session.Store
+	store := a.shownStore()
 	store.OpenChat(v.chat.ID)
 	v.history = store.History(v.chat.ID)
 	v.w, v.h = w, h
@@ -365,6 +374,7 @@ func (a *App) buildChat() {
 		return out
 	})
 	a.files = newBar(plain, func(int) []line { return a.filesLines() })
+	a.waiting = newBar(plain, func(int) []line { return a.queueLine() })
 	a.opened = tview.NewFlex().SetDirection(tview.FlexRow)
 }
 
@@ -453,8 +463,15 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 		if written != "" {
 			return k
 		}
+	case tcell.KeyCtrlT:
+		a.sendLater()
+		return nil
 	case tcell.KeyRune:
-		if g, ok := a.session.Store.(model.GhostStore); ok && k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
+		if p := a.chat.private; p != nil {
+			p.typing()
+			return k
+		}
+		if g, ok := a.session.Store.(model.GhostStore); ok && a.chat.queue == nil && k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
 			g.SendAction(a.chat.chat.ID, model.ActionTyping)
 		}
 		return k
@@ -479,6 +496,10 @@ func (a *App) chatKey(k *tcell.EventKey) {
 			v.selected = 0
 			return
 		}
+		if v.queue != nil {
+			a.closeQueue()
+			return
+		}
 		a.inChat = false
 	case tcell.KeyTab, tcell.KeyBacktab:
 		a.inChat = false
@@ -487,6 +508,8 @@ func (a *App) chatKey(k *tcell.EventKey) {
 			a.openLink(k.url)
 		} else if m, r, ok := v.chosenReaction(); ok {
 			a.react(m, r)
+		} else if v.queue != nil && v.selected != 0 {
+			a.askScheduled()
 		} else if v.selected != 0 {
 			a.openViewer()
 		}
@@ -513,9 +536,11 @@ func (a *App) chatKey(k *tcell.EventKey) {
 		v.selected = 0
 		v.scroll(max(v.h-1, 1))
 	case tcell.KeyCtrlE, tcell.KeyEnd:
-		v.toEnd(a.session.Store)
+		v.toEnd(a.shownStore())
 	case tcell.KeyCtrlO:
 		a.openViewer()
+	case tcell.KeyCtrlT:
+		a.sendLater()
 	case tcell.KeyCtrlP:
 		if m, ok := v.part(v.selected); ok {
 			on := !v.revealed[m.Key.MessageID]
@@ -538,7 +563,12 @@ func (a *App) refusal(l localization.Catalog) string {
 	if a.chat.chat.Forum {
 		return l.T("cli.forum_send")
 	}
-	p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID)
+	if p := a.chat.private; p != nil {
+		if why := p.refusal(l); why != "" {
+			return why
+		}
+	}
+	p := a.permissions()
 	if !p.Allows(model.SendText) {
 		return l.SendRestriction(p, model.SendText)
 	}
@@ -549,26 +579,28 @@ func (a *App) refusal(l localization.Catalog) string {
 // a store without an outbox, to be sent.
 const sendTimeout = 10 * time.Minute
 
-// send sends what is written, as the caption of the files when there are any.
-func (a *App) send() {
+// prepared is what is written, as the caption of the files when there are any,
+// false when it cannot be sent, which is told. take empties the field of it, and
+// returns what puts it back.
+func (a *App) prepared() (msg model.OutgoingMessage, take func() (back func()), ok bool) {
 	l := a.catalog()
 	if why := a.refusal(l); why != "" {
 		a.tell(why)
-		return
+		return msg, nil, false
 	}
 	field := a.composer()
 	raw := field.GetText()
-	msg := model.OutgoingMessage{RandomID: model.RandomID()}
+	msg = model.OutgoingMessage{RandomID: model.RandomID()}
 	msg.Text, msg.Entities = a.written(raw)
 	files := a.attachedTo()
 	sent := files.files
 	if len(sent) > 0 {
 		msg.Files = &model.OutgoingFiles{Documents: files.documents, Group: true, SilentAsVideo: a.Preferences.Global().SilentVideoAsVideo}
-		p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID)
+		p := a.permissions()
 		for _, f := range files.inOrder() {
 			if kind := sendfiles.Permission(f.info, files.documents); f.looked && !p.Allows(kind) {
 				a.tell(l.SendRestriction(p, kind))
-				return
+				return msg, nil, false
 			}
 			msg.Files.Paths = append(msg.Files.Paths, f.path)
 		}
@@ -577,38 +609,77 @@ func (a *App) send() {
 		}
 		if over := sendfiles.CaptionLength(msg.Text) - sendfiles.CaptionLimit(a.session.Store); over > 0 {
 			a.tell(l.Count("files.caption_limit", over, nil))
-			return
+			return msg, nil, false
 		}
 	}
 	if err := msg.Validate(); err != nil {
 		a.tell(l.T("composer.send_failed") + ": " + err.Error())
+		return msg, nil, false
+	}
+	return msg, func() func() {
+		field.SetText("", false)
+		documents := files.documents
+		*files = attached{}
+		store := a.session.Store
+		return func() {
+			// It comes back, unless another was begun.
+			if a.session != nil && a.session.Store == store && field.GetText() == "" && len(files.files) == 0 {
+				field.SetText(raw, true)
+				files.files, files.documents = sent, documents
+			}
+		}
+	}, true
+}
+
+// send sends what is written. Over the messages sent later it is one of them.
+func (a *App) send() {
+	if msg, take, ok := a.prepared(); ok {
+		a.dispatch(msg, take)
+	}
+}
+
+// dispatch sends msg to the open chat, at once or, over the messages sent later,
+// when the user says. take, unless nil, is called as it goes, and returns what
+// is done if it does not.
+func (a *App) dispatch(msg model.OutgoingMessage, take func() func()) {
+	if a.chat.queue != nil {
+		a.askLater(msg, take)
 		return
 	}
-	field.SetText("", false)
-	documents := files.documents
-	*files = attached{}
-	store := a.session.Store
-	a.deliver(msg, func() {
-		// It comes back, unless another was begun.
-		if a.session != nil && a.session.Store == store && field.GetText() == "" && len(files.files) == 0 {
-			field.SetText(raw, true)
-			files.files, files.documents = sent, documents
+	if p := a.permissions(); !p.Unavailable && (p.SlowModePending || p.SlowModeUntil.After(a.Now())) {
+		l := a.catalog()
+		if p.SlowModePending {
+			a.tell(l.T("composer.slowmode_pending"))
+		} else {
+			a.tell(l.Format("composer.slowmode", map[string]string{"left": playLength(p.SlowModeUntil.Sub(a.Now()).Round(time.Second))}))
 		}
-	})
+		return
+	}
+	var failed func()
+	if take != nil {
+		failed = take()
+	}
+	a.deliver(msg, failed)
 }
 
 // deliver sends msg to the open chat, and shows its end. failed, unless nil, is
 // called once it is told that it was not.
 func (a *App) deliver(msg model.OutgoingMessage, failed func()) {
-	l, v, store := a.catalog(), a.chat, a.session.Store
-	v.toEnd(store)
+	l, v, store := a.catalog(), a.chat, a.writtenStore()
+	later := !msg.Schedule.IsZero()
+	if later == (v.queue != nil) {
+		v.toEnd(a.shownStore())
+	}
 	msg.FFmpeg = a.Preferences.Global().FFmpegPath
 	chat, ctx := v.chat.ID, a.ctx
 	refused := func(err error) {
 		why := l.T("composer.send_failed") + ": " + err.Error()
 		var ban *model.SendRestriction
-		if errors.As(err, &ban) {
+		switch {
+		case errors.As(err, &ban):
 			why = l.SendRestriction(ban.Permissions, ban.Kind)
+		case errors.Is(err, model.ErrScheduleTooSoon):
+			why = l.T("schedule.invalid")
 		}
 		a.tell(why)
 		if failed != nil {
@@ -624,10 +695,13 @@ func (a *App) deliver(msg model.OutgoingMessage, failed func()) {
 		} else {
 			err = store.Send(ctx, chat, msg)
 		}
-		if err == nil {
-			return a.Changed
+		switch {
+		case err != nil:
+			return func() { refused(err) }
+		case later:
+			return func() { a.tell(a.scheduleText(msg.Schedule, l)) }
 		}
-		return func() { refused(err) }
+		return a.Changed
 	})
 }
 
@@ -659,6 +733,15 @@ func (a *App) openViewer() {
 
 // openMedia opens m, a message of the open chat with something to view.
 func (a *App) openMedia(m model.Message) {
+	if isTimed(m) {
+		a.openTimed(m)
+		return
+	}
+	a.openShown(m)
+}
+
+// openShown is openMedia for what may be looked at now.
+func (a *App) openShown(m model.Message) {
 	v := a.chat
 	if set := a.setOf(m); set != nil {
 		a.openSet(*set, m.Media.ID)
@@ -675,7 +758,11 @@ func (a *App) openMedia(m model.Message) {
 		a.playOutside(m)
 		return
 	}
-	if !a.openWindow(m, v.each()) && a.showPicture(m) {
+	known := slices.DeleteFunc(v.each(), isTimed)
+	if isTimed(m) {
+		known = []model.Message{m}
+	}
+	if !a.openWindow(m, known) && a.showPicture(m) {
 		a.toast = ""
 	}
 }
@@ -688,7 +775,7 @@ func (a *App) openWindow(m model.Message, known []model.Message) bool {
 		a.tell(l.T("cli.no_media"))
 		return false
 	}
-	err := a.View(a.session.Store, m, known)
+	err := a.View(a.shownStore(), m, known)
 	switch {
 	case errors.Is(err, ErrNotPlayed):
 		a.playOutside(m)
@@ -710,12 +797,16 @@ func (p *history) Draw(screen tcell.Screen) {
 	if a.session == nil || a.chat == nil || w <= 0 || h < 3 {
 		return
 	}
-	l, v, store := a.catalog(), a.chat, a.session.Store
+	l, v, store := a.catalog(), a.chat, a.shownStore()
 	end := top + h - 1
-	for _, c := range model.DialogsOf(store) {
-		if c.ID == v.chat.ID {
-			v.chat = c
-			break
+	if v.private != nil {
+		v.chat = v.private.row(l)
+	} else {
+		for _, c := range model.DialogsOf(a.session.Store) {
+			if c.ID == v.chat.ID {
+				v.chat = c
+				break
+			}
 		}
 	}
 	name := terminal.CleanLine(l.ChatTitle(v.chat))
@@ -723,14 +814,23 @@ func (p *history) Draw(screen tcell.Screen) {
 	if a.drawsAvatars() {
 		title = append(append(line{{" ", plain}}, a.avatar(faceOf(v.chat, name), lineAvatar)[0]...), title...)
 	}
-	if v.chat.Members > 0 {
+	switch {
+	case v.private != nil:
+		title = append(styled(" 🔒", plain), v.private.title(title, l)...)
+	case v.queue != nil:
+		title = append(styled(" ‹ "+l.T(schedule.Title(v.chat.Kind))+" ·", accent.Bold(true)), title...)
+	case v.chat.Members > 0:
 		title = append(title, span{" · " + l.Count(membersKey(v.chat.Kind), v.chat.Members, nil), dim})
 	}
 	put(screen, x, top, w, title, plain)
 	top++
 
 	v.load(a, l, w, end-top)
-	a.watch(v.chat.ID)
+	if v.private == nil {
+		a.watch(v.chat.ID)
+	} else {
+		a.watch(0)
+	}
 	rule, under := dim, ""
 	if a.inChat {
 		rule = accent
@@ -751,6 +851,10 @@ func (p *history) Draw(screen tcell.Screen) {
 	if len(seen) == 0 {
 		words := l.T("history.empty")
 		switch {
+		case v.private != nil:
+			words = v.private.empty(l)
+		case v.queue != nil:
+			words = l.T("schedule.empty")
 		case unloaded != "":
 			words = unloaded
 		case v.history.LoadingOlder || v.history.LoadingNewer || v.history.HasOlder:
@@ -790,6 +894,13 @@ func (p *history) Draw(screen tcell.Screen) {
 // terminal has the keyboard. Whether Telegram is told is the store's to
 // say, by Ghost Mode.
 func (a *App) read(v *chatView, seen []place) {
+	if v.private != nil {
+		a.readPrivate(v, seen)
+		return
+	}
+	if v.queue != nil {
+		return
+	}
 	g, ok := a.session.Store.(model.GhostStore)
 	if !ok || !a.focused || a.ReadOnly || !v.restored || len(seen) == 0 {
 		return

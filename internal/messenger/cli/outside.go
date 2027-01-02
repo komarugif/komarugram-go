@@ -84,7 +84,7 @@ func (a *App) playWith(m model.Message, kind player.Kind, path string) {
 			return
 		}
 	}
-	d := extplayer.New(s.Store)
+	d := extplayer.New(a.shownStore())
 	s.player = d
 	failed := func(err error) {
 		if a.session == s && s.player == d {

@@ -331,8 +331,8 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	w := max(v.w-1, 4)
 	var out []line
 	newDay := i == 0 || !sameDay(v.messages[i-1].Date, m.Date)
-	if newDay && !m.Date.IsZero() {
-		day := " " + l.DayOfMonth(m.Date.Local(), a.Now(), true) + " "
+	if newDay && (!m.Date.IsZero() || m.Scheduled != nil) {
+		day := " " + a.dayText(m, l) + " "
 		side := (w - terminal.Width(day)) / 2
 		out = append(out, styled(repeat("─", side)+day+repeat("─", side), dim))
 	}
@@ -460,7 +460,7 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 			return &v.history.Messages[i], false
 		}
 	}
-	if s, ok := a.session.Store.(model.MessageLookup); ok {
+	if s, ok := a.shownStore().(model.MessageLookup); ok {
 		found, state := s.LookupMessage(v.chat.ID, id)
 		if state == model.LookupFound {
 			return &found, false
@@ -586,12 +586,15 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 	if a.covered(m) {
 		parts = append(parts, l.T("cli.spoiler"))
 	}
+	if timer := a.timerText(m, l); timer != "" {
+		parts = append(parts, timer)
+	}
 	return "[" + terminal.CleanLine(strings.Join(parts, " · ")) + "]"
 }
 
 // covered reports whether the media of m, in the open chat, is under a spoiler.
 func (a *App) covered(m model.Message) bool {
-	return m.MediaSpoiler && !(a.chat != nil && a.chat.revealed[m.Key.MessageID])
+	return m.MediaSpoiler && !isTimed(m) && !(a.chat != nil && a.chat.revealed[m.Key.MessageID])
 }
 
 // deletedMark is what a deleted message is marked with.
@@ -618,12 +621,25 @@ func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (strin
 		}
 		parts = append(parts, mark)
 	}
+	if m.LocalStatus != "" {
+		parts = append(parts, m.LocalStatus)
+	}
+	if !m.ExpiresAt.IsZero() {
+		parts = append(parts, "◷ "+a.countdown(m.ExpiresAt, l))
+	}
+	if s := m.Scheduled; s != nil && s.Schedule.Repeat > 0 {
+		parts = append(parts, "↻ "+repeatText(s.Schedule.Repeat, l))
+	}
 	switch {
+	case m.SendError != "" && m.Scheduled != nil:
+		style = failure
+		parts = append(parts, "✗ "+terminal.CleanLine(m.SendError))
 	case m.SendError != "":
 		style = failure
 		parts = append(parts, "✗ "+l.T("composer.send_failed"))
 	case m.Sending:
 		parts = append(parts, "…")
+	case m.Scheduled != nil && m.Scheduled.ID > 0:
 	case !m.Outgoing || m.Post || v.chat.Kind == model.KindSaved || v.chat.Kind == model.KindChannel:
 	case m.Key.MessageID <= v.chat.ReadOutbox:
 		parts = append(parts, "✓✓")

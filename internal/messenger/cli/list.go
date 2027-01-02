@@ -13,6 +13,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/terminal"
 )
 
@@ -78,6 +79,10 @@ func (a *App) refreshList(l localization.Catalog) {
 		}
 	default:
 		chats = t.folder.Chats(dialogs)
+		if t.folder.ID == 0 {
+			// They have no folder.
+			chats = model.ByLastTime(chats, a.secretRows(l))
+		}
 	}
 	if query := strings.ToLower(strings.TrimSpace(a.search.GetText())); query != "" {
 		var found []model.Chat
@@ -248,6 +253,10 @@ func (a *App) searchKey(k *tcell.EventKey) *tcell.EventKey {
 	return k
 }
 
+func newChatView(c model.Chat) *chatView {
+	return &chatView{chat: c, revealed: map[model.MessageID]bool{}, waves: map[model.MessageID]*wave{}, rows: map[int][]line{}, media: map[int][]mediaArea{}, areas: map[int][]stopArea{}}
+}
+
 // openChat shows c, with the keys going to it.
 func (a *App) openChat(c model.Chat) {
 	if c.Kind == model.KindCommunity {
@@ -255,16 +264,30 @@ func (a *App) openChat(c model.Chat) {
 		return
 	}
 	a.inChat = true
+	if a.chat != nil && a.chat.queue != nil {
+		a.closeQueue()
+	}
 	if a.chat != nil && a.chat.chat.ID == c.ID {
 		return
 	}
 	a.closePicker()
+	a.leavePrivate()
+	a.dialog, a.inChat = nil, true
+	if c.Kind == model.KindSecret {
+		a.chat = newChatView(c)
+		p := a.newPrivate(c)
+		a.chat.source, a.chat.private, a.chat.restored, a.chat.following = p, p, true, true
+		if p.state.State == secretchat.Invited {
+			a.openChatMenu()
+		}
+		return
+	}
 	if a.chat != nil {
 		// Spoilers uncovered are covered again, as in the client with windows.
 		a.chat.concealAll()
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, waves: map[model.MessageID]*wave{}, rows: map[int][]line{}, media: map[int][]mediaArea{}, areas: map[int][]stopArea{}}
+		a.chat = newChatView(c)
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {
@@ -333,6 +356,7 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 	// cell has left at the one end of the row and right at the other, each
 	// under a tag of its own. What others wrote is no tag.
 	title := terminal.CleanLine(l.ChatTitle(chat.Chat))
+	secret := chat.Kind == model.KindSecret
 	cell := func(left, leftTag, right, rightTag string) *tview.TableCell {
 		before := styled(mark, plain)
 		if a.drawsAvatars() {
@@ -369,6 +393,9 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 		}
 		// The table marks the row chosen, a chat's first; the second has
 		// the mark of its style.
+		if secret {
+			return cell("🔒 "+title, "[green::b]", when, "[::d]").SetSelectedStyle(style)
+		}
 		return cell(title, "[::b]", when, "[::d]").SetSelectedStyle(style)
 	}
 	if chat.words != "" {

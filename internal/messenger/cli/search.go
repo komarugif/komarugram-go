@@ -237,6 +237,9 @@ func (v *chatView) reach() (waits bool) {
 		return false
 	}
 	v.pick(v.target)
+	if v.unread {
+		v.selected, v.unread = 0, false
+	}
 	v.target, v.restored = 0, true
 	v.showFrom(at)
 	for _, s := range v.visible() {

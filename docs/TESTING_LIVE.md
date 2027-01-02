@@ -14,6 +14,10 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- **Secret chats in the demo of the terminal:** `cli -demo` has one open, one
+  invitation and one closed. The other side is a clock: it accepts in three
+  seconds, receives, reads and answers. Nothing is encrypted there, so this
+  checks the screens alone. The demo with windows has none.
 - **Real stickers in the demo:** the chat Rigby has the hundred video stickers
   of `assets/rigby`, one set, in the client with windows and in `cmd/cli`; some
   of them are a set of custom emoji in the picker too

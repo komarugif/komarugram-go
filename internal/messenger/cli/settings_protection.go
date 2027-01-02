@@ -80,6 +80,8 @@ func (a *App) protectionPage() *page {
 			rows = append(rows, warn(protectionProblem(l, state)))
 		}
 		switch {
+		case state.SecretChats:
+			rows = append(rows, words(l.T(state.TextKey("security.secret_recovery"))), words(l.T("security.decrypt_secret_chats")))
 		case state.Enabled:
 			rows = append(rows, words(l.T("security.recovery_warning")), row{text: l.T("security.decrypt"), alert: true, act: func(int) error { disable(l); return nil }})
 		case state.Available:

@@ -117,7 +117,7 @@ func (a *App) attachPasted(text string) bool {
 	if !a.picker.docked {
 		a.closePicker()
 	}
-	if p := model.SendPermissionsOf(a.session.Store, a.chat.chat.ID); !p.Any(model.SendAttachments) {
+	if p := a.permissions(); !p.Any(model.SendAttachments) {
 		a.tell(l.SendRestriction(p, model.SendFile))
 		return true
 	}

@@ -461,7 +461,7 @@ func (p *pickerView) drawTiles(screen tcell.Screen, l localization.Catalog) {
 	under, style := "", dim
 	switch {
 	case !a.allows(s.tab):
-		tell(body.Min.Y, l.SendRestriction(model.SendPermissionsOf(a.session.Store, a.chat.chat.ID), model.PickerSendKind(s.tab)), dim)
+		tell(body.Min.Y, l.SendRestriction(a.permissions(), model.PickerSendKind(s.tab)), dim)
 		return
 	case s.loading:
 		under = l.T("composer.loading")

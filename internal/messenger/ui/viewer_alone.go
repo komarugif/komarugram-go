@@ -27,6 +27,12 @@ func ViewerSpec(prefs *preferences.Store, store model.Store, source model.Conver
 		window := newEmptyViewerWindow(w, prefs, source, catalog)
 		v := window.viewer
 		v.window = w
+		if model.IsSecretDialog(chat) {
+			// What is decoded of a secret chat is overwritten after.
+			v.full.SetPrivate()
+			v.mid.SetPrivate()
+			v.thumbs.SetPrivate()
+		}
 		v.followSettings(prefs)
 		// What it forwards and saves goes to the account's own chats.
 		v.share.chats = func() []model.Chat { return model.DialogsOf(store) }

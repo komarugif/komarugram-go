@@ -82,7 +82,7 @@ func main() {
 			}
 			store.SetChanged(changed)
 			store.StartActivities()
-			return &cli.Session{ID: id, Store: store}, nil
+			return &cli.Session{ID: id, Store: mockstore.WithSecrets(store, time.Now)}, nil
 		}
 		first = "demo"
 	} else {

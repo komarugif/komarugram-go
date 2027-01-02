@@ -21,7 +21,7 @@ import (
 // canReact reports whether the account may react to m, as far as is known: the
 // chat may yet refuse.
 func (a *App) canReact(m model.Message) bool {
-	if _, ok := storeAs[model.Reactor](a); !ok || m.Kind == model.MessageService || m.Key.MessageID <= 0 || m.Deleted {
+	if _, ok := storeAs[model.Reactor](a); !ok || a.chat != nil && a.chat.source != nil || m.Kind == model.MessageService || m.Key.MessageID <= 0 || m.Deleted {
 		return false
 	}
 	f, ok := storeAs[model.FreezeSource](a)

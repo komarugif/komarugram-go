@@ -105,6 +105,7 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool, from int) *p
 	if !fresh {
 		return one
 	}
+	one.private = isTimed(m) || model.IsSecretDialog(m.Key.ChatID)
 	size := image.Pt(key.size.X*key.cell.X, key.size.Y*key.cell.Y)
 	frame := 4 * size.X * size.Y
 	room := mostReel
@@ -138,7 +139,7 @@ func (a *App) reel(m model.Message, key pictureKey, automatic bool, from int) *p
 		return one
 	}
 	one.reel.graphic = graphic
-	canvas, store, text := p.canvas, a.session.Store, p.textColor()
+	canvas, store, text := p.canvas, a.shownStore(), p.textColor()
 	one.free = func() {
 		cancel()
 		canvas.Free(graphic)

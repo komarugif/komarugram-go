@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/messenger/countries"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretview"
 	"komarugram/internal/messenger/settingrules"
 
 	"gio-mw/token"
@@ -1139,7 +1140,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 									return p.secretButton.Layout(gtx, iconSecretKey, l.T("secret_chat.key_title"), l.T("secret_chat.key"))
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return p.secretTimer.Layout(gtx, iconHistory, l.T("secret_chat.timer"), secretDuration(l, p.secretView.state.TTL))
+									return p.secretTimer.Layout(gtx, iconHistory, l.T("secret_chat.timer"), secretview.Duration(l, p.secretView.state.TTL))
 								}))
 						}
 						return p.secretButton.Layout(gtx, iconPrivacy, l.T("secret_chat.start"), l.T("secret_chat.about"))

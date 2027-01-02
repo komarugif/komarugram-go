@@ -12,6 +12,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 )
 
 func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledView {
@@ -61,7 +62,7 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 	if view == "queue-button" {
 		return v
 	}
-	clickLabel(t, &h.router, localization.For("ru").T(scheduledTitle(h.kind)), 0)
+	clickLabel(t, &h.router, localization.For("ru").T(schedule.Title(h.kind)), 0)
 	h.frame()
 	h.frame()
 	if !v.open() || h.p.top() != v.page || len(v.page.messages) != len(outgoing) {

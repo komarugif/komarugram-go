@@ -37,6 +37,8 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, on [tview](https://github.com/rivo/tview) with tcell v2, and the terminal under it: today's and old ones, their character sets, the focus, pictures by kitty's graphics protocol or by sixels, text cleaned for it. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal, and given to tview's widgets through `tview.Escape`, or its brackets are tags. A frame (`view.Draw`) holds tview's lock: nothing in it may move the focus or switch `Pages` |
 | `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
 | `internal/messenger/extplayer` | Playing a message's file in the external player (`pkg/player`), for both clients |
+| `internal/messenger/secretview` | Secret chats as both clients show them: what they ask of the store, a private message as an ordinary one, sending, what the picker offers, the texts of a state |
+| `internal/messenger/schedule` | Sending later, for both clients: the dates and the periods to choose from, who can wait for the other to come online, the texts |
 | `internal/messenger/settingrules` | What the settings of both clients share but for the drawing: choices, what goes with what, texts. A setting both offer is described here, not in `ui` or `cli` |
 | `internal/messenger/emojis` | The ordinary emoji of both clients' pickers: their sections, and the search by names and keywords. Written by `cmd/emoji-sections` |
 | `internal/filelock` | A lock between processes on a file of its own |

@@ -42,7 +42,9 @@ func TestViewerOpensAmong(t *testing.T) {
 		if !c.shows {
 			continue
 		}
-		v := newMediaViewer(mockstore.New(time.Now(), 0), &imageOps{}, func() {})
+		// The bare interface has no gallery to page, which would add to the
+		// items whenever it came.
+		v := newMediaViewer(struct{ model.ConversationStore }{mockstore.New(time.Now(), 0)}, &imageOps{}, func() {})
 		v.openAmong(2, c.m, known(c.m))
 		v.mu.Lock()
 		gallery, items := v.gallery, len(v.items)

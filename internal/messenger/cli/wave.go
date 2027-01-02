@@ -38,6 +38,10 @@ type wave struct {
 // of it, or from its middle when from is nil.
 func (a *App) reveal(v *chatView, m model.Message, from *image.Point) {
 	id := m.Key.MessageID
+	if isTimed(m) {
+		// It counts down once it is seen: only opened is it shown.
+		return
+	}
 	if a.hidden(v, m) && a.dusty() {
 		w := &wave{centered: from == nil}
 		if from != nil {

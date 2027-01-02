@@ -33,6 +33,7 @@ func useViewer(options *cli.Options) (run func(client, end func())) {
 		windows.Open(ui.ViewerSpec(prefs, store, store, m, known))
 		return nil
 	}
+	options.CloseViews = windows.CloseAll
 	options.Open = closingWindows(windows, options.Open)
 	return func(client, end func()) {
 		windows.BeforeExit = end

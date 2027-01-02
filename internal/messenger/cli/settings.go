@@ -227,7 +227,8 @@ func (a *App) chatsPage() *page {
 // problemOf is err as a question tells it.
 func problemOf(err error) string { return settingrules.ErrorText(err) }
 
-// translationRows are the chats' translation, which needs Premium.
+// translationRows are the chats' translation, which needs Premium unless the
+// device translates.
 func (a *App) translationRows(l localization.Catalog) []row {
 	premium := false
 	if s, ok := storeAs[model.PremiumSource](a); ok {
@@ -235,6 +236,7 @@ func (a *App) translationRows(l localization.Catalog) []row {
 	}
 	get := func() preferences.Translation { return a.Preferences.Global().Translation }
 	t := get()
+	premium = premium || t.Device
 	on := !t.Off && premium
 	rows := []row{
 		heading(l.T("translate.title")),

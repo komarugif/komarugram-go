@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/messenger/emojis"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/schedule"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -562,7 +563,7 @@ func (c *messageComposer) sendText(gtx layout.Context, p *chatPage, d *messageDr
 		c.submitText()
 		return
 	}
-	c.sendMenu.dialog.open(gtx.Now, p.kind == model.KindSaved, d.repeats() && canRepeat(c.source))
+	c.sendMenu.dialog.open(gtx.Now, p.kind == model.KindSaved, d.repeats() && schedule.CanRepeat(c.source))
 	c.sendMenu.dialog.update(gtx, l)
 	gtx.Execute(op.InvalidateCmd{})
 }
@@ -1578,7 +1579,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		}
 		extra := fieldRight
 		if v := &p.scheduled; v.offered(chat, d) {
-			button(fieldRight, &v.toggle, iconCalendar, l.T(scheduledTitle(p.kind)))
+			button(fieldRight, &v.toggle, iconCalendar, l.T(schedule.Title(p.kind)))
 			drawBadgeRight(gtx, image.Pt(fieldRight+iconWidth, gtx.Dp(2)), len(v.items), sc.Primary.Color, sc.Primary.OnColor)
 			extra += iconWidth
 		}

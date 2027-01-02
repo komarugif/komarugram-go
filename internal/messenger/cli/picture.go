@@ -46,6 +46,8 @@ type picture struct {
 	graphic *terminal.Graphic
 	// reel is set for a GIF that plays.
 	reel *reel
+	// private is set for one of a secret chat, or of media opened for a while.
+	private bool
 }
 
 // canvas is a screen that may show pictures in pixels.
@@ -376,7 +378,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 // draw is drawn for what keyOf told. A key without a size of a cell is of a
 // picture drawn with characters, on any terminal.
 func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture {
-	p, store := &a.pictures, a.session.Store
+	p, store := &a.pictures, a.shownStore()
 	photo, cell := m.Kind == model.MessagePhoto, key.cell
 	if kept := p.kept[key]; kept != nil && !automatic && errors.Is(kept.err, model.ErrNotAutomatic) {
 		// Now it is asked for.
@@ -386,6 +388,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 	if !fresh {
 		return one
 	}
+	one.private = isTimed(m) || model.IsSecretDialog(m.Key.ChatID)
 	ctx, turn, canvas, solid := a.ctx, p.turn, p.canvas, p.still
 	sticker, text, ground := m.Kind == model.MessageSticker, p.textColor(), p.ground
 	if automatic && photo {
@@ -553,6 +556,10 @@ type shownPicture struct {
 	at      int
 	ended   [2]bool
 	loading bool
+	// timed is set for one opened for a while, which is alone: seen once a frame
+	// had it, and until when it stays, zero for as long as it is open.
+	timed, seen bool
+	until       time.Time
 }
 
 func (s *shownPicture) message() model.Message { return s.items[s.at] }
@@ -561,7 +568,7 @@ func (s *shownPicture) message() model.Message { return s.items[s.at] }
 // through: as in the viewer, its photos and videos.
 func inGallery(m model.Message) bool {
 	_, ok := still(m, 1, 1)
-	return ok && m.StoryOf == nil && (m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo)
+	return ok && m.StoryOf == nil && !isTimed(m) && (m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo)
 }
 
 // showPicture opens m over the chat, and reports whether it has a picture.
@@ -587,6 +594,7 @@ func (a *App) showPicture(m model.Message) bool {
 func (a *App) closePicture() {
 	s := a.shown
 	a.shown = nil
+	a.forgetTimed(s)
 	if a.chat != nil && a.chat.chat.ID == s.chat {
 		a.chat.choose(s.message().Key.MessageID)
 	}
@@ -596,6 +604,9 @@ func (a *App) closePicture() {
 // asking the store for those of the chat not loaded.
 func (a *App) stepPicture(dir int) {
 	s := a.shown
+	if s.timed {
+		return
+	}
 	if next := s.at + dir; next >= 0 && next < len(s.items) {
 		s.at = next
 		return
@@ -604,7 +615,7 @@ func (a *App) stepPicture(dir int) {
 	if dir > 0 {
 		side = 1
 	}
-	source, ok := a.session.Store.(model.PhotoGallery)
+	source, ok := a.shownStore().(model.PhotoGallery)
 	if !ok || s.ended[side] {
 		a.tell(a.catalog().T("cli.picture_last"))
 		return
@@ -670,7 +681,9 @@ func (p *pictureView) InputHandler() func(*tcell.EventKey, func(tview.Primitive)
 		case tcell.KeyRight, tcell.KeyDown, tcell.KeyPgDn:
 			a.stepPicture(1)
 		case tcell.KeyCtrlO:
-			if m := a.shown.message(); a.playsOutside(m) {
+			if m := a.shown.message(); a.shown.timed {
+				return
+			} else if a.playsOutside(m) {
 				a.playOutside(m)
 			} else if a.View != nil {
 				a.openWindow(m, a.shown.items)
@@ -720,6 +733,9 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 		under = nil
 	}
 	one := a.playing(m, image.Pt(w-2, h-2-len(under)), false)
+	if a.shown.timed && one != nil && one.rows != nil {
+		a.seeTimed(a.shown)
+	}
 	note := l.T("history.loading")
 	switch {
 	case one == nil:
@@ -727,7 +743,7 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 	case one.err != nil:
 		note = l.Format("cli.picture_failed", map[string]string{"error": terminal.CleanLine(one.err.Error())}) + " · Ctrl+R"
 	}
-	title := " " + a.pictureTitle(m, l) + " "
+	title := " " + a.pictureTitle(m, l) + a.timerTitle(a.shown, l) + " "
 	// The frame is as wide as the picture, and as what is said of it.
 	inner := image.Pt(min(terminal.Width(title)+2, w-2), 1)
 	if one != nil && one.err == nil {

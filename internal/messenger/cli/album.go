@@ -167,7 +167,7 @@ func (a *App) albumTiles(v *chatView, album model.Message, w int, l localization
 			}
 			// As wide uncovered as covered, for the others not to move.
 			labels[i] = terminal.Width(a.partLine(whole, m, l))
-			if m.MediaSpoiler && !a.covered(m) {
+			if m.MediaSpoiler && !a.covered(m) && !isTimed(m) {
 				labels[i] += terminal.Width(" · " + l.T("cli.spoiler"))
 			}
 		}
