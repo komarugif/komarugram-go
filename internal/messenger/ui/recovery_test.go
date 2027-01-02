@@ -30,7 +30,7 @@ func TestSettingsLayoutPanicRecovery(t *testing.T) {
 	c := a.settings.decoders.stickers
 	c.options = append(c.options, "invalid")
 	for range 2 {
-		a.settings.section = settingsIntegrations
+		a.settings.section = settingsPlayers
 		var failure any
 		func() {
 			defer func() { failure = recover() }()

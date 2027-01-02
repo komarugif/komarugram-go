@@ -21,6 +21,17 @@ Three things play media, and most of the section chooses between them:
 
 ## What the section shows
 
+The section is three rows, each opening a page of its own:
+
+- **Players and FFmpeg** ("Players" on Android, which has no FFmpeg): what plays
+  media, and the programs VLC, mpv and FFmpeg. The decoders' row of Storage Usage
+  opens it too, and back returns there.
+- **Browser for Mini Apps**: the browser found and the choice of one.
+- **Speech recognition and translation**: the models and languages on the device,
+  and what recognizes voice messages and translates.
+
+The cards of the pages, on each system:
+
 | Card | Linux, FreeBSD, macOS, Haiku | Windows | Android | Browser |
 |---|---|---|---|---|
 | External player | mpv, VLC, the browser of Mini Apps, ask | the same; no mpv on Windows 7 and 8 | the apps mpv and VLC, another app, ask | – |
@@ -283,7 +294,7 @@ workers. There is no external player to fall back to.
 
 | What | Where |
 |---|---|
-| The section | `settingsPage.layoutIntegrations` (`ui/player.go`), shown unless `inBrowser` (`ui/settings.go`) |
+| The section | `settingsPage.layoutIntegrations` and its pages `layoutPlayers`, `layoutBrowser`, `layoutRecognition` (`ui/settings_integrations.go`), shown unless `inBrowser` (`ui/settings.go`) |
 | The players' cards, their defaults | `ui/sticker_player.go` |
 | What Android's codecs take | `ui/system_decoders.go`, `stickersWASM` for Auto |
 | What plays a video | `App.videoEngine`, `videoEngineOf` (`ui/viewer_video.go`) |

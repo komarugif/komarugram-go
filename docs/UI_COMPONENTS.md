@@ -2095,7 +2095,9 @@ new piece sits next to its neighbours.
   `graphics-auto`, the API chosen automatically, "Automatic (Vulkan)";
   `graphics-d3d11`, Windows with two GPUs, the NVIDIA one chosen as the
   D3D11 device.
-  `SETTINGS_SECTION=integrations` with `SETTINGS_PNG` shows the choice of the
+  `SETTINGS_SECTION=integrations` with `SETTINGS_PNG` shows the rows of the
+  external integrations; `integrations-players`, `integrations-browser` and
+  `integrations-recognition`, their pages, the first with the choice of the
   external player; `PLAYER_PNG`, the dialog that asks for it. `MENU_PNG` also
   saves the menu with reactions (`-reactions*.png`), and the menu of a
   recent sticker and of a saved GIF over the picker (`-picker*.png`); `COMMENTS_PNG`, the

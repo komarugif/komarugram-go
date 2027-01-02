@@ -120,6 +120,8 @@ var (
 	iconPower         = wdk.RequireIconWidget(icons.DeviceBatteryStd)
 	iconGraphics      = wdk.RequireIconWidget(icons.HardwareMemory)
 	iconNotifications = wdk.RequireIconWidget(icons.SocialNotifications)
+	iconPlayCircle    = wdk.RequireIconWidget(icons.AVPlayCircleOutline)
+	iconWidgets       = wdk.RequireIconWidget(icons.DeviceWidgets)
 	iconIntegrations  = wdk.RequireIconWidget(icons.ActionSettingsInputComponent)
 	iconAddAccount    = wdk.RequireIconWidget(icons.SocialPersonAdd)
 	iconLogOut        = wdk.RequireIconWidget(icons.ActionExitToApp)

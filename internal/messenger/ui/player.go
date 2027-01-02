@@ -18,7 +18,6 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
 )
@@ -498,70 +497,4 @@ func newBrowserSetting() *programSetting {
 		custom: func() string { return "" },
 		save:   func(string) {},
 	}
-}
-
-// refreshPrograms looks for the programs of the integrations section again.
-func (p *settingsPage) refreshPrograms() {
-	p.players.invalidate = p.invalidate
-	p.players.refresh()
-	for _, program := range p.players.programs {
-		program.refresh(context.Background(), p.invalidate)
-	}
-	p.browser.refresh(context.Background(), p.invalidate)
-	p.browsers.refresh(context.Background(), p.invalidate)
-	p.decoders.program.refresh(context.Background(), p.invalidate)
-}
-
-func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	p.browser.title = l.T("program.browser")
-	p.browser.only = miniapp.OnlyBrowser()
-	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.players.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.stickers.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.animations.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.audio.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.video.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.speech.layoutModels(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.speech.layoutVoice(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.deviceTranslation.layoutLanguages(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.deviceTranslation.layoutBy(gtx, l)
-	})}
-	for _, kind := range []player.Kind{player.VLC, player.MPV} {
-		// Where it does not run, as mpv on Windows 7, it is not offered, and
-		// an app has no file to point at.
-		if player.HandsOver || !slices.Contains(player.Kinds, kind) {
-			continue
-		}
-		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.players.programs[kind].Layout(gtx, l)
-		}))
-	}
-	if !mediacodec.Supported {
-		// Where the system's decoders stand in its place, no FFmpeg runs.
-		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.decoders.program.Layout(gtx, l)
-		}))
-	}
-	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.browser.Layout(gtx, l)
-	}))
-	if p.browser.only {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}
-	// The choice of which browser runs Mini Apps, under the card of the
-	// browser found: it tells what the automatic one is.
-	p.browsers.chosen, p.browsers.save = p.browser.custom, p.browser.save
-	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		p.browsers.Update(gtx)
-		return p.browsers.Layout(gtx, l)
-	}))
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }

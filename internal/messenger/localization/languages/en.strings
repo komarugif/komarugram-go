@@ -3079,10 +3079,14 @@
 "settings.overlays_transparency_hint" = "Overlays that blur what is behind them let this much of it show through; the others are opaque.";
 "settings.pause_inactive" = "Pause animations in an inactive window";
 "settings.pause_inactive_hint" = "Stickers, GIFs, animated emoji and video avatars stand still while the window is out of focus.";
+"settings.players" = "Players and FFmpeg";
+"settings.players_only" = "Players";
 "settings.power" = "Power saving";
 "settings.privacy" = "Privacy and security";
 "settings.proxy" = "Proxy";
 "settings.proxy_none" = "Not used";
+"settings.recognition" = "Speech recognition and translation";
+"settings.recognition_hint" = "Models and languages on this device";
 "settings.recovered" = "Could not display this section. Returned to settings.";
 "settings.shadow" = "Shadows";
 "settings.shadow_hint" = "The shadows under dialogs and context menus.";

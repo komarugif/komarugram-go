@@ -344,7 +344,7 @@ func deviceTranslationRender(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.openSection(h.context(), section{kind: sectionSettings})
-		a.settings.section = settingsIntegrations
+		a.settings.section = settingsRecognition
 		shot := func(name string) {
 			h.frames(20)
 			saveInfoFrame(t, win, &h.ops, h.size, filepath.Join(dir, "settings-"+c.name+"-"+name+".png"))

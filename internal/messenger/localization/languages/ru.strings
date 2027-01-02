@@ -3285,10 +3285,14 @@
 "settings.overlays_transparency_hint" = "Панели, под которыми включено размытие, пропускают столько размытого фона; остальные непрозрачны.";
 "settings.pause_inactive" = "Останавливать анимации в неактивном окне";
 "settings.pause_inactive_hint" = "Стикеры, GIF, анимированные эмодзи и видеоаватарки замирают, пока окно не в фокусе.";
+"settings.players" = "Плееры и FFmpeg";
+"settings.players_only" = "Плееры";
 "settings.power" = "Энергосбережение";
 "settings.privacy" = "Приватность и безопасность";
 "settings.proxy" = "Прокси";
 "settings.proxy_none" = "Не используется";
+"settings.recognition" = "Распознавание речи и переводы";
+"settings.recognition_hint" = "Модели и языки на этом устройстве";
 "settings.recovered" = "Не удалось показать раздел. Возврат к настройкам.";
 "settings.shadow" = "Тени";
 "settings.shadow_hint" = "Тени под диалогами и контекстными меню.";

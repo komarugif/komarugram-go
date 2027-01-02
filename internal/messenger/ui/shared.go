@@ -1850,7 +1850,7 @@ var sharedIcons = map[model.SharedKind]wdk.IconWidget{
 	model.SharedFiles: wdk.RequireIconWidget(icons.EditorInsertDriveFile), model.SharedMusic: wdk.RequireIconWidget(icons.HardwareHeadset),
 	model.SharedLinks: wdk.RequireIconWidget(icons.ContentLink), model.SharedVoice: wdk.RequireIconWidget(icons.AVMic),
 	model.SharedPolls: wdk.RequireIconWidget(icons.SocialPoll), model.SharedGIFs: wdk.RequireIconWidget(icons.ActionGIF),
-	model.SharedSaved: iconSaved, model.SharedStories: wdk.RequireIconWidget(icons.AVPlayCircleOutline),
+	model.SharedSaved: iconSaved, model.SharedStories: iconPlayCircle,
 	model.SharedStoryArchive: wdk.RequireIconWidget(icons.ContentArchive),
 	model.SharedGifts:        wdk.RequireIconWidget(icons.ActionCardGiftcard), model.SharedGroups: iconGroups,
 }

@@ -312,7 +312,8 @@ KomaruGram shows a translation coming, whoever makes it:
 ### On the device
 
 `ui/translation_device.go`, `ui/settings_translation.go`. With a language
-downloaded, the external integrations have Translate on this device
+downloaded, the external integrations (Speech recognition and translation)
+have Translate on this device
 ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#translation-on-the-device)),
 and Telegram is then given no text to translate:
 

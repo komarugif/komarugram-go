@@ -88,6 +88,11 @@ const (
 	settingsData
 	settingsStorage
 	settingsNetwork
+	// The pages of the external integrations: what plays media, the browser
+	// of Mini Apps, and speech recognized and texts translated on the device.
+	settingsPlayers
+	settingsBrowser
+	settingsRecognition
 )
 
 func settingsTitles(l localization.Catalog) map[settingsSection]string {
@@ -104,6 +109,7 @@ func settingsTitles(l localization.Catalog) map[settingsSection]string {
 		settingsVisibility: l.T("settings.visibility"),
 		settingsFolders:    l.T("folders.title"),
 		settingsGraphics:   l.T("settings.graphics"),
+		settingsPlayers:    playersTitle(l), settingsBrowser: l.T("program.browser"), settingsRecognition: l.T("settings.recognition"),
 	}
 }
 
@@ -115,16 +121,17 @@ var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsPremium: iconPremium,
 	// The section holds what the app hands over to other programs.
 	settingsIntegrations: iconIntegrations,
-	settingsDevices:      iconDevices,
-	settingsChats:        iconChats,
-	settingsNotify:       iconNotifications,
-	settingsProxy:        iconProxy,
-	settingsAbout:        iconInfo,
-	settingsMenuOrder:    iconReorder,
-	settingsShortcuts:    iconKeyboard,
-	settingsVisibility:   iconVisibility,
-	settingsFolders:      iconFolder,
-	settingsGraphics:     iconGraphics,
+	settingsPlayers:      iconPlayCircle, settingsBrowser: iconWidgets, settingsRecognition: iconTranslate,
+	settingsDevices:    iconDevices,
+	settingsChats:      iconChats,
+	settingsNotify:     iconNotifications,
+	settingsProxy:      iconProxy,
+	settingsAbout:      iconInfo,
+	settingsMenuOrder:  iconReorder,
+	settingsShortcuts:  iconKeyboard,
+	settingsVisibility: iconVisibility,
+	settingsFolders:    iconFolder,
+	settingsGraphics:   iconGraphics,
 }
 
 func storageShort(l localization.Catalog) map[miniapp.Storage]string {
@@ -423,16 +430,17 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			settingsPower:        new(settingsItem),
 			settingsPremium:      new(settingsItem),
 			settingsIntegrations: new(settingsItem),
-			settingsAbout:        new(settingsItem),
-			settingsDevices:      new(settingsItem),
-			settingsChats:        new(settingsItem),
-			settingsNotify:       new(settingsItem),
-			settingsProxy:        new(settingsItem),
-			settingsMenuOrder:    new(settingsItem),
-			settingsShortcuts:    new(settingsItem),
-			settingsVisibility:   new(settingsItem),
-			settingsFolders:      new(settingsItem),
-			settingsGraphics:     new(settingsItem),
+			settingsPlayers:      new(settingsItem), settingsBrowser: new(settingsItem), settingsRecognition: new(settingsItem),
+			settingsAbout:      new(settingsItem),
+			settingsDevices:    new(settingsItem),
+			settingsChats:      new(settingsItem),
+			settingsNotify:     new(settingsItem),
+			settingsProxy:      new(settingsItem),
+			settingsMenuOrder:  new(settingsItem),
+			settingsShortcuts:  new(settingsItem),
+			settingsVisibility: new(settingsItem),
+			settingsFolders:    new(settingsItem),
+			settingsGraphics:   new(settingsItem),
 		},
 		back:          button.Text(),
 		motion:        m,
@@ -701,7 +709,12 @@ func (p *settingsPage) show(section settingsSection) {
 			p.cloudPrivacy.refresh()
 		}
 	case settingsIntegrations:
-		p.refreshPrograms()
+		p.players.refresh()
+		p.refreshBrowsers()
+	case settingsPlayers:
+		p.refreshPlayers()
+	case settingsBrowser:
+		p.refreshBrowsers()
 	case settingsDevices:
 		p.sessions.refresh()
 	case settingsVisibility:
@@ -949,13 +962,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.pauseInactiveCheckbox.Update(gtx)
 	}
 	p.privacy.Update(gtx)
-	if p.section == settingsIntegrations {
-		p.players.Update(gtx)
-		p.decoders.Update(gtx)
-		p.speech.update(gtx)
-		p.deviceTranslation.update(gtx, localization.For(language))
-		p.browser.Update(gtx)
-	}
+	p.updateIntegrations(gtx, localization.For(language))
 	if p.section == settingsDevices && p.sessions != nil {
 		p.sessions.Update(gtx)
 	}
@@ -1035,7 +1042,7 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					}
 					text = l.T(key)
 				}
-				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork {
+				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork || p.section.integration() {
 					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
 				}
 				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
@@ -1219,6 +1226,12 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 			content = func(gtx layout.Context) layout.Dimensions { return p.layoutPremium(gtx, l) }
 		case settingsIntegrations:
 			content = func(gtx layout.Context) layout.Dimensions { return p.layoutIntegrations(gtx, l) }
+		case settingsPlayers:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutPlayers(gtx, l) }
+		case settingsBrowser:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutBrowser(gtx, l) }
+		case settingsRecognition:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutRecognition(gtx, l) }
 		case settingsDevices:
 			content = func(gtx layout.Context) layout.Dimensions { return p.sessions.Layout(gtx, l) }
 		case settingsFolders:
@@ -2378,6 +2391,8 @@ func (p *settingsPage) goBack(gtx layout.Context) {
 		// back goes there, as it was left.
 		p.section, p.from = settingsStorage, settingsMain
 		p.list.Position = layout.Position{}
+	} else if p.section.integration() {
+		p.show(settingsIntegrations)
 	} else if p.section == settingsFolders && p.folders.draft {
 		p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
 	} else {
