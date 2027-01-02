@@ -111,9 +111,10 @@ memory for the session, outside message history, previews and offline search.
 
 The store tests use a simulated Telegram API. To render attached and
 server transcripts, run `go run ./cmd/render-all -only '^transcripts-' DIR`.
-For a live check, use a test account with Premium or an available trial.
-Expand a recording, collapse it before completion, then reopen it and rate
-the result. A new request may consume a free transcription.
+Recognition of voice messages was checked live by the maintainer; of video
+messages it was not. For a live check, use a test account with Premium or
+an available trial. Expand a recording, collapse it before completion,
+then reopen it and rate the result. A new request may consume a free transcription.
 
 ## Shaped video messages
 
@@ -200,7 +201,7 @@ from a post translated.
 | Area | Next check or change |
 | --- | --- |
 | Undo | Telegram Desktop also undoes deleting topics, contacts and chat links, which the client cannot delete yet. |
-| Speech | Choose a runtime and models for on-device recognition while recording. |
+| Speech | On-device recognition is in, while recording too ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md#speech-recognition)). What is left is in `docs/TECH_DEBT.md`. |
 | Video messages | Handle dual-camera track maps and picture-in-picture layouts. Check server availability before adding shape controls to recording. |
 | Other protocol changes | Review agent bot settings. Collectible usernames are linked to a profile, a channel or a group (`ui/collectible_link.go`); the wallet and the bots, which take a payment, are not done (`docs/TECH_DEBT.md`). The Gift Market is in (`tgstore/gift_market.go`): browsing and buying; selling and offers are not (`docs/TECH_DEBT.md`). |
 | History and dialogs | Selecting several chats in the list was in before (`ui/chatlist_selection.go`). Plain mode is in (`docs/UI_COMPONENTS.md`, "Plain messages"). |

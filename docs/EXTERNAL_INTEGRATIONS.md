@@ -30,6 +30,8 @@ The section is three rows, each opening a page of its own:
 - **Speech recognition and translation**: the models and languages on the device,
   and what recognizes voice messages and translates.
 
+The pages were checked live by the maintainer.
+
 The cards of the pages, on each system:
 
 | Card | Linux, FreeBSD, macOS, Haiku | Windows | Android | Browser |
