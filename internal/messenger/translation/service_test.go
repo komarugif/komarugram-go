@@ -135,12 +135,22 @@ func TestTranslate(t *testing.T) {
 	s := translationtest.Installed(t, t.TempDir(), f, "en", "ru")
 	text := translation.Text{From: "en", Into: "ru", Text: "Good news\n\nhttps://t.me\nSee you", Entities: []model.Entity{{Kind: "bold", Length: 4}, {Kind: "url", Offset: 11, Length: 12}}}
 	var told []string
-	got, err := s.Translate(t.Context(), text, func(t model.TranslatedText) { told = append(told, t.Text) })
+	got, err := s.Translate(t.Context(), text, func(c translation.Coming) {
+		told = append(told, c.Text)
+		if before := []string{"Хорошие", "Хорошие новости\n\nhttps://t.me\nДо "}[len(told)-1]; c.Left != len([]rune(before)) || !strings.HasPrefix(c.Text, before) {
+			t.Errorf("%d units of %q are translated", c.Left, c.Text)
+		}
+		for _, e := range c.Entities {
+			if e.Kind == "url" && string([]rune(c.Text)[e.Offset:e.Offset+e.Length]) != "https://t.me" {
+				t.Errorf("the link is at %+v of %q", e, c.Text)
+			}
+		}
+	})
 	want := "Хорошие новости\n\nhttps://t.me\nДо встречи"
 	if err != nil || got.Text != want || len(got.Entities) != 2 || got.Entities[0] != (model.Entity{Kind: "bold", Offset: 8, Length: 7}) || got.Entities[1].Offset != 17 {
 		t.Fatalf("%q with %+v (%v)", got.Text, got.Entities, err)
 	}
-	if !slices.Equal(told, []string{"Хорошие", "Хорошие новости\n\nhttps://t.me\nДо"}) {
+	if !slices.Equal(told, []string{"Хорошие\n\nhttps://t.me\nSee you", "Хорошие новости\n\nhttps://t.me\nДо you"}) {
 		t.Errorf("told %q", told)
 	}
 	asked := func() (n int) { f.Set(func(f *translationtest.Fake) { n = len(f.Asked) }); return n }

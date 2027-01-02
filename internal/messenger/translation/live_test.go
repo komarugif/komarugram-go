@@ -52,7 +52,7 @@ func TestLiveModel(t *testing.T) {
 		{"de", "ru", "Der Zug hat heute leider zwanzig Minuten Verspätung, wartet bitte nicht auf mich.", nil},
 	} {
 		began, first := time.Now(), time.Duration(0)
-		got, err := s.Translate(t.Context(), translation.Text{From: tc.from, Into: tc.into, Text: tc.text, Entities: tc.entities}, func(model.TranslatedText) {
+		got, err := s.Translate(t.Context(), translation.Text{From: tc.from, Into: tc.into, Text: tc.text, Entities: tc.entities}, func(translation.Coming) {
 			if first == 0 {
 				first = time.Since(began)
 			}

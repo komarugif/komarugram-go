@@ -239,7 +239,7 @@ func peerKind(id int64) model.ChatKind {
 // tell than the time, which a message that joins the one above it, with no
 // name over it, then shows under it: Telegram Desktop drops it there.
 func plainTold(m *model.Message) bool {
-	return m.Streaming || m.Deleted || !m.EditedAt.IsZero() || m.Ephemeral != nil || !m.ExpiresAt.IsZero() || m.LocalStatus != ""
+	return m.Streaming || m.Translated != 0 || m.Deleted || !m.EditedAt.IsZero() || m.Ephemeral != nil || !m.ExpiresAt.IsZero() || m.LocalStatus != ""
 }
 
 // plainRow draws a plain message, the one r shows, with the avatar's room

@@ -33,6 +33,8 @@ type TextRun struct {
 	// Button is the inline button of a rich text the run is the label of,
 	// which a click presses; its Action is "button".
 	Button *MessageButton
+	// Faint is what a translation on its way has not reached yet.
+	Faint bool
 }
 
 // actionKinds are the entities a click acts on without a URL.
@@ -92,7 +94,7 @@ func TextRuns(text string, entities []Entity) []TextRun {
 		}
 		switch e.Kind {
 		case "bold", "italic", "code", "pre", "underline", "strike", "spoiler", "quote", "emoji", "url", "mention", "email", "phone",
-			"sub", "sup", "marked", "math", "button":
+			"sub", "sup", "marked", "math", "button", EntityUntranslated:
 		default:
 			if !actionKinds[e.Kind] {
 				continue
@@ -135,7 +137,8 @@ func TextRuns(text string, entities []Entity) []TextRun {
 			// it is laid out.
 			Italic: counts["italic"] > 0, Code: counts["code"] > 0 || counts["pre"] > 0 || counts["math"] > 0, Math: counts["math"] > 0,
 			Underline: counts["underline"] > 0, Strike: counts["strike"] > 0, Spoiler: counts["spoiler"] > 0,
-			Sub: counts["sub"] > 0, Sup: counts["sup"] > 0, Marked: counts["marked"] > 0}
+			Sub: counts["sub"] > 0, Sup: counts["sup"] > 0, Marked: counts["marked"] > 0,
+			Faint: counts[EntityUntranslated] > 0}
 		if i := blocks.top(active); i >= 0 {
 			e := entities[i]
 			run.Block, run.Pre, run.Quote = i+1, e.Kind == "pre", e.Kind == "quote"

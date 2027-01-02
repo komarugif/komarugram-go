@@ -57,6 +57,8 @@ type source struct {
 	text     []uint16
 	entities []model.Entity
 	pieces   []piece
+	// keep tells of each unit whether it stays as it is.
+	keep []bool
 }
 
 func newSource(text string, entities []model.Entity) *source {
@@ -76,6 +78,7 @@ func space(u uint16) bool { return u < 0xd800 && unicode.IsSpace(rune(u)) }
 // part finds the pieces: what is between them is white space, and stays.
 func (s *source) part() {
 	keep := make([]bool, len(s.text))
+	s.keep = keep
 	for _, e := range s.entities {
 		if keptEntity(e) {
 			for i := e.Offset; i < e.Offset+e.Length; i++ {
@@ -437,6 +440,32 @@ func (r *result) mark(k mark) {
 	for _, e := range k.spans {
 		r.spans = append(r.spans, span{at + e.from, at + e.to, e.of})
 	}
+}
+
+// reached is how far in piece p of s a translation of n units has come, when a unit of
+// it stands for as many of the text as share: at the beginning of a word, and not
+// within what stays as it is.
+func (s *source) reached(p piece, n int, share float64) int {
+	at := p.from + int(float64(n)*share)
+	if at >= p.to {
+		return p.to
+	}
+	// A language without spaces has the words of this many letters.
+	const word = 24
+	found := false
+	for i := at; i < min(p.to, at+word) && !found; i++ {
+		if i > p.from && space(s.text[i-1]) && !space(s.text[i]) {
+			at, found = i, true
+		}
+	}
+	if !found && p.to <= at+word {
+		// The last word of the piece is not left in part.
+		return p.to
+	}
+	for at < p.to && at > p.from && (s.keep[at] && s.keep[at-1] || utf16.IsSurrogate(rune(s.text[at])) && s.text[at] >= 0xdc00) {
+		at++
+	}
+	return at
 }
 
 // copyOf puts what is from and to of s at the end of r, with its entities.

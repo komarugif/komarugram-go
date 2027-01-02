@@ -110,6 +110,20 @@ type NewsTranslator interface {
 	NewsTranslationAccess() (posts, channels bool)
 }
 
+// Translated is how much of a message's text is a translation.
+type Translated uint8
+
+const (
+	// TranslationComing is a translation on its way: what there is of it, then
+	// the rest of the message's own text under an EntityUntranslated.
+	TranslationComing Translated = 1 + iota
+	TranslationShown
+)
+
+// EntityUntranslated is over what is not translated yet of a text that is being
+// translated: it is drawn fainter. Telegram has no such entity.
+const EntityUntranslated = "untranslated"
+
 // TranslatedText is a post's text in another language, with its
 // formatting.
 type TranslatedText struct {

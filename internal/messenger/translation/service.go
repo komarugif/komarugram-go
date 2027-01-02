@@ -319,9 +319,16 @@ func (s *Service) key(t Text) uint64 {
 	return maphash.Bytes(s.seed, b)
 }
 
+// Coming is a translation on its way: what there is of it, and from Left on, in UTF-16
+// units, the rest of the text as it was, so that it takes about as much room as it will.
+type Coming struct {
+	model.TranslatedText
+	Left int
+}
+
 // Translate translates a text, its formatting with it. told, if not nil, is given
 // the translation so far as it comes.
-func (s *Service) Translate(ctx context.Context, t Text, told func(model.TranslatedText)) (model.TranslatedText, error) {
+func (s *Service) Translate(ctx context.Context, t Text, told func(Coming)) (model.TranslatedText, error) {
 	if missing, ok := s.Missing(t.From, t.Into); !ok || len(missing) > 0 {
 		return model.TranslatedText{}, ErrNoLanguage
 	}
@@ -334,6 +341,9 @@ func (s *Service) Translate(ctx context.Context, t Text, told func(model.Transla
 	}
 	src := newSource(t.Text, t.Entities)
 	done, at := result{}, 0
+	// read and written are how much was translated, and into how much: what is
+	// left of a piece is told by it.
+	read, written := 0, 0
 	for _, p := range src.pieces {
 		// White space between the pieces has no formatting of its own.
 		done.text = append(done.text, src.text[at:p.from]...)
@@ -346,7 +356,17 @@ func (s *Service) Translate(ctx context.Context, t Text, told func(model.Transla
 		partly := func(text string) {
 			r := result{text: slices.Clone(done.text), spans: slices.Clone(done.spans)}
 			r.unmark(m, text, false)
-			told(r.translated(src))
+			share := 1.
+			if written > 0 {
+				share = float64(read) / float64(written)
+			}
+			next := src.reached(p, len(r.text)-len(done.text), share)
+			if next < p.to && len(r.text) > len(done.text) && !space(r.text[len(r.text)-1]) {
+				r.text = append(r.text, ' ')
+			}
+			left := len(r.text)
+			r.copyOf(src, next, len(src.text))
+			told(Coming{r.translated(src), left})
 		}
 		if told == nil {
 			partly = nil
@@ -359,7 +379,9 @@ func (s *Service) Translate(ctx context.Context, t Text, told func(model.Transla
 			done.copyOf(src, p.from, p.to)
 			continue
 		}
+		before := len(done.text)
 		done.unmark(m, text, true)
+		read, written = read+p.to-p.from, written+len(done.text)-before
 	}
 	done.text = append(done.text, src.text[at:]...)
 	out := done.translated(src)

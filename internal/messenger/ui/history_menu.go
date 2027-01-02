@@ -770,7 +770,11 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionStatistics:
 		p.stats.openPost(p.chatShown(), model.StatsPostID{ID: int(m.Key.MessageID)})
 	case actionTranslate:
-		p.translation.open(p, m, p.menuSelectedText(m), string(l.Language()))
+		if text := p.menuSelectedText(m); text != "" {
+			p.translation.open(p, text, string(l.Language()))
+		} else {
+			p.translateInPlace(m, l)
+		}
 	case actionRepeat:
 		p.repeat(m)
 	case actionSaveHTML:
@@ -956,6 +960,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 	case actionTranslate:
 		if m, ok := p.menuMessage(); ok && p.menuSelectedText(m) != "" {
 			return l.T("menu.translate_selected")
+		} else if ok && shownTranslated(m) {
+			return l.T("translate.show_original")
 		}
 		return l.T("menu.translate")
 	case actionReacted:

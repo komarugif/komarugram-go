@@ -227,6 +227,8 @@ func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 			break
 		}
 	}
+	// Its own text is edited, whatever language it shows in.
+	part = p.untranslated(part)
 	if p.templates != nil {
 		return part, model.EditableWelcome(part)
 	}
@@ -267,7 +269,7 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 				p.toast.Show(l.T("composer.edit_deleted"))
 				return
 			}
-			if part.ContentRevision != d.editing.ContentRevision && !d.sending {
+			if part = p.untranslated(part); part.ContentRevision != d.editing.ContentRevision && !d.sending {
 				fresh := part
 				d.editing = &fresh
 			}

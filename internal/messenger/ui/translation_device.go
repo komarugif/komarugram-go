@@ -109,7 +109,7 @@ func translateError(l localization.Catalog, err error) string {
 }
 
 // translate translates a text here. Its language is told unless from names it.
-func (t *translateTools) translate(ctx context.Context, text translation.Text, told func(model.TranslatedText)) (model.TranslatedText, error) {
+func (t *translateTools) translate(ctx context.Context, text translation.Text, told func(translation.Coming)) (model.TranslatedText, error) {
 	ctx, cancel := context.WithTimeout(ctx, deviceTranslateTime)
 	defer cancel()
 	defer context.AfterFunc(t.ctx, cancel)()
@@ -141,12 +141,16 @@ func (t *translateTools) translate(ctx context.Context, text translation.Text, t
 }
 
 // messages translates the texts of messages, which are in the languages from, "" for
-// those not told.
-func (t *translateTools) messages(ctx context.Context, messages []model.Message, from []string, into string) ([]model.TranslatedText, error) {
+// those not told, and nil for none of them; live is told of each as it comes.
+func (t *translateTools) messages(ctx context.Context, messages []model.Message, from []string, into string, private bool, live *liveTranslations) ([]model.TranslatedText, error) {
 	out := make([]model.TranslatedText, len(messages))
 	for i, m := range messages {
+		text := translation.Text{Into: into, Text: m.Text, Entities: m.Entities, Private: private}
+		if from != nil {
+			text.From = from[i]
+		}
 		var err error
-		if out[i], err = t.translate(ctx, translation.Text{From: from[i], Into: into, Text: m.Text, Entities: m.Entities}, nil); err != nil {
+		if out[i], err = t.translate(ctx, text, func(c translation.Coming) { live.tell(m.Key, c) }); err != nil {
 			return nil, err
 		}
 	}

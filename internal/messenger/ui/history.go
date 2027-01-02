@@ -1891,9 +1891,14 @@ func (p *chatPage) keepMeasure(msg model.Message, height int, env model.RenderEn
 		// Only the settled layout belongs in the persistent cache.
 		return
 	}
-	if r := p.rows[id]; r != nil && r.transcript != nil && r.transcript.expanded {
-		// Expansion is local to this view. A reopened row starts collapsed.
-		keep = false
+	if r := p.rows[id]; msg.Translated != 0 || r != nil && r.transcript != nil && r.transcript.expanded {
+		// A translation and an open transcript are this view's: the cache keeps
+		// the height of the message as it opens. The row is measured, and not
+		// to be measured again, as one at an end of what is loaded is.
+		p.measures[id] = model.MessageLayout{Key: msg.Key, Environment: env, ContentRevision: msg.ContentRevision, HeightPx: height, MeasuredAt: time.Now()}
+		delete(p.unsaved, id)
+		delete(p.dirty, id)
+		return
 	}
 	if !keep {
 		if p.unsaved == nil {
@@ -2018,6 +2023,9 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 		if run.Sub {
 			st.Shift = unit.Sp(float32(size) * .45)
 		}
+		if run.Faint {
+			st.Color.A = uint8(float32(st.Color.A) * faintText)
+		}
 		if run.Emoji != 0 {
 			// A square of its own, as a custom emoji has in any text: see
 			// emojiBox.
@@ -2132,6 +2140,9 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 			}
 			draw()
 			if frames[i] != nil {
+				if run.Faint {
+					defer paint.PushOpacity(gtx.Ops, faintText).Pop()
+				}
 				drawImage(gtx, p.images, frames[i], size)
 			}
 			if formulas[i] != nil {

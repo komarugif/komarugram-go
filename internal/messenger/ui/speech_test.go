@@ -210,6 +210,8 @@ func TestVoiceRecognizedOnDevice(t *testing.T) {
 		if at := s.Result.Stamps[2]; !strings.HasPrefix(s.Result.Text[at.Offset:], "я ") || at.TimeMS != 1000 {
 			t.Errorf("the third word is at %+v", at)
 		}
+		// The row with its text open is measured once, not in every frame.
+		waitFor(t, "the rows measured", h.frame, func() bool { return !h.page.measureLeft() })
 		kept := len(h.page.speech.results.entries)
 		if secret != (kept == 0) {
 			t.Errorf("secret %v: %d texts kept for the window", secret, kept)

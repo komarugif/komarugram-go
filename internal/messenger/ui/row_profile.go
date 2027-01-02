@@ -765,7 +765,7 @@ func (p *chatPage) wantsProfile(r *messageRow, m model.Message) bool {
 // an article, a preview of a page, buttons, a file, a message on its way, a
 // draft a bot streams, a quote of lines that wrap, a location or a contact.
 func (p *chatPage) opaqueRow(m model.Message) bool {
-	return m.ServicePill() || p.unwrapped(m) || len(m.Attachments) > 1 && !tiledAlbum(m.Attachments) || m.Poll != nil || m.Todo != nil || m.Rich != nil || m.WebPage != nil || len(m.Buttons) > 0 || m.Streaming || m.Local() ||
+	return m.ServicePill() || p.unwrapped(m) || len(m.Attachments) > 1 && !tiledAlbum(m.Attachments) || m.Poll != nil || m.Todo != nil || m.Rich != nil || m.WebPage != nil || len(m.Buttons) > 0 || m.Streaming || m.Translated != 0 || m.Local() ||
 		m.ReplyQuoted || m.Place != nil || m.Contact != nil ||
 		m.Media != nil && !boxedMedia(m.Kind)
 }

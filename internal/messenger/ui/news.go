@@ -84,24 +84,27 @@ type newsPage struct {
 	wide, panelOpen, indexShown bool
 	panelMotion                 wdk.FloatTween
 	// slide slides what opens over the panel's discussion.
-	slide                                                     pageSlide
-	panelClose                                                surface
-	sidePost                                                  *newsPost
-	site                                                      *siteView
-	runtimeSearched                                           bool
-	savedDiscussion                                           *commentsView
-	followList                                                *newsList
-	followFirst, followOffset                                 int
-	preview                                                   holdPreview
-	previewDismiss                                            byte
-	actionPost                                                *newsPost
-	actionMenu                                                contextMenu
-	actionDismiss, actionPanel                                byte
-	reactionDone                                              chan newsReactionResult
-	ratingDone                                                chan error
-	translated                                                chan newsTranslated
-	auto                                                      newsAutoTranslation
-	translateDraft                                            newsTranslateDraft
+	slide                      pageSlide
+	panelClose                 surface
+	sidePost                   *newsPost
+	site                       *siteView
+	runtimeSearched            bool
+	savedDiscussion            *commentsView
+	followList                 *newsList
+	followFirst, followOffset  int
+	preview                    holdPreview
+	previewDismiss             byte
+	actionPost                 *newsPost
+	actionMenu                 contextMenu
+	actionDismiss, actionPanel byte
+	reactionDone               chan newsReactionResult
+	ratingDone                 chan error
+	translated                 chan newsTranslated
+	auto                       newsAutoTranslation
+	translateDraft             newsTranslateDraft
+	// live are the posts' translations on their way, liveSeen those shown.
+	live                                                      *liveTranslations
+	liveSeen                                                  int
 	hydrated                                                  bool
 	savedRevisions                                            [2]int
 	savedFirst, savedOffset                                   [2]int

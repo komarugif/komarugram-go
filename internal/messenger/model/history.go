@@ -254,6 +254,9 @@ type Message struct {
 	// see StreamedDrafts. Stoppable is set when the account may stop it.
 	Streaming bool `json:"-"`
 	Stoppable bool `json:"-"`
+	// Translated tells that the history shows a translation in place of the
+	// message's own text, which the interface alone does.
+	Translated Translated `json:"-"`
 	// Sending marks a message the account sent that Telegram has not taken
 	// yet, which only the history shows: it has an id of its own, below
 	// zero, until Telegram's comes.

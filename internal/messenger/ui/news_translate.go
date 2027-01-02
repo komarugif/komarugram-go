@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/messenger/langdetect"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/translation"
 )
 
 // For You is translated as Telegram's clients translate it
@@ -59,6 +60,8 @@ type newsTranslation struct {
 	auto, original bool
 	failed         string
 	rows           map[model.MessageID]newsTranslatedRow
+	// coming are the rows of a translation on its way.
+	coming map[model.MessageID]newsTranslatedRow
 }
 
 // newsTranslatedRow is a message of the post with its text translated,
@@ -158,6 +161,9 @@ func (post *newsPost) translatable(a *App) bool {
 // translated is the translated row of message id, when the post shows
 // its translation.
 func (post *newsPost) translated(id model.MessageID) (newsTranslatedRow, bool) {
+	if r, ok := post.translation.coming[id]; ok {
+		return r, true
+	}
 	if !post.translationShown() {
 		return newsTranslatedRow{}, false
 	}
@@ -256,6 +262,11 @@ func (p *newsPage) requestTranslation(a *App, posts []*newsPost, to string, auto
 		p.auto.busy = true
 	}
 	done := p.translated
+	if p.live == nil {
+		p.live = &liveTranslations{invalidate: a.window.Invalidate}
+	}
+	live := p.live
+	live.begin(messages...)
 	work, limit := translator.TranslateNewsPosts, 30*time.Second
 	if tools := a.translate; tools.device() {
 		from := make([]string, len(messages))
@@ -265,7 +276,7 @@ func (p *newsPage) requestTranslation(a *App, posts []*newsPost, to string, auto
 			}
 		}
 		work = func(ctx context.Context, messages []model.Message, to string) ([]model.TranslatedText, error) {
-			return tools.messages(ctx, messages, from, to)
+			return tools.messages(ctx, messages, from, to, false, live)
 		}
 		limit = deviceTranslateTime
 	}
@@ -285,6 +296,7 @@ func (p *newsPage) requestTranslation(a *App, posts []*newsPost, to string, auto
 // finishTranslations takes Telegram's answers and the detector's: the
 // posts show their translations, or stay as they are.
 func (p *newsPage) finishTranslations(gtx layout.Context, a *App) {
+	defer p.showComing(gtx, a)
 	for {
 		select {
 		case r := <-p.translated:
@@ -311,6 +323,34 @@ func (p *newsPage) finishTranslations(gtx layout.Context, a *App) {
 	}
 }
 
+// showComing shows the posts' translations on their way as far as they have come.
+func (p *newsPage) showComing(gtx layout.Context, a *App) {
+	if p.live == nil || p.live.changes() == p.liveSeen {
+		return
+	}
+	var coming map[model.MessageKey]translation.Coming
+	coming, p.liveSeen = p.live.look()
+	for _, v := range []*newsList{&p.lists[model.NewsForYou], &p.lists[model.NewsAdded], &p.results} {
+		for _, post := range v.posts {
+			if !post.translation.loading {
+				continue
+			}
+			rows := map[model.MessageID]newsTranslatedRow{}
+			for _, m := range post.messages {
+				c, ok := coming[m.Key]
+				if !ok || m.Rich != nil && c.Left == 0 {
+					continue
+				}
+				m = comingMessage(m, c)
+				row := newMessageRow(m, a.catalog(), gtx.Now)
+				row.news = true
+				rows[m.Key.MessageID] = newsTranslatedRow{message: m, row: row}
+			}
+			post.translation.coming = rows
+		}
+	}
+}
+
 // newsTranslateStops tells a refusal after which the feed's translation
 // stops for the session, as Telegram for Android's NewsTranslator.
 func newsTranslateStops(err error) bool {
@@ -324,7 +364,10 @@ func (p *newsPage) applyTranslation(gtx layout.Context, a *App, r newsTranslated
 	}
 	l := a.catalog()
 	for _, post := range r.posts {
-		post.translation.loading = false
+		post.translation.loading, post.translation.coming = false, nil
+	}
+	for _, m := range r.messages {
+		p.live.end(m.Key)
 	}
 	if r.err != nil {
 		if !r.auto {

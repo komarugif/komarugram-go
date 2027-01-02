@@ -8,6 +8,7 @@ import (
 	"image"
 	"log"
 	"time"
+	"unicode/utf16"
 
 	"gio-mw/token"
 	"gio-mw/widget/scroll"
@@ -20,7 +21,8 @@ import (
 	"komarugram/internal/messenger/translation"
 )
 
-// translateDialog shows a message, or text selected in one, and its
+// translateDialog shows text selected in a message, which cannot be
+// translated where it is (translation_place.go), and its
 // translation to the language of the interface, as Telegram Desktop's
 // translate box does; one made on the device comes word by word.
 type translateDialog struct {
@@ -60,36 +62,29 @@ func (p *chatPage) translates() bool {
 	return ok && p.secret == nil
 }
 
-// open translates message m, or text selected in it when selected is set.
-func (d *translateDialog) open(p *chatPage, m model.Message, selected string, to string) {
+// open translates text selected in a message.
+func (d *translateDialog) open(p *chatPage, selected string, to string) {
 	d.stop()
 	if !p.translates() {
 		return
 	}
-	rich := menuRich(m)
-	if selected != "" {
-		rich = model.RichText{Text: selected}
-	}
-	d.text, d.device = rich.Text, p.translate.device()
+	d.text, d.device = selected, p.translate.device()
 	d.modal.Open()
 	var work func(ctx context.Context, told func(string)) (string, error)
 	if d.device {
-		text := translation.Text{Into: to, Text: rich.Text, Entities: rich.Entities, Private: p.secret != nil}
+		text := translation.Text{Into: to, Text: selected, Private: p.secret != nil}
 		work = func(ctx context.Context, told func(string)) (string, error) {
-			out, err := p.translate.translate(ctx, text, func(t model.TranslatedText) { told(t.Text) })
+			out, err := p.translate.translate(ctx, text, func(c translation.Coming) {
+				told(string(utf16.Decode(utf16.Encode([]rune(c.Text))[:c.Left])))
+			})
 			return out.Text, err
 		}
 	} else {
-		chat, id := m.Key.ChatID, m.Key.MessageID
-		if selected != "" || m.VersionOf != 0 {
-			// By its id Telegram translates the message as it is now.
-			id = 0
-		}
-		translator := p.source.(model.Translator)
+		translator, chat := p.source.(model.Translator), p.chat
 		work = func(ctx context.Context, _ func(string)) (string, error) {
 			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			return translator.Translate(ctx, chat, id, rich.Text, to)
+			return translator.Translate(ctx, chat, 0, selected, to)
 		}
 	}
 	d.start = func() {

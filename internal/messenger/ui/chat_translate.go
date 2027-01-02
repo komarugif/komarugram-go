@@ -24,6 +24,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/translation"
 )
 
 // A chat is translated as a whole, as Telegram's clients translate it
@@ -78,6 +79,7 @@ type chatTranslated struct {
 	chat  int64
 	to    string
 	ids   []model.MessageID
+	keys  []model.MessageKey
 	texts []model.TranslatedText
 	err   error
 }
@@ -120,6 +122,15 @@ type chatTranslation struct {
 	results      chan chatTranslated
 	// quit ends what is being translated, on the device.
 	quit context.CancelFunc
+	// live are the translations on their way, and liveSeen those the history
+	// was built with; placed what was asked for from messages' menus, and own
+	// the messages shown translated, as Telegram has them
+	// (translation_place.go).
+	live     *liveTranslations
+	liveSeen int
+	placed   map[model.MessageID]*placedTranslation
+	answers  chan placedAnswer
+	own      map[model.MessageID]model.Message
 	// shownOn is whether the history shows translations, as last built.
 	shownOn bool
 	// news is the translation from the feed taken up (takeNewsChat).
@@ -151,9 +162,11 @@ const (
 // reset forgets the chat's translation for another chat's.
 func (t *chatTranslation) reset(chat int64) {
 	t.stopTranslating()
+	t.stopPlaced()
 	jobs, detected, stop, results, hidden := t.jobs, t.detected, t.stop, t.results, t.hiddenAnswer
+	answers := t.answers
 	settings, picker := t.settings, t.picker
-	*t = chatTranslation{chat: chat, jobs: jobs, detected: detected, stop: stop, results: results, hiddenAnswer: hidden, settings: settings, picker: picker}
+	*t = chatTranslation{chat: chat, jobs: jobs, detected: detected, stop: stop, results: results, hiddenAnswer: hidden, settings: settings, picker: picker, answers: answers}
 }
 
 // translator is the store's, nil without one.
@@ -278,22 +291,32 @@ func (p *chatPage) translationOverlay(messages []model.Message) []model.Message 
 		}
 	}
 	t.shownOn = p.translateOn()
-	if !t.shownOn || len(t.texts) == 0 {
+	clear(t.own)
+	var coming map[model.MessageKey]translation.Coming
+	if t.live != nil {
+		coming, t.liveSeen = t.live.look()
+	}
+	if p.secret != nil {
+		t.forgetPlaced(messages)
+	}
+	if (!t.shownOn || len(t.texts) == 0) && len(t.placed) == 0 && len(coming) == 0 {
 		return messages
 	}
 	out := messages
 	copied := false
 	for i, m := range messages {
-		tr, ok := t.texts[m.Key.MessageID]
-		if !ok || tr.Text == "" || !translatableMessage(m) {
+		shown, ok := p.placeTranslation(m, coming, t.shownOn)
+		if !ok {
 			continue
 		}
 		if !copied {
 			out, copied = slices.Clone(messages), true
 		}
-		m.Text, m.Entities, m.Rich = tr.Text, tr.Entities, nil
-		m.ContentRevision = model.Revision(m)
-		out[i] = m
+		if t.own == nil {
+			t.own = map[model.MessageID]model.Message{}
+		}
+		t.own[m.Key.MessageID] = m
+		out[i] = shown
 	}
 	return out
 }
@@ -324,6 +347,9 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	}
 	p.takeTranslationAnswers(gtx, l)
 	p.takeNewsChat(l)
+	if t.live != nil && t.live.changes() != t.liveSeen {
+		p.revision = 0
+	}
 	if !p.translationAvailable() {
 		if t.shownOn {
 			p.revision = 0
@@ -395,7 +421,8 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	length := 0
 	for _, id := range ids {
 		m, ok := t.sources[id]
-		if !ok || t.failed[id] {
+		if !ok || t.failed[id] || t.placed[id] != nil {
+			// What the user asked of the message itself stands.
 			continue
 		}
 		if _, done := t.texts[id]; done {
@@ -431,13 +458,20 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 		defer cancel()
 		return tr.TranslateMessages(ctx, chat, batch, to, fromNews)
 	}
+	var messages []model.Message
+	var keys []model.MessageKey
+	var from []string
+	for _, id := range batch {
+		m := t.sources[id]
+		messages, keys, from = append(messages, m), append(keys, m.Key), append(from, t.langs[id])
+	}
+	live := t.liveOf(p.invalidate)
+	live.begin(messages...)
+	p.revision = 0
 	if device {
-		tools, messages, from := p.translate, []model.Message{}, []string{}
-		for _, id := range batch {
-			messages, from = append(messages, t.sources[id]), append(from, t.langs[id])
-		}
+		tools := p.translate
 		work = func(ctx context.Context) ([]model.TranslatedText, error) {
-			return tools.messages(ctx, messages, from, to)
+			return tools.messages(ctx, messages, from, to, false, live)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -447,7 +481,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	go func() {
 		defer cancel()
 		finish := func(texts []model.TranslatedText, err error) {
-			done <- chatTranslated{chat: chat, to: to, ids: batch, texts: texts, err: err}
+			done <- chatTranslated{chat: chat, to: to, ids: batch, keys: keys, texts: texts, err: err}
 			invalidate()
 		}
 		defer crash.Recover("translate chat", func(err *crash.Panic) { finish(nil, err) })
@@ -529,6 +563,7 @@ func (t *chatTranslation) stopTranslating() {
 // in: it would wait for jobs for ever.
 func (t *chatTranslation) stopDetecting() {
 	t.stopTranslating()
+	t.stopPlaced()
 	if t.stop != nil {
 		t.stop()
 		t.jobs, t.detected, t.stop, t.pending = nil, nil, nil, nil
@@ -559,6 +594,11 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 				continue
 			}
 			t.busy = false
+			for _, key := range r.keys {
+				if t.live != nil && t.placed[key.MessageID] == nil {
+					t.live.end(key)
+				}
+			}
 			if r.to != t.to || errors.Is(r.err, context.Canceled) {
 				continue
 			}
@@ -588,6 +628,9 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 				}
 			}
 			p.revision = 0
+			continue
+		case r := <-t.answers:
+			p.takePlaced(r, l)
 			continue
 		case r := <-t.hiddenAnswer:
 			if r.chat != t.chat {

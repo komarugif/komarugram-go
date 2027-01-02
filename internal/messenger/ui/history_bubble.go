@@ -1172,6 +1172,12 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 		}))
 		text(" · ")
 	}
+	if m.Translated != 0 {
+		// What it says is not what was written.
+		items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return exact(gtx, image.Pt(gtx.Dp(12), gtx.Dp(12)), func(gtx layout.Context) layout.Dimensions { return iconTranslate(gtx, col) })
+		}), layout.Rigid(layout.Spacer{Width: 4}.Layout))
+	}
 	text(footerText(gtx, m, l))
 	if state != model.SendNone {
 		items = append(items, layout.Rigid(layout.Spacer{Width: 3}.Layout), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

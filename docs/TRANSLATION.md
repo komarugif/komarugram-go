@@ -1,9 +1,8 @@
 # Automatic translation
 
 How Telegram's clients translate a feed or a chat without being asked
-for each message, and what KomaruGram takes from them. The translation
-of one message on request (the translate box, a post's Translate
-button) is not covered here. The For You side of the protocol is in
+for each message, and what KomaruGram takes from them. One message
+translated on request is under ["In place"](#in-place). The For You side of the protocol is in
 [NEWSFEED.md](NEWSFEED.md). Both use `internal/messenger/langdetect`
 to identify the source language on the device.
 
@@ -288,6 +287,28 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
   Translate list are kept for every account (`preferences.Translation`).
   The list defaults to the interface language.
 
+### In place
+
+`ui/translation_place.go`. Telegram Desktop translates one message in a
+dialog, and both clients put a chat's translations in without a word.
+KomaruGram shows a translation coming, whoever makes it:
+
+- **A message's menu** has Translate, which translates the message where
+  it is, an album's texts together, and then Show Original. The language is
+  the chat's own, the settings', or the interface's. The user's own messages
+  can be translated too; an edit edits what was written. In a chat
+  translated whole, Show Original gives back one message of it.
+- **On its way,** the message's own text is fainter
+  (`model.EntityUntranslated`). Telegram's answer replaces it at once. The
+  device's goes over it word by word, ten times a second: what is
+  translated, then the rest of the original from about the same place
+  (`translation.Coming`), so that the bubble keeps about its height.
+- **The mark** before a message's time tells that it shows a translation.
+- **The same in a chat translated whole and in the feed.**
+- **Text selected** in a message is translated in a dialog, as before.
+- Translations are kept while the chat is open, and a message edited loses
+  its own. The cache keeps the heights of the originals alone.
+
 ### On the device
 
 `ui/translation_device.go`, `ui/settings_translation.go`. With a language
@@ -305,9 +326,9 @@ and Telegram is then given no text to translate:
   translation, and a click on it offers the download first. In a chat of
   several languages, and in the feed, those that are not there are left
   as they are. A chat in a language the model does not know has no bar.
-- **The translate box** shows the translation word by word, and says
-  that it was made here. A text in the interface's language already is
-  not translated.
+- **A text in the language asked for** already is not translated, and the
+  user is told so. The dialog of a selected text says that it was
+  translated here.
 - **Secret chats** have Translate in a message's menu, and no bar.
 
 ### Differences from the official clients
@@ -315,8 +336,8 @@ and Telegram is then given no text to translate:
 - Posts and messages of no language detected are not translated. Desktop
   and Android translate them anyway, which would send texts of a word or
   an emoji.
-- Own messages are never translated, even in a channel with
-  `autotranslation`. Their text stays the one the message field edits.
+- Own messages are not translated with the chat, even in a channel with
+  `autotranslation`, only from their menu. Their text stays the one the message field edits.
 - Desktop's default Do Not Translate list adds the system language. The
   client reads no system language, so the default is the interface
   language alone, as on Android.
