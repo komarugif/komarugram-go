@@ -36,7 +36,9 @@ func (c *conversation) trimWindow(chat int64, h *model.History, dir int) {
 		return
 	}
 	viewed := -1
-	if v, ok := c.views[chat]; ok {
+	// A migrated chat is paged from its successor. Its former
+	// viewport must not pin the last page in memory.
+	if v, ok := c.views[chat]; ok && !c.peers[chat].Migrated {
 		if v.AtEnd {
 			viewed = n - 1
 		}
@@ -94,6 +96,9 @@ const leapWindow = historyWindow / 2
 // (model.HistoryWindow): the view went far into the rows the UI keeps the
 // room of. It tells whether it started; it does not while a page loads.
 func (s *Store) LoadAround(chat int64, id model.MessageID) bool {
+	if model.IsSecretDialog(chat) {
+		return false
+	}
 	if isThread(chat) {
 		return false
 	}

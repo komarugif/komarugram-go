@@ -21,7 +21,7 @@ const translateChatsKey = "translate.chats"
 
 // translationSettings is the card of the chats' translation, as Telegram
 // Desktop's language box has it (docs/TRANSLATION.md): Translate Entire
-// Chats, which needs Premium and is on by default, the language the
+// Chats, which needs Premium unless the device translates, and is on by default, the language the
 // chats are translated into, and the Do Not Translate list, the same for
 // every account. For You's translation is the feed's own, in its
 // settings.
@@ -29,7 +29,9 @@ type translationSettings struct {
 	get     func() preferences.Translation
 	set     func(preferences.Translation) error
 	premium func() bool
-	toast   *toast
+	// device tells whether the device translates, which needs no Premium.
+	device func() bool
+	toast  *toast
 
 	switches *toggle.Toggle[string]
 	// shown is the switch's state as it was built: a change of the
@@ -43,8 +45,10 @@ type translationSettings struct {
 func (s *translationSettings) available() bool { return s != nil && s.get != nil && s.set != nil }
 
 // on is Translate Entire Chats as it acts: on, with Premium.
-func (s *translationSettings) on() bool {
-	return !s.get().Off && s.premium != nil && s.premium()
+func (s *translationSettings) on() bool { return !s.get().Off && s.allowed() }
+
+func (s *translationSettings) allowed() bool {
+	return s.premium != nil && s.premium() || s.device != nil && s.device()
 }
 
 func (s *translationSettings) update(gtx layout.Context, l localization.Catalog) {
@@ -56,7 +60,7 @@ func (s *translationSettings) update(gtx layout.Context, l localization.Catalog)
 		}
 		s.switches = toggle.NewToggle([]string{translateChatsKey}, selected, func(values []string) {
 			on := slices.Contains(values, translateChatsKey)
-			if on && (s.premium == nil || !s.premium()) {
+			if on && !s.allowed() {
 				// Locked without Premium, as Telegram Desktop's switch.
 				s.toast.Show(l.T("translate.premium"))
 				s.switches = nil
@@ -133,8 +137,12 @@ func (s *translationSettings) Layout(gtx layout.Context, l localization.Catalog)
 			row(&s.toItem, l.T("translate.choose_to"), languageName(l, s.to(l))),
 			row(&s.skipItem, l.T("translate.skip"), strings.Join(names, ", ")))
 	}
+	about := "translate.chats_about"
+	if s.device != nil && s.device() {
+		about = "translation.chats_about"
+	}
 	children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, l.T("translate.chats_about"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
+		return label(gtx, l.T(about), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }

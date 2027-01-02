@@ -140,6 +140,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		}
 		switch media := m.Media.(type) {
 		case *tg.MessageMediaPhoto:
+			out.MediaTTL = media.TTLSeconds
 			if p, ok := media.Photo.(*tg.Photo); ok {
 				meta, thumb := photoMedia(p)
 				out.Kind = model.MessagePhoto
@@ -174,8 +175,12 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.Kind = model.MessagePoll
 			out.Poll = convertPoll(media.Poll, media.Results, names)
 		case *tg.MessageMediaDocument:
+			out.MediaTTL = media.TTLSeconds
 			if d, ok := media.Document.(*tg.Document); ok {
 				out.Kind, out.Media, loc = documentMedia(d)
+				if savedTranscript(m) {
+					attachTranscript(&out, media.Round, m.TranscriptionTimestamps)
+				}
 				out.MediaSpoiler = media.Spoiler || media.TTLSeconds > 0
 			}
 		case *tg.MessageMediaStory:
@@ -231,6 +236,16 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		// A gift: what the history draws of it, its picture animated.
 		if g, doc, pattern := actionGift(m.Action, names); g != nil {
 			out.Gift = g.Gift
+			// Named to Telegram by its message, where it is the account's to
+			// convert: one it got, or gave itself.
+			self := m.FromID != nil && peerID(m.FromID) == out.Key.ChatID
+			if g.own && (!m.Out || self) {
+				if g.MsgID == 0 {
+					g.MsgID = m.ID
+				}
+			} else {
+				g.MsgID = 0
+			}
 			if d, ok := doc.(*tg.Document); ok {
 				_, g.Sticker, loc = documentMedia(d)
 			}
@@ -238,6 +253,9 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 				_, g.Pattern, _ = documentMedia(d)
 			}
 		}
+	}
+	if out.TimedMedia() {
+		out.NoForwards = true
 	}
 	b, _ := json.Marshal(out)
 	h := fnv.New64a()
@@ -380,6 +398,7 @@ func documentMedia(d *tg.Document) (model.MessageKind, *model.MessageMedia, *fil
 				k = model.MessageVideo
 				if a.RoundMessage {
 					k = model.MessageRound
+					m.RoundShapes = roundShapes(a.DisplayMetadata.Events)
 				}
 			}
 			m.Width, m.Height = a.W, a.H

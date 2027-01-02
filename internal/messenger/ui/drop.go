@@ -47,7 +47,11 @@ const (
 
 // Drop is called on the UI goroutine with each event of a drag of files
 // over the window.
-func (a *App) Drop(e app.DropEvent) { a.drop.take(e) }
+func (a *App) Drop(e app.DropEvent) {
+	if a.secrets.screen == "" || a.secrets.inChat() && a.drop.page == a.secrets.page {
+		a.drop.take(e)
+	}
+}
 
 // take follows a drag with one of its events, and gives the files dropped
 // to the box for sending files of the page.
@@ -113,7 +117,7 @@ func (d *fileDrop) documentsAt(p image.Point, m unit.Metric) bool {
 
 // takesFiles reports whether files may be sent to the chat of the page.
 func (p *chatPage) takesFiles() bool {
-	if p == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || p.top() != p {
+	if p == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || p.top() != p && !p.scheduled.open() {
 		return false
 	}
 	return p.composer.permissions(p.chat).Any(model.SendAttachments)

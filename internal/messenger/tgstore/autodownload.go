@@ -116,6 +116,9 @@ func (s *Store) autoRule(chat int64) (rule model.AutoRule, ok bool) {
 
 // autoAllows tells whether the media of m download on their own.
 func (s *Store) autoAllows(m model.Message) bool {
+	if m.TimedMedia() || m.ExpiredMedia() {
+		return false
+	}
 	rule, ok := s.autoRule(m.Key.ChatID)
 	return !ok || rule.Allows(m.Kind, m.Media)
 }
@@ -123,6 +126,9 @@ func (s *Store) autoAllows(m model.Message) bool {
 // AutoDownload implements model.AutoDownloader. What was sent from here, which
 // has a preview of its own, does not come back on its own.
 func (s *Store) AutoDownload(m model.Message, start bool) (done, total int64, ok bool) {
+	if m.TimedMedia() {
+		return 0, 0, false
+	}
 	if m.Media == nil || m.Media.Size <= 0 || m.Local() || m.Media.LocalPreview != nil || m.Kind != model.MessageVideo && m.Kind != model.MessageFile && (m.Kind != model.MessageGIF || m.Media.Whole()) {
 		return 0, 0, false
 	}

@@ -109,6 +109,8 @@ type entry struct {
 	pendingAt time.Time
 	consumed  chan struct{}
 	worker    bool
+	// taken is the frame that took a picture last (takeWorkerFrame).
+	taken uint64
 	// every is every how many ticks the worker shows a picture.
 	every int64
 	// Frame numbers include completed cycles. The last image of a loop is
@@ -161,6 +163,7 @@ func (e *entry) setPosition(at time.Duration) {
 }
 
 type Manager struct {
+	private  bool // SetPrivate
 	activity *model.MediaActivity
 	revision uint64
 	// loadingSeen counts the media asked for that were still loading,
@@ -712,10 +715,12 @@ func (m *Manager) clipFrame(e *entry) image.Image {
 }
 
 // takeWorkerFrame shows the picture the worker left for this frame, if it
-// is due. The caller holds e.mu.
+// is due: one in a frame, however far the frame's clock is ahead of the
+// worker's. Views of the frame may still read the picture they were given,
+// and the worker draws over one that is shown no more. The caller holds e.mu.
 func (m *Manager) takeWorkerFrame(e *entry) {
-	if e.pending != nil && !m.now.Before(e.pendingAt) {
-		e.frame, e.pending = e.pending, nil
+	if e.pending != nil && e.taken != m.generation && !m.now.Before(e.pendingAt) {
+		e.frame, e.pending, e.taken = e.pending, nil, m.generation
 		e.frameNumber = e.pendingNumber
 		select {
 		case e.consumed <- struct{}{}:
@@ -1055,6 +1060,49 @@ func (m *Manager) Release() {
 	m.avc.retire()
 }
 
+// SetPrivate has the files of a secret chat overwritten once decoded, for
+// a manager of one.
+func (m *Manager) SetPrivate() { m.private = true }
+
+// Wipe overwrites the pictures decoded, after a while in which the last
+// frames that show them are drawn. It is called on the UI thread, once
+// after Close.
+func (m *Manager) Wipe(after time.Duration) {
+	var pictures []image.Image
+	for _, e := range m.entries {
+		e.mu.Lock()
+		if !e.sticker { // Public, and shared.
+			pictures = append(pictures, e.frame, e.still, e.preview)
+		}
+		e.mu.Unlock()
+	}
+	for _, h := range m.held {
+		pictures = append(pictures, h)
+	}
+	clear(m.entries)
+	clear(m.held)
+	time.AfterFunc(after, func() {
+		for _, im := range pictures {
+			wipePicture(im)
+		}
+	})
+}
+
+func wipePicture(im image.Image) {
+	switch im := im.(type) {
+	case *image.RGBA:
+		clear(im.Pix)
+	case *image.NRGBA:
+		clear(im.Pix)
+	case *image.Gray:
+		clear(im.Pix)
+	case *image.YCbCr:
+		clear(im.Y)
+		clear(im.Cb)
+		clear(im.Cr)
+	}
+}
+
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
@@ -1171,6 +1219,11 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		release()
 		publish(nil, err)
 		return
+	}
+	if m.private && model.IsSecretDialog(msg.Key.ChatID) && msg.Kind != model.MessageSticker {
+		// The file as it was decrypted for this alone: every decoder
+		// opened below is closed by then.
+		defer clear(data)
 	}
 	var frame func(time.Duration) (image.Image, error)
 	// period is how long a frame of the animation lasts.
@@ -2341,6 +2394,16 @@ func (m *Manager) trimAnimations() {
 
 // maxHeld bounds the previews kept of media held back.
 const maxHeld = 512
+
+// PreviewOnly returns the blurred embedded thumbnail without fetching or
+// decoding the original, even if a larger version is already in the cache.
+func (m *Manager) PreviewOnly(msg model.Message) image.Image {
+	if msg.Media == nil || len(msg.Media.Preview) == 0 {
+		return nil
+	}
+	m.holdPreview(msg)
+	return m.held[msg.Media.ID]
+}
 
 // holdPreview decodes the preview msg carries, once, for the media held
 // back to show it as a load that began would: from the message itself,

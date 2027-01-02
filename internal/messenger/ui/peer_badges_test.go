@@ -222,7 +222,7 @@ func TestSenderNameHasBadges(t *testing.T) {
 	width := func(sender int64) int {
 		gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(400, 100)}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
-		return p.layoutSenderName(gtx, &model.Message{SenderID: sender, SenderName: "Анна"}).Size.X
+		return p.layoutSenderName(gtx, sender, "Анна").Size.X
 	}
 	plain, premium := width(1), width(42)
 	if premium != plain+4+int(senderBadgeSize) {

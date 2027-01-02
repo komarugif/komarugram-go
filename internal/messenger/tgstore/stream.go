@@ -149,7 +149,7 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 	ctx, cancel := context.WithCancel(ctx)
 	r := &rangeReader{file: file, download: download, ctx: ctx, cancel: cancel, store: s, message: m, location: ref, size: m.Media.Size,
 		chunks: map[int64][]byte{}, pending: map[int64]*pendingPart{}, ahead: make(chan struct{}, streamParallel)}
-	return r, r.size, func() {
+	release := func() {
 		cancel()
 		r.file.close()
 		r.download.close()
@@ -160,7 +160,23 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 		if r.cdn != nil {
 			r.cdn.close()
 		}
-	}, nil
+	}
+	// Once the receipt goes out, Telegram can revoke the remaining
+	// ranges. Finish the local copy before playing a retained attachment.
+	if m.TimedMedia() && cache.KeepsDeleted() && !file.complete() {
+		for offset := int64(0); offset < r.size; offset += streamPartSize {
+			r.readAhead(offset)
+			if _, err := r.chunk(offset); err != nil {
+				release()
+				return nil, 0, nil, err
+			}
+		}
+		if !file.complete() {
+			release()
+			return nil, 0, nil, errors.New("incomplete timed media")
+		}
+	}
+	return r, r.size, release, nil
 }
 func (r *rangeReader) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {

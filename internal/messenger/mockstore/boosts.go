@@ -54,6 +54,7 @@ func (s *Store) boosted() *demoBoosts {
 	}
 	for id, c := range map[int64]model.BoostCounters{
 		8: {Level: 6, Boosts: 101, This: 90, Next: 105}, 3: {Next: demoBoostStep},
+		DemoForum: {Level: 10, Boosts: 153, This: 150, Next: 165},
 	} {
 		s.boosts.chats[id] = &model.BoostStatus{BoostCounters: c}
 	}
@@ -208,12 +209,18 @@ func (s *Store) BoostTarget(chat int64) model.Chat {
 func (s *Store) BoostRules(ctx context.Context, chat int64) (model.BoostRules, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if state := s.managed[chat]; state != nil && state.Kind == model.Supergroup {
+		return model.BoostRules{Can: state.CanEditPermissions(), Limited: state.HasSendRestrictions(), ToLift: s.boosted().toLift[chat]}, ctx.Err()
+	}
 	return model.BoostRules{Can: chat == 3, Limited: true, ToLift: s.boosted().toLift[chat]}, ctx.Err()
 }
 
 func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if chat == DemoBasicGroup {
+		return model.ErrChatInaccessible
+	}
 	s.boosted().toLift[chat] = boosts
 	return ctx.Err()
 }

@@ -20,6 +20,10 @@
 // not caught; memory caps bound how much work libvpx can be given, but not
 // what a Lottie file can ask of tlottie.
 //
+// A call holds the whole program while Go waits to collect garbage: compiled code
+// has no point where it can be stopped. Calls are to be short, or their module made
+// to come back to Go from its loops (Yielding).
+//
 // Runtimes share compiled code through a Cache: in memory, so that two
 // decoders of one kind compile their module once, and on disk when the
 // program sets a NewDiskCache, so that the next start does not compile it

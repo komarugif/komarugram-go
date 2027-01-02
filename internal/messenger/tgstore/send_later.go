@@ -72,7 +72,7 @@ func (s *Store) serverOffset() time.Duration {
 
 // scheduledMessages are the messages res says were scheduled, by their ids
 // among the scheduled, with the times they are due.
-func scheduledMessages(res tg.UpdatesClass) map[int]int {
+func scheduledMessages(res tg.UpdatesClass, chat int64) map[int]int {
 	var all []tg.UpdateClass
 	switch u := res.(type) {
 	case *tg.Updates:
@@ -85,7 +85,7 @@ func scheduledMessages(res tg.UpdatesClass) map[int]int {
 	var out map[int]int
 	for _, u := range all {
 		if u, ok := u.(*tg.UpdateNewScheduledMessage); ok {
-			if m, ok := u.Message.(*tg.Message); ok {
+			if m, ok := u.Message.(*tg.Message); ok && peerID(m.PeerID) == chat {
 				if out == nil {
 					out = map[int]int{}
 				}
@@ -297,7 +297,15 @@ func (s *Store) checkLater(ctx context.Context, e *outgoingEntry) error {
 				}
 			}
 		}
-		s.takeLater(ctx, e.Peer.key(), func(id int) (int, bool) { return 0, slices.Contains(ids, id) && !still[id] })
+		// Invalidate older schedule reads before releasing the ghost IDs.
+		// Offline delivery has no delete update to do this for us.
+		gone := slices.DeleteFunc(ids, func(id int) bool { return still[id] })
+		if len(gone) > 0 {
+			if err := s.applyScheduledUpdate(ctx, &tg.UpdateDeleteScheduledMessages{Peer: outgoingPeer(e.Peer), Messages: gone}); err != nil {
+				log.Printf("outbox: remove delivered schedules: %v", err)
+			}
+			s.takeLater(ctx, e.Peer.key(), func(id int) (int, bool) { return 0, slices.Contains(gone, id) })
+		}
 	}
 	if len(still) == 0 {
 		// Nothing is left to wait for.

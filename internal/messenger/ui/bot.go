@@ -97,7 +97,7 @@ func (p *chatPage) updateBot(c model.Chat, history model.History) {
 			b.keyboard = nil
 		}
 	}
-	b.empty = c.Kind == model.KindBot && len(p.messages) == 0 && !history.LoadingOlder && !history.HasOlder && history.Err == nil
+	b.empty = p.queue == nil && c.Kind == model.KindBot && len(p.messages) == 0 && !history.LoadingOlder && !history.HasOlder && history.Err == nil
 	if b.keyboard != nil && b.keysDiffer() {
 		b.keys = nil
 		for _, row := range b.keyboard.Rows {
@@ -407,7 +407,7 @@ func (p *chatPage) layoutCommands(gtx layout.Context, chat int64, size image.Poi
 				if b.commands[i].Clicked(gtx) {
 					d.editor.SetText("")
 					d.text = ""
-					c.submit(chat, model.OutgoingMessage{Text: "/" + cmd.Command})
+					c.submit(chat, model.OutgoingMessage{Text: "/" + cmd.Command, Private: cmd.Ephemeral})
 				}
 				style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: "/" + cmd.Command}
 				return b.commands[i].Layout(gtx, gtx.Constraints.Max, style, func(gtx layout.Context) layout.Dimensions {
@@ -422,7 +422,11 @@ func (p *chatPage) layoutCommands(gtx layout.Context, chat int64, size image.Poi
 								layout.Rigid(layout.Spacer{Width: 12}.Layout),
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 									gtx.Constraints.Min = image.Point{}
-									return label(gtx, cmd.Description, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+									description := cmd.Description
+									if cmd.Ephemeral {
+										description = l.T("ephemeral.private") + " · " + description
+									}
+									return label(gtx, description, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
 								}),
 							)
 						})

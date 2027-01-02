@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gio-mw/widget/radio"
 	"gio-mw/widget/slider"
 	"gioui.org/layout"
 
@@ -58,6 +59,7 @@ func (m *managePage) reactions() {
 	store := m.store.(model.ChannelReactions)
 	var a model.AllowedReactions
 	var limit *slider.Slider
+	var mode *radio.Radios[string]
 	// standard are Telegram's own reactions, which take no level, all of them
 	// in sight; custom are the emoji chosen besides, which take one each.
 	var standard, custom reactionStrip
@@ -69,6 +71,26 @@ func (m *managePage) reactions() {
 				return
 			}
 			a = data
+			if m.draft.Group() {
+				selected := "some"
+				if !a.Enabled {
+					selected = "none"
+				} else if a.All {
+					selected = "all"
+				}
+				if selected != "some" {
+					a.Selected = nil
+					for _, item := range a.Standard {
+						if item.Emoji == "👍" || item.Emoji == "👎" {
+							a.Selected = append(a.Selected, item)
+						}
+					}
+				}
+				mode = radio.NewRadios([]string{"all", "some", "none"}, selected, func(value string) {
+					a.All, a.Enabled = value == "all", value != "none"
+				})
+				return
+			}
 			values := make([]int, max(1, m.draft.Limits.ReactionMax))
 			for i := range values {
 				values[i] = i + 1
@@ -77,10 +99,14 @@ func (m *managePage) reactions() {
 			limit = slider.StandardSlider(values, a.Limit, func(n int) { a.Limit = n })
 		})
 	}
-	v.valid = func() bool { return !a.Enabled || len(a.Selected) > 0 || a.Paid }
+	v.valid = func() bool { return !a.Enabled || mode != nil && a.All || len(a.Selected) > 0 || a.Paid }
 	v.apply = func() {
-		a.All = a.OnlyStandard() && !a.Paid
 		b := a
+		if mode == nil {
+			b.All = a.OnlyStandard() && !a.Paid
+		} else if b.All || !b.Enabled {
+			b.Selected = nil
+		}
 		manageWrite(m, func(ctx context.Context) error { return store.SetAllowedReactions(ctx, m.id, b) }, func(err error, l localization.Catalog) {
 			if errors.Is(err, model.ErrReactionInvalid) {
 				m.info.modal.Toast(l.T("manage.staleReactions"))
@@ -96,6 +122,12 @@ func (m *managePage) reactions() {
 		})
 	}
 	v.update = func(gtx layout.Context, l localization.Catalog) {
+		if mode != nil {
+			mode.Update(gtx)
+			if mode.GetValue() != "some" {
+				return
+			}
+		}
 		if r, ok := standard.update(gtx); ok {
 			a.Toggle(r)
 		}
@@ -104,12 +136,24 @@ func (m *managePage) reactions() {
 		}
 	}
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-		rows := []layout.Widget{v.toggle("enable", l.T("manage.enableReactions"), a.Enabled, func(on bool) {
-			a.Enabled = on
-			if on && len(a.Selected) == 0 {
-				a.Selected = slices.Clone(a.Standard)
+		var rows []layout.Widget
+		if mode != nil {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return mode.Layout(gtx, radio.LeadingKind, map[string]string{
+					"all": l.T("manage_group.all"), "some": l.T("manage_group.some"), "none": l.T("manage_group.none"),
+				})
+			}, manageHint(l.T("manage_group."+mode.GetValue()+"Hint")))
+			if mode.GetValue() != "some" {
+				return manageColumn(gtx, v.card(0, rows...))
 			}
-		})}
+		} else {
+			rows = append(rows, v.toggle("enable", l.T("manage.enableReactions"), a.Enabled, func(on bool) {
+				a.Enabled = on
+				if on && len(a.Selected) == 0 {
+					a.Selected = slices.Clone(a.Standard)
+				}
+			}))
+		}
 		if a.Enabled {
 			add := func() {
 				if m.locked(l, needReactions, a.CustomCount()+1) {
@@ -146,6 +190,13 @@ func (m *managePage) reactions() {
 				}
 			}
 			free, own := a.Choices()
+			if mode != nil {
+				choices := []layout.Widget{manageHint(l.T("manage_group.allowed")), grid(&standard, free)}
+				if len(own) > 0 {
+					choices = append(choices, grid(&custom, own))
+				}
+				return manageColumn(gtx, v.card(0, rows...), v.card(1, choices...))
+			}
 			rows = append(rows, manageHint(l.T("manage.freeReactions")), grid(&standard, free))
 			if a.EveryStandard() {
 				rows = append(rows, v.row("none", iconClear, l.T("manage.noneReactions"), "", a.ClearStandard))

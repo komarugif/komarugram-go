@@ -75,7 +75,7 @@ type sharedCell struct {
 // selectable tells whether the section shown lists messages of the chat,
 // which may be selected: not a user's gifts, stories or groups.
 func (p *chatInfo) selectable() bool {
-	return !p.themePage && slices.Contains(model.SharedKinds, p.section)
+	return p.private.id == 0 && !p.themePage && slices.Contains(model.SharedKinds, p.section)
 }
 
 // hasMenus tells whether the files of the section shown have menus: those
@@ -115,8 +115,10 @@ func (p *chatInfo) clearShared() {
 	p.places = p.places[:0]
 }
 
-// dropDeleted takes the messages deleted from the section.
-func (p *chatInfo) dropDeleted(ids []model.MessageID) {
+// dropDeleted takes the messages deleted from the section, and returns what
+// reads it again with them.
+func (p *chatInfo) dropDeleted(ids []model.MessageID) func() {
+	chat, section := p.chat.ID, p.section
 	gone := make(map[model.MessageID]bool, len(ids))
 	for _, id := range ids {
 		gone[id] = true
@@ -133,6 +135,11 @@ func (p *chatInfo) dropDeleted(ids []model.MessageID) {
 	clear(p.messages[len(kept):])
 	p.messages = kept
 	p.syncSelection()
+	return func() {
+		if p.visible && p.chat.ID == chat && p.section == section && section != "" {
+			p.selectSection(section)
+		}
+	}
 }
 
 // toggleSelected selects m, or unselects it.

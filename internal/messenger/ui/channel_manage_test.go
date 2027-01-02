@@ -85,6 +85,7 @@ func renderManagement(t *testing.T) {
 			size = phoneSize
 		}
 		h := newColumnHarnessLanguage(t, size, lang)
+		h.useMemberClock()
 		h.dark = mode == "dark"
 		shoot := func(name string) {
 			t.Helper()
@@ -126,22 +127,16 @@ func renderManagement(t *testing.T) {
 		m.about.editor.SetText(about)
 		h.frames(12)
 		l := m.top().catalog
-		hover := func(name, label string) {
+		hoverAt := func(name, label string, index int) {
 			t.Helper()
 			h.frames(2)
-			matches := semanticsOf(&h.router).labeled(label)
-			if len(matches) == 0 {
-				t.Fatalf("%s: missing %q in %s", mode, label, name)
-			}
-			b := matches[len(matches)-1].Desc.Bounds
-			move := func(at image.Point) {
-				h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(at)})
-				h.frames(12)
-			}
-			move(b.Min.Add(b.Max).Div(2))
+			h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: h.middle(label, index)})
+			h.frames(12)
 			shoot("hover-" + name)
-			move(image.Pt(1, 1))
+			h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(image.Pt(1, 1))})
+			h.frames(12)
 		}
+		hover := func(name, label string) { t.Helper(); hoverAt(name, label, -1) }
 		hover("section", l.T("manage.type"))
 		home := m.top()
 		home.scroll.list.Position.Offset = 5000
@@ -302,7 +297,9 @@ func renderManagement(t *testing.T) {
 				h.frames(2)
 			}
 			if kind == model.Subscribers {
+				page.selecting.SetValues(nil)
 				hover("person", "Анна Смирнова")
+				hoverAt("remove-subscriber", l.T("manage.kick"), 0)
 				// The account itself, as its row opens it: plain, and with
 				// its details covered.
 				hidden := m.info.hideWalletBalance

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/gotd/td/constant"
 	"github.com/gotd/td/tg"
@@ -23,33 +24,45 @@ import (
 
 // communityState is what was read of the communities opened.
 type communityState struct {
-	mu   sync.Mutex
-	read map[int64]model.Community
+	mu     sync.Mutex
+	read   map[int64]model.Community
+	reload map[int64]bool
 }
 
 // OpenCommunity implements model.CommunitySource. A community shown apart
 // has no dialog, and Telegram may not have told of it yet: it is then read
 // through one of its chats.
-func (s *Store) OpenCommunity(community int64) {
+func (s *Store) OpenCommunity(community int64) { s.loadCommunity(community, false) }
+
+func (s *Store) refreshCommunity(id int64) { s.loadCommunity(id, true) }
+
+func (s *Store) loadCommunity(community int64, refresh bool) {
 	c := s.history
-	c.mu.Lock()
-	api, ctx := c.api, c.ctx
-	closing := c.closing
-	c.mu.Unlock()
 	st := &s.communities
 	st.mu.Lock()
 	was := st.read[community]
 	if was.Loading {
+		if refresh {
+			if st.reload == nil {
+				st.reload = map[int64]bool{}
+			}
+			st.reload[community] = true
+		}
 		st.mu.Unlock()
 		return
 	}
-	if api == nil || closing {
+	c.mu.Lock()
+	api, ctx := c.api, c.ctx
+	if api == nil || c.closing {
+		c.mu.Unlock()
 		st.mu.Unlock()
 		if was.Peers == nil {
 			s.setCommunity(model.Community{ID: community, Err: errNotConnected})
 		}
 		return
 	}
+	c.wg.Add(1)
+	c.mu.Unlock()
 	if st.read == nil {
 		st.read = map[int64]model.Community{}
 	}
@@ -58,6 +71,9 @@ func (s *Store) OpenCommunity(community int64) {
 	st.mu.Unlock()
 	s.changed()
 	go func() {
+		defer c.wg.Done()
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		got := model.Community{ID: community}
 		defer crash.Recover("community", func(e *crash.Panic) {
 			s.setCommunity(model.Community{ID: community, Err: e})
@@ -69,20 +85,35 @@ func (s *Store) OpenCommunity(community int64) {
 			return
 		}
 		got.Title = peer.Name
-		res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		res, err := s.freshFullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			got.Err = err
 			s.setCommunity(got)
 			return
 		}
-		s.rememberPeers(res.Users, res.Chats)
+		// A write completed during this read. Discard its old peer records
+		// as well as the old list, and let setCommunity schedule the next read.
+		st.mu.Lock()
+		active := st.read[community].Loading
+		obsolete := st.reload[community]
+		st.mu.Unlock()
+		if !active {
+			return
+		}
+		if obsolete {
+			s.setCommunity(got)
+			return
+		}
 		full, ok := res.FullChat.(*tg.CommunityFull)
 		if !ok {
 			got.Err = errors.New("tgstore: not a community")
 			s.setCommunity(got)
 			return
 		}
+		s.rememberPeers(res.Users, res.Chats)
+		s.applyCommunities(res.Users, res.Chats)
 		got.About = full.About
+		got.Admins, got.Kicked, got.Requests = full.AdminsCount, full.KickedCount, full.PeerLinkRequestsPending
 		got.Peers = s.communityPeers(full.LinkedPeers, res.Chats, res.Users)
 		s.setCommunity(got)
 	}()
@@ -127,7 +158,7 @@ func (s *Store) communityPeer(ctx context.Context, api *tg.Client, community int
 		}
 		switch m.Kind {
 		case "channel":
-			if res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: m.ID, AccessHash: m.Hash}); err == nil {
+			if res, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: m.ID, AccessHash: m.Hash}); err == nil {
 				s.rememberPeers(res.Users, res.Chats)
 			}
 		case "user":
@@ -162,13 +193,23 @@ func (s *Store) setCommunity(c model.Community) {
 	if st.read == nil {
 		st.read = map[int64]model.Community{}
 	}
+	if st.reload[c.ID] {
+		c = st.read[c.ID]
+		c.Loading = false
+	}
 	if c.Err != nil {
 		// What was read before stays shown.
 		was := st.read[c.ID]
-		c.Title, c.About, c.Peers = was.Title, was.About, was.Peers
+		was.ID, was.Loading, was.Err = c.ID, false, c.Err
+		c = was
 	}
 	st.read[c.ID] = c
+	again := st.reload[c.ID]
+	delete(st.reload, c.ID)
 	st.mu.Unlock()
+	if again {
+		s.OpenCommunity(c.ID)
+	}
 	s.changed()
 }
 
@@ -221,9 +262,9 @@ func (s *Store) Community(community int64) model.Community {
 	c.ID = community
 	s.history.mu.Lock()
 	if p, ok := s.history.peers[community]; ok && p.Kind == "community" {
-		if c.Title == "" {
-			c.Title = p.Name
-		}
+		c.Title = p.Name
+		c.Creator, c.Admin, c.Rights = p.Rights.Creator, p.Rights.Admin, p.Rights.Management
+		c.OnlyAdmins = p.CommunityDefaults != nil && p.CommunityDefaults.ManageLinkedPeers
 		c.Collapsed = p.Collapsed
 	}
 	s.history.mu.Unlock()
@@ -337,12 +378,10 @@ func (s *Store) applyCommunities(users []tg.UserClass, chats []tg.ChatClass) {
 	}
 	for id, v := range collapsed {
 		row, ok := rows[id]
-		if ok == v && row.Collapsed == v {
+		if ok == v && row.Collapsed == v && (!ok || row.Title == titles[id]) {
 			continue
 		}
-		if !ok {
-			row = model.Chat{ID: id, Title: titles[id]}
-		}
+		row.ID, row.Title = id, titles[id]
 		s.chats = model.WithCommunityShown(s.chats, row, v)
 		changed = true
 	}

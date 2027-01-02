@@ -65,6 +65,9 @@ func (s *Store) EditMessage(ctx context.Context, key model.MessageKey, text stri
 // ReplaceMedia replaces a file of the demo as Telegram would, within its rules:
 // the file at path becomes the message's, its text staying.
 func (s *Store) ReplaceMedia(ctx context.Context, m model.Message, path, ffmpeg string, progress func(done, total int64)) (model.Message, error) {
+	if m.Scheduled != nil {
+		return s.EditAttachment(ctx, m, model.AttachmentEdit{Path: path, FFmpeg: ffmpeg, HighQuality: true, Animated: m.Kind == model.MessageGIF, Text: m.Text, Entities: m.Entities}, progress)
+	}
 	if err := ctx.Err(); err != nil {
 		return model.Message{}, err
 	}

@@ -38,6 +38,10 @@ type menuAction int
 const (
 	actionReply menuAction = iota
 	actionEdit
+	actionPin
+	actionUnpin
+	actionPinSelected
+	actionUnpinSelected
 	actionCopySelected
 	actionCopyText
 	actionCopyLink
@@ -64,6 +68,15 @@ const (
 	actionSaveMusic
 	actionRetryOutgoing
 	actionCancelOutgoing
+	actionSendNow
+	actionReschedule
+	actionAttachFile
+	actionReplaceFile
+	actionAddFiles
+	actionDetachFile
+	actionEphemeralAbout
+	actionEphemeralReport
+	actionRevert
 	menuActions
 )
 
@@ -143,10 +156,13 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
+	if i < 0 || i >= len(p.messages) {
 		return
 	}
 	msg := p.messages[i]
+	if msg.Kind == model.MessageService || msg.Local() && p.secret == nil && msg.SendError == "" && !msg.LocalPremium && msg.VersionOf == 0 && msg.MigratedID == 0 && msg.Ephemeral == nil {
+		return
+	}
 	m.open, m.id, m.top, m.pressed = true, msg.Key.MessageID, top, pressed
 	m.menu = contextMenu{}
 	m.list.Position = layout.Position{}
@@ -176,14 +192,26 @@ func (p *chatPage) menuMessage() (model.Message, bool) {
 
 // menuText is the text Copy Text copies: the message's, or an album's
 // caption.
-func menuText(m model.Message) string {
-	var texts []string
+func menuText(m model.Message) string { return menuRich(m).Text }
+
+// menuRich is menuText with the formatting a field keeps.
+func menuRich(m model.Message) model.RichText {
+	var out model.RichText
 	for _, part := range messageParts(m) {
-		if part.Text != "" {
-			texts = append(texts, part.Text)
+		if part.Text == "" {
+			continue
 		}
+		if out.Text != "" {
+			out.Text += "\n"
+		}
+		at := u16Len(out.Text)
+		for _, e := range model.EditableEntities(part) {
+			e.Offset += at
+			out.Entities = append(out.Entities, e)
+		}
+		out.Text += part.Text
 	}
-	return strings.Join(texts, "\n")
+	return out
 }
 
 // menuSelectedText is the text selected in m, when some is.
@@ -214,7 +242,10 @@ func (p *chatPage) menuSelectedRow(m model.Message) *messageRow {
 
 // canReply reports whether what is sent to the open chat may reply to m.
 func (p *chatPage) canReply(m model.Message) bool {
-	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || m.Key.MessageID <= 0 || m.Deleted {
+	if p.secret != nil {
+		return p.composer != nil && !p.frozen.Frozen() && m.Key.ChatID == p.chat && m.Key.MessageID != 0 && !m.Sending && !m.Deleted && m.Kind != model.MessageService
+	}
+	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || (m.Key.MessageID <= 0 && (m.Ephemeral == nil || !m.Ephemeral.CanReply || m.Ephemeral.Anchored)) || m.Deleted {
 		return false
 	}
 	rights, ok := p.source.(model.RightsSource)
@@ -229,15 +260,99 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 	return "", false, false
 }
 
+// secretMenuActions are those of a message of a secret chat: as in Telegram
+// for Android, it can be copied and saved, unless a timer covers it, and not
+// forwarded.
+func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
+	var out []menuAction
+	if p.canReply(m) && p.secret.state.Ready {
+		out = append(out, actionReply)
+	}
+	if m.Sending && p.secret.state.Ready {
+		out = append(out, actionRetryOutgoing)
+	}
+	if p.menuSelectedText(m) != "" {
+		out = append(out, actionCopySelected)
+	} else if m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		out = append(out, actionCopyText)
+	}
+	if p.translate.device() && m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		// Telegram is never given a text of a secret chat.
+		out = append(out, actionTranslate)
+	}
+	if !m.Sending && p.canSave(m) {
+		out = append(out, actionSave)
+	}
+	out = append(out, actionDelete)
+	if p.canReply(m) {
+		out = append(out, actionSelect)
+	}
+	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
+		out = append(out, actionEmojiPacks)
+	}
+	return out
+}
+
 // menuActions are the actions the menu of m shows, as Telegram Desktop's
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
+	if p.secret != nil {
+		if p.selection.selected[m.Key.MessageID] {
+			if p.selectionRights().Delete {
+				return []menuAction{actionDeleteSelected, actionClearSelection}
+			}
+			return []menuAction{actionClearSelection}
+		}
+		return p.secretMenuActions(m)
+	}
+	if p.queue != nil {
+		return p.queue.actions(m)
+	}
+	if p.templates != nil {
+		return p.templates.actions(m)
+	}
+	if e := m.Ephemeral; e != nil {
+		var out []menuAction
+		rights := p.rightsFor([]model.Message{m})
+		if p.canReply(m) {
+			out = append(out, actionReply)
+		}
+		if rights.Save && menuText(m) != "" {
+			out = append(out, actionCopyText)
+		}
+		if rights.Save && p.canSave(m) {
+			out = append(out, actionSave)
+		}
+		if rights.Forward && !e.Anchored {
+			out = append(out, actionForward)
+		}
+		if _, ok := p.source.(model.EphemeralReporter); ok && !m.Outgoing && !p.frozen.Frozen() {
+			out = append(out, actionEphemeralReport)
+		}
+		if rights.Delete {
+			if e.Anchored {
+				out = append(out, actionRevert)
+			} else {
+				out = append(out, actionDelete)
+			}
+		}
+		return append(out, actionEphemeralAbout)
+	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
 	}
 	if m.Sending {
 		if _, ok := p.source.(model.OutboxStore); ok && m.SendError != "" {
 			return []menuAction{actionRetryOutgoing, actionCancelOutgoing}
+		}
+		return nil
+	}
+	if m.MigratedID != 0 {
+		if p.menuSelectedText(m) != "" {
+			return []menuAction{actionCopySelected}
+		}
+		if !slices.ContainsFunc(messageParts(m), func(part model.Message) bool { return part.NoForwards }) && menuText(m) != "" {
+			return []menuAction{actionCopyText}
 		}
 		return nil
 	}
@@ -252,6 +367,27 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	selected := p.selection.selected[m.Key.MessageID]
 	if _, ok := p.editablePart(m); ok && !selected {
 		out = append(out, actionEdit)
+	}
+	if p.pins != nil && !selected {
+		out = append(out, actionJournalShow)
+	}
+	if !selected || len(p.selection.selected) == 1 {
+		if len(p.pinnedParts(parts)) > 0 {
+			out = append(out, actionUnpin)
+		} else if p.pinnable(parts) != 0 {
+			out = append(out, actionPin)
+		}
+	} else {
+		pin, unpin := p.pinSelection()
+		if len(pin) > 0 {
+			out = append(out, actionPinSelected)
+		}
+		if len(unpin) > 0 {
+			out = append(out, actionUnpinSelected)
+		}
+	}
+	if !selected {
+		out = append(out, p.attachActions(m)...)
 	}
 	protected := false
 	for _, part := range parts {
@@ -317,7 +453,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.source.(model.ReactionLister); ok && m.ReactionsListed {
 		out = append(out, actionReacted)
 	}
-	if _, ok := p.source.(model.Translator); ok && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && !m.Deleted && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	if p.addFilter != nil && p.menuSelectedText(m) != "" {
@@ -331,7 +467,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	}
 	// Without read receipts, a message is read when asked, as AyuGram's
 	// Read Message does.
-	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 {
+	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 && p.pins == nil {
 		out = append(out, actionRead)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -363,7 +499,7 @@ func (p *chatPage) versionActions(m model.Message) []menuAction {
 	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
 		out = append(out, actionEmojiPacks)
 	}
-	if _, ok := p.source.(model.Translator); ok && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+	if p.translates() && (menuText(m) != "" || p.menuSelectedText(m) != "") {
 		out = append(out, actionTranslate)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
@@ -399,7 +535,7 @@ func (k *keptLookup) start(p *chatPage, m model.Message) {
 	k.stop()
 	store, ok := p.source.(model.KeepStore)
 	parts := messageParts(m)
-	if !ok || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
+	if !ok || m.MigratedID != 0 || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
 		!slices.ContainsFunc(parts, func(m model.Message) bool { return !m.HiddenEditAt.IsZero() }) {
 		return
 	}
@@ -471,7 +607,69 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 }
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
+	if p.secret != nil {
+		switch a {
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave, actionEmojiPacks, actionTranslate:
+			// The same as in cloud chats, and on this device: of the sets of its
+			// emoji Telegram is asked by their names alone.
+		case actionReply:
+			if p.canReply(m) {
+				p.composer.replyTo(gtx, p.chat, m)
+			}
+			return
+		default:
+			p.secret.messageAction(gtx, a, m)
+			return
+		}
+	}
 	parts := messageParts(m)
+	if p.templates != nil && (a == actionDelete || a == actionDeleteSelected) {
+		if p.selection.selected[m.Key.MessageID] || a == actionDeleteSelected {
+			parts = p.selectedParts()
+		}
+		p.templates.ask(parts, false)
+		return
+	}
+	if p.attachDo(gtx, a, m) {
+		return
+	}
+	if p.queue != nil {
+		switch a {
+		case actionRetryOutgoing, actionCancelOutgoing:
+			// The row ID is its position in the scheduled overlay. The
+			// outbox needs the original key, owned by the parent chat.
+			if _, ok := p.uploading(gtx, m); ok && a == actionCancelOutgoing {
+				for _, part := range parts {
+					p.cancelUpload(part)
+				}
+			} else if m.Scheduled != nil && m.Scheduled.ID < 0 {
+				if a == actionCancelOutgoing {
+					for _, part := range parts {
+						p.queue.erase(true, part.Scheduled.ID)
+					}
+				}
+				m.Key.MessageID = model.MessageID(m.Scheduled.ID)
+				p.overChat.menuDo(gtx, a, m, l)
+			}
+			return
+		case actionEdit:
+			if part, ok := p.editablePart(m); ok {
+				p.composer.startEdit(gtx, p.chat, part, p.kind)
+			}
+			return
+		case actionSendNow, actionReschedule, actionDelete:
+			if p.selection.selected[m.Key.MessageID] {
+				parts = p.selectedParts()
+			}
+			if a == actionReschedule {
+				// The date is that of the whole album, or of all a request
+				// on this device sends.
+				parts = parts[:1]
+			}
+			p.queue.ask(gtx, a, parts)
+			return
+		}
+	}
 	copyText := func(text string) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
 	}
@@ -495,7 +693,7 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 			copySelection(gtx, r)
 		}
 	case actionCopyText:
-		copyText(menuText(m))
+		copyRich(gtx, menuRich(m), nil)
 	case actionCopyLink:
 		if link, public, ok := p.menuLink(m); ok {
 			copyText(link)
@@ -511,10 +709,40 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	case actionStopPoll:
 		p.pollStop.ask(m)
+	case actionPin:
+		if id := p.pinnable(parts); id != 0 {
+			p.askPin([]model.MessageID{id}, p.selection.selected[m.Key.MessageID])
+		}
+	case actionUnpin:
+		if ids := p.pinnedParts(parts); len(ids) > 0 {
+			p.unpin(ids, l)
+		}
+	case actionPinSelected:
+		if ids, _ := p.pinSelection(); len(ids) > 0 {
+			p.askPin(ids, true)
+		}
+	case actionUnpinSelected:
+		if _, ids := p.pinSelection(); len(ids) > 0 {
+			p.clearSelection()
+			p.unpin(ids, l)
+		}
 	case actionForward:
 		p.openForwardParts(gtx, parts, false)
 	case actionForwardSelected:
 		p.openForward(gtx)
+	case actionEphemeralReport:
+		p.privateReport.open(m.Key)
+	case actionEphemeralAbout:
+		p.toast.Show(l.T("ephemeral.about"))
+	case actionRevert:
+		if store, ok := p.source.(model.MessageDeleter); ok {
+			go func() {
+				defer crash.Recover("restore message", nil)
+				if err := store.DeleteMessages(context.Background(), m.Key.ChatID, []model.MessageID{m.Key.MessageID}, false); err != nil {
+					p.reportMedia(err)
+				}
+			}()
+		}
 	case actionDelete:
 		p.openDeleteParts(gtx, parts, p.rightsFor(parts))
 	case actionDeleteSelected:
@@ -531,7 +759,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionReacted:
 		p.reacted.open(p, m)
 	case actionJournalShow:
-		if id := journalTarget(m); id != 0 && p.showJournal != nil {
+		if p.pins != nil {
+			p.pins.goTo = m.Key.MessageID
+			p.invalidate()
+		} else if id := journalTarget(m); id != 0 && p.showJournal != nil {
 			p.showJournal(id)
 		}
 	case actionEdits:
@@ -539,7 +770,11 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionStatistics:
 		p.stats.openPost(p.chatShown(), model.StatsPostID{ID: int(m.Key.MessageID)})
 	case actionTranslate:
-		p.translation.open(p, m, p.menuSelectedText(m), string(l.Language()))
+		if text := p.menuSelectedText(m); text != "" {
+			p.translation.open(p, text, string(l.Language()))
+		} else {
+			p.translateInPlace(m, l)
+		}
 	case actionRepeat:
 		p.repeat(m)
 	case actionSaveHTML:
@@ -635,6 +870,24 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("outbox.retry")
 	case actionCancelOutgoing:
 		return l.T("outbox.cancel")
+	case actionSendNow:
+		return l.T("schedule.send_now")
+	case actionReschedule:
+		return l.T("schedule.reschedule")
+	case actionAttachFile:
+		return l.T("attachment.attach")
+	case actionReplaceFile:
+		return l.T("editor.replace")
+	case actionAddFiles:
+		return l.T("attachment.add")
+	case actionDetachFile:
+		return l.T("attachment.detach")
+	case actionEphemeralReport:
+		return l.T("ephemeral.report")
+	case actionEphemeralAbout:
+		return l.T("ephemeral.private")
+	case actionRevert:
+		return l.T("ephemeral.revert")
 	case actionReply:
 		return l.T("menu.reply")
 	case actionEdit:
@@ -652,6 +905,14 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("poll.retract")
 	case actionStopPoll:
 		return l.T("poll.stop")
+	case actionPin:
+		return l.T("menu.pin")
+	case actionUnpin:
+		return l.T("menu.unpin")
+	case actionPinSelected:
+		return l.T("menu.pin_selected")
+	case actionUnpinSelected:
+		return l.T("menu.unpin_selected")
 	case actionForward:
 		return l.T("menu.forward")
 	case actionForwardSelected:
@@ -699,6 +960,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 	case actionTranslate:
 		if m, ok := p.menuMessage(); ok && p.menuSelectedText(m) != "" {
 			return l.T("menu.translate_selected")
+		} else if ok && shownTranslated(m) {
+			return l.T("translate.show_original")
 		}
 		return l.T("menu.translate")
 	case actionReacted:
@@ -725,6 +988,24 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRepeat
 	case actionCancelOutgoing:
 		return iconDelete
+	case actionSendNow:
+		return iconSend
+	case actionReschedule:
+		return iconCalendar
+	case actionAttachFile:
+		return iconAttach
+	case actionReplaceFile:
+		return iconRefresh
+	case actionAddFiles:
+		return iconAttachPhoto
+	case actionDetachFile:
+		return iconClose
+	case actionEphemeralReport:
+		return iconBlock
+	case actionEphemeralAbout:
+		return iconInfo
+	case actionRevert:
+		return iconRefresh
 	case actionReply:
 		return iconReply
 	case actionEdit:
@@ -737,6 +1018,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRetract
 	case actionStopPoll:
 		return iconStopPoll
+	case actionPin, actionUnpin, actionPinSelected, actionUnpinSelected:
+		return iconPinMenu
 	case actionForward, actionForwardSelected:
 		return iconForward
 	case actionDelete, actionDeleteSelected:

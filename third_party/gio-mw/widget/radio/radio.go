@@ -87,6 +87,13 @@ func (r *Radios[T]) Update(gtx layout.Context) {
 }
 
 func (r *Radios[T]) Layout(gtx layout.Context, kind Kind, labels map[T]string) layout.Dimensions {
+	return r.LayoutWithDescriptions(gtx, kind, labels, nil)
+}
+
+// LayoutWithDescriptions adds optional supporting text below each label.
+// A missing or empty description keeps the ordinary row. ButtonKind uses
+// the label and description for accessibility alone.
+func (r *Radios[T]) LayoutWithDescriptions(gtx layout.Context, kind Kind, labels, descriptions map[T]string) layout.Dimensions {
 	if len(r.options) == 0 {
 		return layout.Dimensions{}
 	}
@@ -97,10 +104,11 @@ func (r *Radios[T]) Layout(gtx layout.Context, kind Kind, labels map[T]string) l
 		panic("radio.Radios: call Update before Layout")
 	}
 	style := widgetStyle[T]{
-		Radios:  r,
-		rKind:   kind,
-		rLabels: labels,
-		rTheme:  BuildTheme(gtx),
+		Radios:        r,
+		rKind:         kind,
+		rLabels:       labels,
+		rDescriptions: descriptions,
+		rTheme:        BuildTheme(gtx),
 	}
 	return style.layout(gtx)
 }

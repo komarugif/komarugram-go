@@ -172,7 +172,7 @@ func (s *Store) SaveFolder(ctx context.Context, previous *model.Folder, draft mo
 	if err != nil {
 		return err
 	}
-	if done, err := model.CheckFolderSave(s.Folders(), previous, draft, s.Premium()); done || err != nil {
+	if done, err := model.CheckFolderSave(s.allFolders(), previous, draft, s.Premium()); done || err != nil {
 		return err
 	}
 	var original tg.DialogFilterClass
@@ -321,7 +321,9 @@ func (s *Store) ReorderFolders(ctx context.Context, previous, next []int64) erro
 	if err != nil {
 		return err
 	}
-	if _, err := model.ReorderedFolders(s.Folders(), previous, next, s.Premium().Active); err != nil {
+	all := s.allFolders()
+	previous, next = s.history.withheld.FolderOrder(all, previous), s.history.withheld.FolderOrder(all, next)
+	if _, err := model.ReorderedFolders(all, previous, next, s.Premium().Active); err != nil {
 		return err
 	}
 	order := make([]int, len(next))

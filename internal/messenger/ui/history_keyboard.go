@@ -28,7 +28,18 @@ const (
 // withKeyboard draws a bubble as wide as m's buttons need and the buttons
 // under it.
 func (p *chatPage) withKeyboard(gtx layout.Context, r *messageRow, m model.Message, join bubbleJoin, l localization.Catalog, bubble layout.Widget) layout.Dimensions {
-	gtx.Constraints.Min.X = min(p.inlineKeysWidth(gtx, m, l), gtx.Constraints.Max.X)
+	width := min(p.inlineKeysWidth(gtx, m, l), gtx.Constraints.Max.X)
+	if p.bubbleless(&m) {
+		// The buttons are no wider for a wide text, nor the text for them.
+		dims := bubble(gtx)
+		width = min(max(width, gtx.Dp(plainKeysWidth)), gtx.Constraints.Max.X)
+		top := dims.Size.Y + gtx.Dp(plainInset)
+		kb := offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+			return p.inlineKeys(gtx, r, m, width, shapeOf(gtx, 0, false), l)
+		})
+		return layout.Dimensions{Size: image.Pt(max(dims.Size.X, width), top+kb.Size.Y)}
+	}
+	gtx.Constraints.Min.X = width
 	dims := bubble(gtx)
 	top := dims.Size.Y + gtx.Dp(inlineKeyGap)
 	kb := offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
@@ -91,34 +102,42 @@ func (p *chatPage) inlineKeys(gtx layout.Context, r *messageRow, m model.Message
 	return layout.Dimensions{Size: image.Pt(width, max(0, y-gap))}
 }
 
-func (p *chatPage) inlineKey(gtx layout.Context, r *messageRow, m model.Message, y, x int, b model.MessageButton, size image.Point, shape bubbleShape, l localization.Catalog) layout.Dimensions {
-	s := &r.buttons[y][x]
+// pressKey does what the button b of m, at row y and column x, is for.
+func (p *chatPage) pressKey(gtx layout.Context, m model.Message, y, x int, b model.MessageButton, l localization.Catalog) {
 	// A version of an edited message has its buttons to look at: a bot
 	// answers those of the message.
-	if s.Clicked(gtx) && (m.VersionOf == 0 || b.Kind == "url" || b.Kind == "copy") {
-		switch b.Kind {
-		case "url":
-			p.askLink(b.URL)
-		case "webview", "simple_webview":
-			p.pressWebView(gtx, p.chat, m, b)
-		case "switch_inline":
-			if p.switchInline != nil && b.Switch != nil {
-				bot := m.ViaBotID
-				if bot == 0 {
-					bot = p.botOf(p.chat, m)
-				}
-				sw := *b.Switch
-				if !m.ForwardDate.IsZero() || m.ForwardFromID != 0 || m.ForwardName != "" {
-					sw.SamePeer = false
-					if m.ViaBotID == 0 {
-						bot = m.ForwardFromID
-					}
-				}
-				p.switchInline(gtx, bot, sw)
+	if m.VersionOf != 0 && b.Kind != "url" && b.Kind != "copy" {
+		return
+	}
+	switch b.Kind {
+	case "url":
+		p.askLink(b.URL)
+	case "webview", "simple_webview":
+		p.pressWebView(gtx, p.chat, m, b)
+	case "switch_inline":
+		if p.switchInline != nil && b.Switch != nil {
+			bot := m.ViaBotID
+			if bot == 0 {
+				bot = p.botOf(p.chat, m)
 			}
-		case "callback", "copy":
-			p.pressButton(gtx, m, y, x, b, l)
+			sw := *b.Switch
+			if !m.ForwardDate.IsZero() || m.ForwardFromID != 0 || m.ForwardName != "" {
+				sw.SamePeer = false
+				if m.ViaBotID == 0 {
+					bot = m.ForwardFromID
+				}
+			}
+			p.switchInline(gtx, bot, sw)
 		}
+	case "callback", "copy":
+		p.pressButton(gtx, m, y, x, b, l)
+	}
+}
+
+func (p *chatPage) inlineKey(gtx layout.Context, r *messageRow, m model.Message, y, x int, b model.MessageButton, size image.Point, shape bubbleShape, l localization.Catalog) layout.Dimensions {
+	s := &r.buttons[y][x]
+	if s.Clicked(gtx) {
+		p.pressKey(gtx, m, y, x, b, l)
 	}
 	sc := scheme(gtx)
 	fg := sc.SecondaryContainer.OnColor

@@ -299,6 +299,7 @@ func TestSendGiftDismissedWhilePaying(t *testing.T) {
 
 // The gift's entries are where a gift may be sent, and nowhere else.
 func TestGiftEntries(t *testing.T) {
+	t.Chdir(assetsRoot)
 	l := localization.For("ru")
 	h := newColumnHarness(t, phoneSize)
 	for _, c := range []struct {

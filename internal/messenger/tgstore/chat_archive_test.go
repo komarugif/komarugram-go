@@ -58,3 +58,57 @@ func TestSetChatArchived(t *testing.T) {
 		t.Fatalf("restored dialog: %v", chats)
 	}
 }
+
+func TestSetChatsArchived(t *testing.T) {
+	s := testStore(t)
+	s.chats = []model.Chat{{ID: 2}, {ID: 3}, {ID: 4}}
+	for _, c := range s.chats {
+		s.history.peers[c.ID] = peerRecord{ID: c.ID, Kind: "user", Hash: c.ID + 10}
+	}
+	calls := 0
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.FoldersEditPeerFoldersRequest)
+		if !ok || len(r.FolderPeers) != 2 {
+			return nil, fmt.Errorf("unexpected archive request %T", in)
+		}
+		calls++
+		var peers []tg.FolderPeer
+		for i, move := range r.FolderPeers {
+			peer, ok := move.Peer.(*tg.InputPeerUser)
+			if !ok || peer.UserID != int64(2+i*2) || move.FolderID != 1 {
+				return nil, fmt.Errorf("wrong archive move: %v", move)
+			}
+			peers = append(peers, tg.FolderPeer{Peer: &tg.PeerUser{UserID: peer.UserID}, FolderID: 1})
+		}
+		return &tg.UpdateShort{Update: &tg.UpdateFolderPeers{FolderPeers: peers}}, nil
+	})
+	if err := s.SetChatsArchived(t.Context(), []int64{2, 4}, true); err != nil {
+		t.Fatal(err)
+	}
+	if left := s.Chats(); calls != 1 || len(left) != 1 || left[0].ID != 3 {
+		t.Fatalf("%d edits left %v", calls, left)
+	}
+}
+
+func TestSetMarkedUnread(t *testing.T) {
+	s := testStore(t)
+	s.chats = []model.Chat{{ID: 2, ReadInbox: 7}}
+	s.history.peers[2] = peerRecord{ID: 2, Kind: "user"}
+	want := true
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.MessagesMarkDialogUnreadRequest)
+		if !ok || r.Unread != want || inputPeerID(r.Peer.(*tg.InputDialogPeer).Peer, 1) != 2 {
+			return nil, fmt.Errorf("wrong mark: %v", in)
+		}
+		return &tg.BoolTrue{}, nil
+	})
+	for _, mark := range []bool{true, false} {
+		want = mark
+		if err := s.SetMarkedUnread(t.Context(), 2, mark); err != nil {
+			t.Fatal(err)
+		}
+		if s.MarkedUnread(2) != mark || s.Chats()[0].ReadInbox != 7 {
+			t.Fatal("the manual mark changed the read position")
+		}
+	}
+}

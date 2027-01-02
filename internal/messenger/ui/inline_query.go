@@ -399,12 +399,17 @@ func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 	}
 }
 
-func (c *messageComposer) sendInline(i int) {
+func (c *messageComposer) inlineChoice(i int) *model.InlineChoice {
 	b := &c.inline
 	if c.chat != b.chat || i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
-		return
+		return nil
 	}
 	row := b.rows[i]
-	choice := (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(row.result, b.bot.Username)
-	c.submit(b.chat, model.OutgoingMessage{Inline: choice})
+	return (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(row.result, b.bot.Username)
+}
+
+func (c *messageComposer) sendInline(i int) {
+	if choice := c.inlineChoice(i); choice != nil {
+		c.submit(c.chat, model.OutgoingMessage{Inline: choice})
+	}
 }

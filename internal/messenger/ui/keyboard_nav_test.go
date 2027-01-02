@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -550,6 +551,38 @@ func keyboardRender(t *testing.T) {
 			w.tab(dir)
 			save(name)
 		}
+		a.open(chatPick{ID: 2})
+		w.frames(60)
+		c := a.history.composer
+		m := &c.sendMenu
+		w.until("the message field", func() bool { return w.focused(&c.draft(2).editor) })
+		w.write("later")
+		m.show(w.gtx(), c.targetFor(a.history, true, true))
+		w.frames(30)
+		w.press(key.NameDownArrow)
+		save("send-menu")
+		w.press(key.NameReturn)
+		w.until("the calendar", func() bool { return m.dialog.modal.Entered() })
+		w.focus(&m.dialog.calendar.days[27].click)
+		save("calendar")
+		w.press(key.NameEscape)
+		w.frames(30)
+		gifs, err := c.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: model.PickerGIF})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.tab = model.PickerGIF
+		c.captionGIF(a.history, gifs.Items[0])
+		w.until("the box", func() bool { return c.files.modal.Entered() })
+		w.focus(&c.files.emoji.toggle.click)
+		w.press(key.NameReturn)
+		w.until("the picker", func() bool { return c.files.emoji.drawn && c.files.emoji.picker.pageLoaded })
+		w.frames(30)
+		w.tab(key.FocusForward)
+		w.press(key.NameDownArrow)
+		save("caption-emoji")
+		c.files.close()
+		w.frames(30)
 		w.rightClick(center(w.rowBounds(id)))
 		w.press(key.NameDownArrow)
 		w.press(key.NameDownArrow)

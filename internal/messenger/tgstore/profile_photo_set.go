@@ -33,7 +33,7 @@ func (s *Store) CanSetProfilePhoto(chat int64) bool {
 	switch peer.Kind {
 	case "user":
 		return peer.Rights.Self
-	case "chat", "channel":
+	case "chat", "channel", "community":
 		return peer.Rights.ChangeInfo
 	}
 	return false
@@ -46,7 +46,7 @@ func (s *Store) SetProfilePhoto(ctx context.Context, chat int64, path string, pr
 	if !s.CanSetProfilePhoto(chat) {
 		return model.ErrProfilePhotoForbidden
 	}
-	defer s.profilePages.forget(chat)
+	defer s.forgetPhotos(chat)
 	photo, err := sendfiles.PrepareProfilePhoto(path)
 	if err != nil {
 		return err
@@ -92,7 +92,7 @@ func (s *Store) setPhoto(ctx context.Context, api *tg.Client, peer peerRecord, f
 		// The updates of the reply go to the manager, as every request's do.
 		_, err := api.MessagesEditChatPhoto(ctx, &tg.MessagesEditChatPhotoRequest{ChatID: peer.ID, Photo: &tg.InputChatUploadedPhoto{File: file}})
 		return err
-	case "channel":
+	case "channel", "community":
 		_, err := api.ChannelsEditPhoto(ctx, &tg.ChannelsEditPhotoRequest{Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}, Photo: &tg.InputChatUploadedPhoto{File: file}})
 		return err
 	}
@@ -160,7 +160,7 @@ func (s *Store) DeleteProfilePhoto(ctx context.Context, m model.Message) error {
 	if !s.CanDeleteProfilePhoto(m) {
 		return model.ErrProfilePhotoForbidden
 	}
-	defer s.profilePages.forget(m.Key.ChatID)
+	defer s.forgetPhotos(m.Key.ChatID)
 	ref, _, current, _ := s.profilePhotoOf(m)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, m.Key.ChatID)
 	if err != nil {
@@ -183,7 +183,7 @@ func (s *Store) MakeProfilePhotoMain(ctx context.Context, m model.Message) error
 	if !s.CanMakeProfilePhotoMain(m) {
 		return model.ErrProfilePhotoForbidden
 	}
-	defer s.profilePages.forget(m.Key.ChatID)
+	defer s.forgetPhotos(m.Key.ChatID)
 	ref, _, _, _ := s.profilePhotoOf(m)
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, m.Key.ChatID)
 	if err != nil {

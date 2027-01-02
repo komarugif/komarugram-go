@@ -66,7 +66,9 @@ func avatarShape(gtx layout.Context, size image.Point) clip.RRect {
 
 // lookRevision tells the parts of look a row's height depends on: those
 // that make a message's time wider (timeFormat, the marks of edits and
-// deletions), which may then not fit on the last line of its text.
+// deletions), which may then not fit on the last line of its text, and
+// whether others' messages are plain. With bubbles it is as it was before
+// there was a choice: the heights kept then stay.
 func lookRevision(l preferences.Look) uint32 {
 	h := fnv.New32a()
 	if l.Seconds {
@@ -76,6 +78,9 @@ func lookRevision(l preferences.Look) uint32 {
 	h.Write([]byte(l.EditedMark))
 	h.Write([]byte{0})
 	h.Write([]byte(l.DeletedMark))
+	if l.Plain {
+		h.Write([]byte{0, 1})
+	}
 	return h.Sum32()
 }
 

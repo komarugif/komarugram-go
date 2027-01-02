@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/messenger/sendfiles"
 )
 
 // EditMessage implements model.MessageEditor with messages.editMessage,
@@ -28,37 +26,8 @@ func (s *Store) EditMessage(ctx context.Context, key model.MessageKey, text stri
 // with the message's text as it is. An upload that fails is the caller's to
 // try again, the message being as it was.
 func (s *Store) ReplaceMedia(ctx context.Context, m model.Message, path, ffmpeg string, progress func(done, total int64)) (model.Message, error) {
-	c := s.history
-	c.mu.Lock()
-	chat, _ := c.threadChat(m.Key.ChatID)
-	api := c.api
-	c.mu.Unlock()
-	if api == nil {
-		return model.Message{}, errors.New("cannot edit while offline")
-	}
-	f, err := sendfiles.Inspect(path)
-	if err != nil {
-		return model.Message{}, err
-	}
-	way := sendfiles.Way{HighQuality: true}
-	if m.Kind == model.MessageGIF {
-		f = f.AsAnimation()
-	}
-	action := uploadAction(f, way)
-	s.sendAction(chat, action, 0)
-	up := uploader.NewUploader(api).WithProgress(uploadProgress{s, chat, action, func(done, total int64) {
-		if progress != nil {
-			progress(done, total)
-		}
-	}})
-	media, err := s.uploadMedia(ctx, api, f, way, ffmpeg, up, nil)
-	if err != nil {
-		return model.Message{}, err
-	}
-	if err := s.editMessage(ctx, m.Key, m.Text, model.EditableEntities(m), media); err != nil {
-		return model.Message{}, err
-	}
-	return s.replacedMessage(ctx, chat, m), nil
+	return s.EditAttachment(ctx, m, model.AttachmentEdit{Path: path, FFmpeg: ffmpeg, HighQuality: true, Animated: m.Kind == model.MessageGIF,
+		Text: m.Text, Entities: model.EditableEntities(m)}, progress)
 }
 
 // replacedMessage is m as the edit's update left it in the cache, under m's key,
@@ -101,7 +70,7 @@ func (s *Store) editMessage(ctx context.Context, key model.MessageKey, text stri
 	// alone, and it no longer fits a text that changed.
 	projection := outgoingEntry{LocalEmoji: s.local().Media && !s.Premium().Active && !s.savedChat(chat)}
 	if projection.LocalEmoji {
-		projection.EmojiLocal = s.localEmojiKinds(ctx, entities)
+		projection.EmojiLocal = s.localEmojiKinds(ctx, chat, entities)
 	}
 	req.SetMessage(text)
 	req.SetEntities(inputEntities(projection.wireEntities(entities)))

@@ -28,6 +28,9 @@ type lookPage struct {
 }
 
 func (m *managePage) look() *lookPage {
+	if !m.draft.CanEditLook() {
+		return nil
+	}
 	v := m.push("look")
 	p := &lookPage{manageSection: v, m: m, store: m.store.(model.ChannelLook), value: m.draft.Style}
 	p.cover.renderer = m.info.renderer
@@ -65,7 +68,7 @@ func (p *lookPage) applyStyle() {
 	var k model.StylePart
 	var level int
 	switch {
-	case a.Reply != b.Reply:
+	case !m.draft.Group() && a.Reply != b.Reply:
 		k = model.ReplyStyle
 		if a.Reply.Index != b.Reply.Index {
 			level = optionFor(p.colors.Reply, b.Reply).Level
@@ -323,6 +326,51 @@ func (p *lookPage) chooseDecoration(key string, level int, selected *int64) {
 func (p *lookPage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	b, m := &p.value, p.m
 	limits := m.draft.Limits
+	var level, reset layout.Widget
+	group := m.draft.Group()
+	if group {
+		level = p.row("level", iconBoost, l.Count("boost.level", m.draft.Level, nil), l.T("manage_group.boosts"), func() {
+			if d := m.info.renderer.boosts; d != nil {
+				if d.available(m.id) {
+					d.page.open(m.info.chat)
+				} else {
+					d.give(m.info.chat)
+				}
+			}
+		})
+	}
+	if !group || b.Profile.Index >= 0 || b.Profile.Pattern != 0 {
+		reset = p.row("reset", iconDelete, l.T("manage.resetProfile"), "", func() { b.Profile = model.ChannelColor{Index: -1} })
+	}
+	profile := p.card(2,
+		func(gtx layout.Context) layout.Dimensions { return p.header(gtx, l) },
+		level,
+		manageHint(l.T("manage.profileColor")),
+		p.swatches("profile", p.colors.Profile, &b.Profile, l),
+		p.decoration("pattern", limits.Pattern, &b.Profile.Pattern, l),
+		reset,
+	)
+	status := p.card(3, p.decoration("status", limits.Status, &b.Status, l))
+	paperLevel := ""
+	if group && m.draft.Level < limits.Wallpaper {
+		paperLevel = levelText(l, limits.Wallpaper)
+	}
+	paper := p.card(1, p.row("wallpaper", iconWallpaper, m.text(l, "wallpaper"), paperLevel, m.wallpaper))
+	if group {
+		var emoji layout.Widget
+		if m.canSetGroupEmoji() {
+			sub := m.draft.EmojiSet.Title
+			if sub == "" && m.draft.Level < limits.EmojiPack {
+				sub = levelText(l, limits.EmojiPack)
+			}
+			emoji = p.card(4, p.row("emojiSet", iconReacted, m.text(l, "emojiSet"), sub, func() {
+				if m.draft.EmojiSet.Ref.ID != 0 || !m.locked(l, needEmojiPack, limits.EmojiPack) {
+					m.groupEmoji()
+				}
+			}), manageHint(m.text(l, "emojiHint")))
+		}
+		return manageColumn(gtx, profile, status, paper, emoji)
+	}
 	return manageColumn(gtx,
 		p.card(0,
 			func(gtx layout.Context) layout.Dimensions { return p.preview(gtx, l) },
@@ -330,14 +378,6 @@ func (p *lookPage) layout(gtx layout.Context, l localization.Catalog) layout.Dim
 			p.swatches("name", p.colors.Reply, &b.Reply, l),
 			p.decoration("replyIcon", limits.ReplyIcon, &b.Reply.Pattern, l),
 		),
-		p.card(1, p.row("wallpaper", iconWallpaper, l.T("manage.wallpaper"), "", func() { m.wallpaper() })),
-		p.card(2,
-			func(gtx layout.Context) layout.Dimensions { return p.header(gtx, l) },
-			manageHint(l.T("manage.profileColor")),
-			p.swatches("profile", p.colors.Profile, &b.Profile, l),
-			p.decoration("pattern", limits.Pattern, &b.Profile.Pattern, l),
-			p.row("reset", iconDelete, l.T("manage.resetProfile"), "", func() { b.Profile = model.ChannelColor{Index: -1} }),
-		),
-		p.card(3, p.decoration("status", limits.Status, &b.Status, l)),
+		paper, profile, status,
 	)
 }

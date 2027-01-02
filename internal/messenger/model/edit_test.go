@@ -42,6 +42,21 @@ func TestEditable(t *testing.T) {
 	}
 }
 
+// The file of what disappears once opened is not replaced: the new one would
+// stay.
+func TestCanEditAttachment(t *testing.T) {
+	now := time.Now()
+	m := Message{Key: MessageKey{ChatID: 1, MessageID: 2}, Kind: MessagePhoto, Media: &MessageMedia{}, Outgoing: true, Date: now}
+	if !CanEditAttachment(m, KindUser, now, time.Hour) {
+		t.Fatal("a photo is not replaced")
+	}
+	for _, ttl := range []int{5, ViewOnce} {
+		if m.MediaTTL = ttl; CanEditAttachment(m, KindUser, now, time.Hour) {
+			t.Fatalf("a photo with the timer %d is replaced", ttl)
+		}
+	}
+}
+
 func TestCheckEdit(t *testing.T) {
 	text := Message{Kind: MessageText}
 	photo := Message{Kind: MessagePhoto, Media: &MessageMedia{ID: "p"}}

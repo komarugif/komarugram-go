@@ -68,6 +68,11 @@ func mediaViewerRender(t *testing.T) {
 	var images imageOps
 	changed := make(chan struct{}, 64)
 	var source model.ConversationStore = store
+	if os.Getenv("VIEWER_TIMED") != "" {
+		start.MediaTTL, start.Outgoing, start.MediaSpoiler, start.NoForwards = 10, false, true, true
+		start.Text = ""
+		source = &cloudViewerStore{ConversationStore: store, until: time.Now().Add(10 * time.Second)}
+	}
 	var boxItems []model.Message
 	if os.Getenv("VIEWER_BOX") != "" {
 		files := boxFixture(t)
@@ -119,6 +124,12 @@ func mediaViewerRender(t *testing.T) {
 			if m.Kind == model.MessagePhoto && m.Media != nil && len(m.Media.Variants) > 0 {
 				m.Kind, m.Text, m.Entities = model.MessageRound, "", nil
 				m.Media = &model.MessageMedia{ID: "demo/round", Width: 240, Height: 240, MIMEType: "video/mp4", Thumbnail: &m.Media.Variants[0]}
+				if os.Getenv("VIEWER_ROUNDS") == "shapes" {
+					shapes := [...]model.RoundShape{model.RoundCircle, model.RoundSquircle, model.RoundHexagon, model.RoundHeart}
+					if shape := shapes[len(rounds)%len(shapes)]; shape != model.RoundCircle {
+						m.Media.RoundShapes = []model.RoundShapeEvent{{Shape: shape, Instant: true}}
+					}
+				}
 				rounds = append(rounds, m)
 				if len(rounds) == 7 {
 					break

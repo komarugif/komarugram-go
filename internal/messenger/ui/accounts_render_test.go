@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/png"
@@ -24,6 +25,7 @@ import (
 	"komarugram/internal/messenger/login"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 )
 
@@ -124,8 +126,50 @@ func accountScreensRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, lang := range []string{"ru", "en"} {
+		guard := newSecurityView(protection, func() {})
+		renderPNG(t, filepath.Join(dir, "secret-setup-"+lang+".png"), image.Pt(520, 660), 2, func(gtx layout.Context) {
+			gtx.Constraints.Min = image.Point{}
+			layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return guard.secretSetupLayout(gtx, localization.For(lang), nil)
+			})
+		})
+	}
 	if err := protection.Enable(context.Background(), "1"); err != nil {
 		t.Fatal(err)
+	}
+	protection.SetSecretCheck(func() error { return security.ErrSecretChats })
+	for _, lang := range []string{"ru", "en"} {
+		catalog := localization.For(lang)
+		key, _ := hex.DecodeString("356e3ce0766688139ab0c88214bc72b15c206cafad40c402f84cdcd98598cef48bfd0e82")
+		chat := secretchat.Chat{State: secretchat.Established, Verification: secretchat.Verification(key)}
+		for _, dark := range []bool{false, true} {
+			name := "secret-key-" + lang
+			if dark {
+				name += "-dark"
+			}
+			renderPNG(t, filepath.Join(dir, name+".png"), image.Pt(430, 610), 1, func(gtx layout.Context) {
+				if dark {
+					wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+					exp.Background(gtx)
+				}
+				layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layoutSecretVerification(gtx, catalog, chat, false)
+				})
+			})
+		}
+		guard := newSecurityView(protection, func() {})
+		settings := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, size).app.settings
+		settings.confirmingLogOut = true
+		renderPNG(t, filepath.Join(dir, "secret-protection-"+lang+".png"), image.Pt(560, 960), 2, func(gtx layout.Context) {
+			gtx.Constraints.Min = image.Point{}
+			layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return guard.SettingsLayout(gtx, catalog) }),
+					vspace(24),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return settings.layoutLogOut(gtx, catalog) }))
+			})
+		})
 	}
 	locked, err := security.OpenPath(configPath, tpm)
 	if err != nil {

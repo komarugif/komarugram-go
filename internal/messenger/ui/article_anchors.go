@@ -59,7 +59,7 @@ func (p *chatPage) scrollToAnchor(gtx layout.Context, id model.MessageID) {
 		return
 	}
 	// The article is under the bubble's padding and what is over it.
-	p.restore(id, r.bodyTop+gtx.Dp(bubblePadTop)+r.articleAbove+top)
+	p.restore(id, r.bodyTop+padsOf(gtx.Metric, p.bubbleless(&r.shown)).top+r.articleAbove+top)
 	p.list.Position.BeforeEnd = true
 	p.invalidate()
 }

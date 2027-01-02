@@ -76,6 +76,8 @@ type Sample struct {
 
 // File is the video track of an MP4 file.
 type File struct {
+	// Timescale is the number of video track ticks per second.
+	Timescale     uint32
 	Width, Height int
 	// Codec is the track's codec, which Config is the configuration of.
 	Codec Codec
@@ -644,6 +646,7 @@ func (t *track) timing(file *File) error {
 	if t.width <= 0 || t.height <= 0 {
 		return fmt.Errorf("mp4: size %dx%d", t.width, t.height)
 	}
+	file.Timescale = t.timescale
 	file.Width, file.Height, file.Config = t.width, t.height, t.config
 	switch t.codec {
 	case "mp4v":

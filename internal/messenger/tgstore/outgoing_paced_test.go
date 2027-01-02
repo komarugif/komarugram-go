@@ -124,8 +124,12 @@ func TestPacedForwardsFloodWait(t *testing.T) {
 // An account restricted for spam does not ask for the other chats too: the
 // messages stay, failed, for the user to send or take back.
 func TestPacedForwardsPeerFlood(t *testing.T) {
+	// Only what is queued by then is ended, and a slow machine may still be
+	// queueing the last of them.
+	queued := make(chan struct{})
 	s, asked := pacedStore(t, func(n int, _ int64) error {
 		if n == 2 {
+			<-queued
 			return tgerr.New(400, "PEER_FLOOD")
 		}
 		return nil
@@ -134,6 +138,7 @@ func TestPacedForwardsPeerFlood(t *testing.T) {
 		s.history.histories[chat] = &model.History{}
 	}
 	forwardToAll(t, s)
+	close(queued)
 	waitOutgoing(t, s, 3)
 	deadline := time.Now().Add(10 * time.Second)
 	for chat := int64(12); chat <= 14; chat++ {

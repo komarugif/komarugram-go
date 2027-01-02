@@ -303,6 +303,8 @@ func (s *ffmpegSound) close() {
 
 // videoState is what the viewer's player tells of its video.
 type videoState struct {
+	frameAt                         time.Duration
+	timescale                       uint32
 	active, loading, playing, ended bool
 	position, duration              time.Duration
 	err                             error
@@ -312,8 +314,9 @@ type videoState struct {
 // its sound put out: the sound is the clock the picture follows, as a video
 // message's is, a silent one played over silence as long as it.
 type viewerVideo struct {
-	mu  sync.Mutex
-	key model.MessageKey
+	timescale uint32
+	mu        sync.Mutex
+	key       model.MessageKey
 	// engine is videoWASM, videoSystem or videoFFmpeg; external, when set, is told a
 	// video neither takes, to open it in the external player from a time.
 	engine   string
@@ -410,8 +413,14 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	if err != nil {
 		return err
 	}
+	var timescale uint32
+	if len(m.Media.RoundShapes) > 0 && (engine == videoFFmpeg || engine == videoPage) {
+		if meta, err := mp4.ReadMeta(f.r, f.size); err == nil {
+			timescale = meta.Timescale
+		}
+	}
 	if engine == videoPage {
-		return v.loadPage(ctx, m, f, start)
+		return v.loadPage(ctx, m, f, start, timescale)
 	}
 	var pictures videoPictures
 	var sound audio.Source
@@ -431,6 +440,7 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 			return err
 		}
 		pictures = round
+		timescale = round.timescale
 		releases = append(releases, round.close)
 		if round.index != nil {
 			sound, samples, err = openWebMSound(ctx, round.index, round.duration())
@@ -510,6 +520,7 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 		return err
 	}
 	v.loading, v.playback, v.source, v.release, v.samples = false, playback, src, release, samples
+	v.timescale = timescale
 	v.stretch, v.pictures = stretch, pictures
 	playback.SetVolume(v.volume)
 	stretch.SetTempo(v.speed)
@@ -652,6 +663,7 @@ func (v *viewerVideo) stopLocked() {
 		}()
 	}
 	v.key, v.loading, v.playback, v.release, v.source, v.work, v.samples, v.cancel = model.MessageKey{}, false, nil, nil, nil, nil, 0, nil
+	v.timescale = 0
 	v.stretch, v.pictures, v.page = nil, nil, nil
 }
 
@@ -674,6 +686,10 @@ func (v *viewerVideo) state(m model.Message) videoState {
 			s.loading = v.page.buffering()
 		}
 		s.position = time.Duration(pos) * time.Second / audio.Rate
+		s.frameAt, s.timescale = s.position, v.timescale
+		if video, ok := v.pictures.(*roundVideo); ok {
+			s.frameAt = time.Duration(video.shownAt.Load())
+		}
 		s.duration = time.Duration(v.samples) * time.Second / audio.Rate
 	}
 	return s

@@ -76,6 +76,11 @@ type PickerRequest struct {
 	ChatID                  int64
 }
 type OutgoingMessage struct {
+	// Never deliver an explicitly private command as a public message.
+	Private  bool        `json:"-"`
+	WebPage  *WebPreview `json:",omitempty"`
+	Schedule Schedule    `json:",omitzero"`
+	Silent   bool        `json:",omitempty"`
 	RandomID int64
 	Text     string
 	Entities []Entity
@@ -137,6 +142,21 @@ type OutgoingFiles struct {
 	// Spoilers are the places in Paths of photos and videos hidden under a
 	// spoiler until they are tapped, as Telegram Desktop's box hides them.
 	Spoilers []int `json:",omitempty"`
+	// TTLs, when present, has one entry per path. Zero uses the default
+	// (the chat timer in secret chats). Cloud media also allow ViewOnce.
+	TTLs []int `json:",omitempty"`
+}
+
+const ViewOnce = 1<<31 - 1
+
+var ErrAttachmentTimer = errors.New("attachment timer requires a photo or video in a personal chat")
+var ErrTimerScheduled = errors.New("self-destructing media cannot be scheduled")
+
+func (f *OutgoingFiles) TTL(i int) int {
+	if f == nil || len(f.TTLs) == 0 {
+		return 0
+	}
+	return f.TTLs[i]
 }
 
 // IsAnimated reports whether the file at place i goes as a GIF.
@@ -164,6 +184,16 @@ type RoundNote struct {
 }
 
 func (m OutgoingMessage) Validate() error {
+	if f := m.Files; f != nil && len(f.TTLs) != 0 {
+		if len(f.TTLs) != len(f.Paths) {
+			return errors.New("missing attachment timer")
+		}
+		for _, ttl := range f.TTLs {
+			if ttl < 0 || ttl > 60 && ttl != ViewOnce {
+				return errors.New("invalid attachment timer")
+			}
+		}
+	}
 	if m.RandomID == 0 {
 		return errors.New("missing message identity")
 	}
@@ -172,6 +202,16 @@ func (m OutgoingMessage) Validate() error {
 	}
 	if m.Files != nil && len(m.Files.Paths) == 0 {
 		return errors.New("no files to send")
+	}
+	count := 1
+	if m.Files != nil {
+		count = len(m.Files.Paths)
+	}
+	if err := m.Schedule.Validate(count); err != nil {
+		return err
+	}
+	if m.Schedule.Repeat != 0 && m.InlineChoice() != nil {
+		return errors.New("an inline result cannot repeat")
 	}
 	if m.Inline != nil {
 		if m.Inline.ResultID == "" || m.Item != nil || m.Path != "" || m.Files != nil || m.Voice != nil || len(m.Tasks) > 0 {
@@ -204,9 +244,13 @@ func (m OutgoingMessage) Validate() error {
 	return nil
 }
 
-type ComposerStore interface {
-	Picker(context.Context, PickerRequest) (PickerPage, error)
+type MessageSender interface {
 	Send(context.Context, int64, OutgoingMessage) error
+}
+
+type ComposerStore interface {
+	MessageSender
+	Picker(context.Context, PickerRequest) (PickerPage, error)
 }
 
 // UploadStatus is how far a file on its way to Telegram went: Done bytes of
@@ -235,6 +279,38 @@ type OutboxStore interface {
 	CancelOutgoing(MessageKey)
 }
 
+// QueueKind is what goes one after another, with pauses between.
+type QueueKind uint8
+
+const (
+	// QueueForwards: messages sent to several chats together.
+	QueueForwards QueueKind = iota
+	QueuePins
+	QueueUnpins
+	QueueKinds
+)
+
+// QueueWork is how far what was asked for got.
+type QueueWork struct {
+	Kind QueueKind
+	// Left of Total are to be done yet, which takes Takes unless Telegram has
+	// them wait; Until is when they go on, where it does.
+	Left, Total int
+	Takes       time.Duration
+	Until       time.Time
+}
+
+// WorkQueue is a Store that does one after another what Telegram takes no
+// faster.
+type WorkQueue interface {
+	// QueuedWork is what is left of each kind. It is asked in frames.
+	QueuedWork() []QueueWork
+	// CancelQueued calls off what is left of kind, and returns how many.
+	// What is asked of Telegram just then may be done still. It writes to the
+	// disk.
+	CancelQueued(kind QueueKind) int
+}
+
 // ErrNoFFprobe is why a video cannot be sent as one here: nothing can tell its
 // size and length.
 var ErrNoFFprobe = errors.New("could not inspect video; install ffprobe or attach it as a file")
@@ -247,9 +323,15 @@ type SendFailure struct {
 	// InlineExpired says it was ErrInlineExpired: a bot's result chosen
 	// too long ago.
 	InlineExpired bool
+	// TooSoon says it was ErrScheduleTooSoon.
+	TooSoon bool
 	// AsFile tells of no failure: a video went as a file, nothing being able to
 	// tell its size and length.
 	AsFile bool
+	// Secret says it was a copy of a message for a secret chat.
+	Secret bool
+	// Pin and Unpin say it was a message to pin, or to unpin.
+	Pin, Unpin bool
 }
 
 // SendFailureSource tells of messages that failed, which the queue accepted long

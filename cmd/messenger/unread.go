@@ -58,7 +58,7 @@ func (h *accountWindows) unreadChats() int {
 	h.mu.Unlock()
 	n := 0
 	for _, s := range sessions {
-		n += ui.UnreadChats(s.store.Chats())
+		n += ui.UnreadChats(s.store.Chats()) + s.store.SecretUnread()
 	}
 	return n
 }

@@ -61,17 +61,27 @@ func (b *banPicker) row(gtx layout.Context, m *managePage, a model.ChannelPerson
 	return b.list.row(gtx, a.Chat, l.ChatTitle(a.Chat), detail, m.info.drawAvatar, b.list.selection[id], locked)
 }
 
+func (p *peoplePage) banAction(l localization.Catalog) string {
+	if p.kind == model.Blacklist && p.m.draft.Group() {
+		return l.T("blocked.unblock")
+	}
+	return l.T("manage.kick")
+}
+
 func (p *peoplePage) confirmBans(l localization.Catalog) {
 	m := p.m
 	people := slices.Clone(p.bans.picked)
 	if len(people) == 0 {
 		return
 	}
-	key := "manage.removeAsk"
-	if p.bans.unblock {
-		key = "manage.unbanAskMany"
+	key := "removeAsk"
+	if m.original.Kind == model.BasicGroup {
+		key = "basicRemoveAsk"
 	}
-	text := l.Format(key, map[string]string{"count": groupDigits(len(people))})
+	if p.bans.unblock {
+		key = "unbanAskMany"
+	}
+	text := m.format(l, key, map[string]string{"count": groupDigits(len(people))})
 	var admins []string
 	for _, a := range people {
 		if !p.bans.canPick(m.draft, a) {
@@ -85,15 +95,16 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 	if len(admins) > 2 {
 		text += "\n" + l.Format("manage.banAdminCount", map[string]string{"count": groupDigits(len(admins))})
 	} else if len(admins) > 0 {
-		text += "\n" + l.Format("manage.removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
+		text += "\n" + m.format(l, "removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
 	}
-	m.ask(text, l.T("manage.kick"), func() { p.startBans(people) })
+	m.ask(text, p.banAction(l), func() { p.startBans(people) })
 }
 
 const banPause = 200 * time.Millisecond
 
 type banProgress struct {
 	total, succeeded, failed int
+	restricted               int
 	completed, demoted       []int64
 	current                  string
 	until                    time.Time
@@ -164,6 +175,9 @@ func runBans(ctx context.Context, store model.ChannelPeople, id int64, people []
 		}
 		if err == nil {
 			state.succeeded++
+			if a.Restricted && !unblock {
+				state.restricted++
+			}
 			state.completed = append(state.completed, a.Chat.ID)
 		} else if ctx.Err() != nil {
 			return
@@ -230,21 +244,25 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 		b.Kicked = max(0, b.Kicked-state.succeeded)
 	} else {
 		b.Members = max(0, b.Members-state.succeeded)
-		b.Kicked += state.succeeded
+		if b.Kind != model.BasicGroup {
+			b.Kicked += state.succeeded
+		}
+		b.Restricted = max(0, b.Restricted-state.restricted)
+		m.original.Restricted = b.Restricted
 		b.Admins = max(0, b.Admins-len(state.demoted))
 	}
 	m.original.Members, m.original.Kicked, m.original.Admins = b.Members, b.Kicked, b.Admins
-	prefix := "manage.ban"
+	prefix := "ban"
 	if d.page.bans.unblock {
-		prefix = "manage.unban"
+		prefix = "unban"
 	}
 	key := prefix + "Result"
 	if state.canceled {
 		key = prefix + "Canceled"
 	}
-	message := l.Format(key, map[string]string{"removed": groupDigits(state.succeeded), "total": groupDigits(state.total)})
+	message := m.format(l, key, map[string]string{"removed": groupDigits(state.succeeded), "total": groupDigits(state.total)})
 	if state.failed != 0 {
-		message += ". " + l.Format(prefix+"Errors", map[string]string{"count": groupDigits(state.failed)}) + ". " + linksErrorText(state.firstErr, l)
+		message += ". " + m.format(l, prefix+"Errors", map[string]string{"count": groupDigits(state.failed)}) + ". " + m.errorText(state.firstErr, l)
 	}
 	m.info.modal.Toast(message)
 	// One dismissed whom the queue did not get to remove is a subscriber.
@@ -254,6 +272,12 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 
 // dismissed shows those of ids as what they are now, no administrators.
 func (p *peoplePage) dismissed(ids ...int64) {
+	// Dismissal is already final if the next restriction fails and the
+	// editor is closed without a retry.
+	if p.kind == model.Administrators && p.m.draft.Group() {
+		p.removePeople(ids)
+		return
+	}
 	lists := [][]model.ChannelPerson{p.people}
 	if p.bans != nil {
 		lists = append(lists, p.bans.picked)
@@ -262,6 +286,9 @@ func (p *peoplePage) dismissed(ids ...int64) {
 		for i, a := range list {
 			if slices.Contains(ids, a.Chat.ID) {
 				list[i].Admin, list[i].Rights, list[i].By = false, 0, ""
+				if p.m.draft.Group() {
+					list[i].Rank = ""
+				}
 			}
 		}
 	}
@@ -277,10 +304,14 @@ func (p *peoplePage) removePeople(ids []int64) {
 	removed := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		removed[id] = true
-		delete(p.bans.list.selection, id)
+		if p.bans != nil {
+			delete(p.bans.list.selection, id)
+		}
 	}
 	gone := func(a model.ChannelPerson) bool { return removed[a.Chat.ID] }
-	p.bans.picked = slices.DeleteFunc(p.bans.picked, gone)
+	if p.bans != nil {
+		p.bans.picked = slices.DeleteFunc(p.bans.picked, gone)
+	}
 	pos := &p.scroll.list.Position
 	first := pos.First
 	for _, a := range p.people[:min(first, len(p.people))] {
@@ -299,9 +330,9 @@ func (p *peoplePage) removePeople(ids []int64) {
 
 func (d *banDialog) layout(gtx layout.Context, l localization.Catalog) {
 	s := d.progress.Load()
-	title := "manage.removing"
+	title := d.page.m.text(l, "removing")
 	if d.page.bans.unblock {
-		title = "manage.unblocking"
+		title = d.page.m.text(l, "unblocking")
 	}
 	done := s.succeeded + s.failed
 	status := l.Format("manage.banProgress", map[string]string{"done": groupDigits(done), "total": groupDigits(s.total)})
@@ -320,7 +351,7 @@ func (d *banDialog) layout(gtx layout.Context, l localization.Catalog) {
 			sc := scheme(gtx)
 			rows := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T(title), token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
+					return label(gtx, title, token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
 				}), vspace(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, detail, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2)

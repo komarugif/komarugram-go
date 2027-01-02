@@ -21,7 +21,7 @@ import (
 // widened, it keeps its environment, and with it the heights kept.
 func TestWideHistoriesKeepTheirHeights(t *testing.T) {
 	h := newMenuHarness(t, nil)
-	h.width = rowsWidth(unit.Metric{PxPerDp: 1, PxPerSp: 1}) + 40
+	h.width = rowsWidth(unit.Metric{PxPerDp: 1, PxPerSp: 1}, false) + 40
 	h.frame()
 	env := h.page.env
 	h.width += 600
@@ -29,7 +29,7 @@ func TestWideHistoriesKeepTheirHeights(t *testing.T) {
 	if h.page.env != env {
 		t.Fatalf("widened past the rows, the environment changed: %+v, was %+v", h.page.env, env)
 	}
-	h.width = rowsWidth(unit.Metric{PxPerDp: 1, PxPerSp: 1}) - 40
+	h.width = rowsWidth(unit.Metric{PxPerDp: 1, PxPerSp: 1}, false) - 40
 	h.frame()
 	if h.page.env == env {
 		t.Fatal("narrowed under the rows, the environment stayed")
@@ -40,7 +40,14 @@ func TestWideHistoriesKeepTheirHeights(t *testing.T) {
 // it. A row laid out wider than it would make the heights kept under it
 // wrong.
 func TestRowsAsHighPastRowsWidth(t *testing.T) {
+	for name, plain := range map[string]bool{"bubbles": false, "plain": true} {
+		t.Run(name, func(t *testing.T) { rowsAsHighPastRowsWidth(t, plain) })
+	}
+}
+
+func rowsAsHighPastRowsWidth(t *testing.T, plain bool) {
 	h := newMenuHarness(t, nil)
+	h.page.plain = plain
 	metric := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	long := strings.Repeat("A message long enough to wrap in the widest bubble there is. ", 12)
 	key := func(id int) model.MessageKey { return model.MessageKey{ChatID: 1, MessageID: model.MessageID(id)} }
@@ -60,6 +67,7 @@ func TestRowsAsHighPastRowsWidth(t *testing.T) {
 	joins := messageJoins(msgs, false)
 	theme := testTheme(layout.Context{Ops: new(op.Ops), Metric: metric, Values: map[string]any{}}, schemes.SchemeBaselineLight())
 	heights := func(width int) []int {
+		h.page.env.WidthPx = layoutWidth(metric, width, plain)
 		var hs []int
 		for i, m := range msgs {
 			gtx := layout.Context{Ops: new(op.Ops), Now: h.now, Constraints: layout.Constraints{Max: image.Pt(width, 1<<20)}, Metric: metric, Values: map[string]any{}}
@@ -68,13 +76,16 @@ func TestRowsAsHighPastRowsWidth(t *testing.T) {
 		}
 		return hs
 	}
-	at := heights(rowsWidth(metric))
-	for _, w := range []int{rowsWidth(metric) + 1, rowsWidth(metric) * 3} {
+	at := heights(rowsWidth(metric, plain))
+	for _, w := range []int{rowsWidth(metric, plain) + 1, rowsWidth(metric, plain) * 3} {
 		for i, v := range heights(w) {
 			if v != at[i] {
 				t.Errorf("message %d is %d px high %d px wide, %d px at rowsWidth", msgs[i].Key.MessageID, v, w, at[i])
 			}
 		}
+	}
+	if narrower := heights(rowsWidth(metric, false)); plain && narrower[1] <= at[1] {
+		t.Errorf("a long plain text is %d px high as wide as a bubble, %d px at its widest", narrower[1], at[1])
 	}
 }
 

@@ -29,18 +29,25 @@ import (
 )
 
 // endedStore is a store whose session Telegram ended for why, whose
-// account it froze, or whose connection stopped with failed.
+// account it froze or withholds from for its SIM card, or whose connection
+// stopped with failed.
 type endedStore struct {
 	model.Store
-	why    model.SessionEnd
-	freeze model.Freeze
-	failed error
+	sim      model.SimBind
+	checking bool
+	me       model.Profile
+	why      model.SessionEnd
+	freeze   model.Freeze
+	failed   error
 }
 
 func (s endedStore) SessionEnded() model.SessionEnd { return s.why }
 func (s endedStore) Freeze() model.Freeze           { return s.freeze }
 func (s endedStore) ConnectionFailed() error        { return s.failed }
 func (s endedStore) Reconnect()                     {}
+func (s endedStore) SimBind() (model.SimBind, bool) { return s.sim, s.checking }
+func (s endedStore) CheckSimBind()                  {}
+func (s endedStore) Me() model.Profile              { return s.me }
 
 // renderFrames draws frame until animations settle and saves the last one.
 func renderFrames(t *testing.T, size image.Point, path string, frame func(gtx layout.Context)) {
@@ -81,8 +88,8 @@ func renderFrames(t *testing.T, size image.Point, path string, frame func(gtx la
 }
 
 // TestRenderSessionEnded draws the dialog for every reason the session
-// ended, what a frozen account shows and a connection that stopped, in both
-// languages, and saves the
+// ended, what a frozen account shows, and one whose SIM card is to be
+// confirmed, and a connection that stopped, in both languages, and saves the
 // screenshots, for looking at them:
 //
 //	SESSION_PNG_DIR=/tmp/session go test ./internal/messenger/ui -run RenderSessionEnded
@@ -140,6 +147,37 @@ func sessionEndedRender(t *testing.T) {
 				if hover {
 					router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(180, 28)})
 				}
+			})
+		}
+		asha := model.Profile{FirstName: "Asha", Phone: "+919876543210"}
+		for name, store := range map[string]endedStore{
+			"paused":          {sim: model.SimPaused, me: asha},
+			"paused-checking": {sim: model.SimPaused, me: asha, checking: true},
+			"paused-unknown":  {sim: model.SimPaused},
+			"limited":         {sim: model.SimLimited, me: asha},
+		} {
+			f := newFrozenView(store)
+			if store.sim == model.SimLimited {
+				f.Show()
+			}
+			for _, width := range []int{700, 360} {
+				suffix := ""
+				if width == 360 {
+					suffix = "-narrow"
+				}
+				renderFrames(t, image.Pt(width, 560), filepath.Join(dir, lang+"-sim-"+name+suffix+".png"), func(gtx layout.Context) {
+					f.Update(gtx)
+					f.Layout(gtx, l)
+				})
+			}
+			f = newFrozenView(store)
+			renderFrames(t, image.Pt(360, 150), filepath.Join(dir, lang+"-sim-"+name+"-bars.png"), func(gtx layout.Context) {
+				f.layoutBar(gtx, l)
+				offset(gtx, image.Pt(16, gtx.Dp(72)), func(gtx layout.Context) layout.Dimensions {
+					size := image.Pt(gtx.Constraints.Max.X-32, gtx.Dp(56))
+					fillRounded(gtx, scheme(gtx).SurfaceContainerHigh, size, size.Y/2)
+					return f.layoutComposer(gtx, l, size, size.Y/2)
+				})
 			})
 		}
 		f = newFrozenView(frozen)

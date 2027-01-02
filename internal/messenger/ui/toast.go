@@ -51,11 +51,28 @@ type toast struct {
 	// the button.
 	action string
 	button surface
+	// undo: the button undoes what the toast tells, for undoDuration; counts
+	// has the seconds left beside it (undo.go).
+	undo, counts bool
+	// height is what the toast takes of its area's bottom in the last frame,
+	// with the margin under it: what is over it, and nothing when hidden.
+	height int
+	// raise lifts the toast over another at the bottom of its area.
+	raise int
+}
+
+// duration is how long the toast shows.
+func (t *toast) duration() time.Duration {
+	if t.undo {
+		return undoDuration
+	}
+	return toastDuration
 }
 
 // Show shows text, replacing what the toast showed.
 func (t *toast) Show(text string) {
 	t.text, t.action, t.start = text, "", time.Time{}
+	t.undo, t.counts = false, false
 }
 
 // ShowAction shows text with a button at its end, as Telegram Desktop's
@@ -63,6 +80,14 @@ func (t *toast) Show(text string) {
 // toast takes the clicks over its plate.
 func (t *toast) ShowAction(text, action string) {
 	t.text, t.action, t.start = text, action, time.Time{}
+	t.undo, t.counts = false, false
+}
+
+// showUndo shows text with the button action, which undoes it: counts for what
+// is done only once it can no longer be undone.
+func (t *toast) showUndo(text, action string, counts bool) {
+	t.ShowAction(text, action)
+	t.undo, t.counts = true, counts
 }
 
 // ActionClicked reports a press of the toast's button, which takes the
@@ -98,14 +123,16 @@ func (t *toast) LayoutBelow(gtx layout.Context, area, below image.Rectangle) {
 }
 
 func (t *toast) layout(gtx layout.Context, area, below image.Rectangle) {
+	t.height = 0
 	if t.text == "" || area.Empty() {
 		return
 	}
+	duration := t.duration()
 	if t.start.IsZero() {
 		t.start = gtx.Now
 	}
 	age := gtx.Now.Sub(t.start)
-	if age >= toastDuration {
+	if age >= duration {
 		t.text = ""
 		return
 	}
@@ -114,11 +141,15 @@ func (t *toast) layout(gtx layout.Context, area, below image.Rectangle) {
 	case age < toastFade:
 		opacity = float32(age) / float32(toastFade)
 		gtx.Execute(op.InvalidateCmd{})
-	case age > toastDuration-toastFade:
-		opacity = float32(toastDuration-age) / float32(toastFade)
+	case age > duration-toastFade:
+		opacity = float32(duration-age) / float32(toastFade)
 		gtx.Execute(op.InvalidateCmd{})
 	default:
-		gtx.Execute(op.InvalidateCmd{At: t.start.Add(toastDuration - toastFade)})
+		gtx.Execute(op.InvalidateCmd{At: t.start.Add(duration - toastFade)})
+		if t.counts {
+			// As often as the ring gets shorter by a pixel.
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(duration / time.Duration(max(1, gtx.Dp(60))))})
+		}
 	}
 
 	margin := gtx.Dp(12)
@@ -128,19 +159,38 @@ func (t *toast) layout(gtx layout.Context, area, below image.Rectangle) {
 		if t.action == "" {
 			return centeredLabel(gtx, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
 		}
+		// The button takes its width first; the plate is no wider than what
+		// it says.
+		macro := op.Record(gtx.Ops)
+		buttons := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return textButtonColor(gtx, &t.button, t.action, toastActionColor)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !t.counts {
+					return layout.Dimensions{}
+				}
+				return undoRing(gtx, duration-age, duration, toastActionColor)
+			}))
+		call := macro.Stop()
+		text := gtx
+		text.Constraints = layout.Constraints{Max: image.Pt(max(0, gtx.Constraints.Max.X-buttons.Size.X-gtx.Dp(8)), gtx.Constraints.Max.Y)}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
+			layout.Rigid(func(layout.Context) layout.Dimensions {
+				return label(text, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
 			}),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return textButtonColor(gtx, &t.button, t.action, toastActionColor)
+				call.Add(gtx.Ops)
+				return buttons
 			}))
 	})
 	call := macro.Stop()
-	at := image.Pt(area.Min.X+(area.Dx()-dims.Size.X)/2, area.Max.Y-margin-dims.Size.Y)
+	at := image.Pt(area.Min.X+(area.Dx()-dims.Size.X)/2, area.Max.Y-t.raise-margin-dims.Size.Y)
 	if dims.Size.Y+margin <= below.Dy() {
 		at.Y = below.Min.Y + margin
+	} else {
+		t.height = dims.Size.Y + margin
 	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	defer paint.PushOpacity(gtx.Ops, opacity).Pop()

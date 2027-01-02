@@ -91,6 +91,9 @@ func (p *chatPage) webPreview(gtx layout.Context, r *messageRow, m model.Message
 		inner := gtx
 		inner.Constraints.Max.X = max(1, gtx.Constraints.Max.X-2*pad.X)
 		vm := model.Message{Key: m.Key, Kind: w.VideoKind, Media: w.Video, Date: m.Date, SenderID: m.SenderID, NoForwards: m.NoForwards}
+		// Across the card, which its text may make wider than the video.
+		natural := mediaBox(gtx.Metric, vm.Kind, vm.Media.Width, vm.Media.Height, inner.Constraints.Max.X)
+		r.previewVideo.fill = min(inner.Constraints.Max.X, max(dims.Size.X, natural.X))
 		macro := op.Record(gtx.Ops)
 		vd := offset(inner, videoAt, func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r.previewVideo, vm, l, animate) })
 		video = macro.Stop()

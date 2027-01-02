@@ -105,7 +105,8 @@ func (d *drawer) close() {
 
 // navigationSlots supplies the same catalog to both menus and their settings.
 // Its folder placeholder is expanded only when rendering a particular account,
-// and its Wallet entry only when the account is offered one (see App).
+// and its Wallet and Gift Market entries only when the account is offered them
+// (see App).
 func navigationSlots(dark, ghost bool, l localization.Catalog) []drawerEntry {
 	theme := drawerEntry{key: drawerKey{theme: true}, icon: iconDark, title: l.T("nav.theme_dark_full"), short: l.T("nav.theme_dark")}
 	if dark {
@@ -122,6 +123,7 @@ func navigationSlots(dark, ghost bool, l localization.Catalog) []drawerEntry {
 		{key: drawerKey{section: section{kind: sectionNews}}, icon: iconNews, title: l.T("nav.news")},
 		{key: drawerKey{section: section{kind: sectionSaved}}, icon: iconSaved, title: l.T("nav.saved")},
 		{key: drawerKey{section: section{kind: sectionMoney}}, icon: iconWallet, title: l.T("nav.wallet")},
+		{key: drawerKey{section: section{kind: sectionMarket}}, icon: iconMarket, title: l.T("nav.gift_market")},
 		{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},
 		{key: drawerKey{section: section{kind: sectionJournal}}, icon: iconJournal, title: l.T("journal.menu")},
 		{key: drawerKey{section: section{kind: sectionSettings}}, icon: iconSettings, title: l.T("nav.settings")},

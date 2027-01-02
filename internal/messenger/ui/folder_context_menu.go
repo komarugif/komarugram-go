@@ -69,6 +69,19 @@ func (m *folderContextMenu) hit(gtx layout.Context, id int64, size image.Point) 
 	event.Op(gtx.Ops, tag)
 }
 
+// folderActionError tells why a folder was not read or removed.
+func folderActionError(err error, l localization.Catalog) string {
+	switch {
+	case errors.Is(err, model.ErrFolderConflict):
+		return l.T("folders.action_changed")
+	case errors.Is(err, model.ErrFolderCache):
+		return l.T("folders.cache_failed")
+	case errors.Is(err, model.ErrSharedFolderSync):
+		return l.T("shared_folder.sync_failed")
+	}
+	return l.T("folders.action_failed")
+}
+
 func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.Folder) {
 	if m.store == nil {
 		return
@@ -79,13 +92,7 @@ func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.F
 		m.stop = nil
 		m.pending = nil
 		if err != nil {
-			msg := "folders.action_failed"
-			if errors.Is(err, model.ErrFolderConflict) {
-				msg = "folders.action_changed"
-			} else if errors.Is(err, model.ErrFolderCache) {
-				msg = "folders.cache_failed"
-			}
-			a.toast.Show(l.T(msg))
+			a.toast.Show(folderActionError(err, l))
 		}
 	default:
 	}
@@ -245,6 +252,9 @@ func (a *App) createFolderWith(gtx layout.Context, chat int64) {
 
 func (m *folderContextMenu) run(a *App, action folderAction, unread []model.FolderReadChat) {
 	if m.pending != nil {
+		return
+	}
+	if f := m.folder; action == folderRemove && a.removeFolder(f, nil, func(ctx context.Context) error { return m.store.DeleteFolder(ctx, f) }) {
 		return
 	}
 	done := make(chan error, 1)

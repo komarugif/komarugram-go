@@ -3,13 +3,21 @@
 package miniapp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"komarugram/internal/testenv"
 )
@@ -218,5 +226,40 @@ func TestArgsKeepAddressOff(t *testing.T) {
 	}
 	if args := strings.Join(chromiumArgs("http://127.0.0.1/player", "/profile", page, false), " "); !strings.Contains(args, "--app=http://127.0.0.1/player") {
 		t.Errorf("a page of the client's own is not opened directly: %q", args)
+	}
+}
+
+// A failed session must tell us which part of startup took the time.
+func TestFirefoxSessionFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		_, data, err := conn.Read(r.Context())
+		var req struct {
+			ID     int
+			Method string
+		}
+		if err != nil || json.Unmarshal(data, &req) != nil || req.Method != "session.new" {
+			return
+		}
+		reply := fmt.Sprintf(`{"type":"error","id":%d,"error":"session not created","message":"test refusal"}`, req.ID)
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte(reply))
+	}))
+	defer server.Close()
+	b := &Bridge{profile: t.TempDir()}
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	if err := os.WriteFile(filepath.Join(b.profile, bidiPortFile), []byte(fmt.Sprintf(`{"ws_port":%d}`, port)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := connectBiDi(ctx, b, "about:blank", false)
+	for _, part := range []string{"port ", "WebSocket ", "session.new ", "total ", "test refusal"} {
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Fatalf("missing %q in startup failure: %v", part, err)
+		}
 	}
 }

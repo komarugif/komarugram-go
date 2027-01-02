@@ -33,7 +33,8 @@ import (
 // and gasless-send the review with Telegram covering the fee,
 // testnet-send the testnet review, send-card the
 // send button across widths, transfer-progress the in-flight activity, phrase the
-// demo recovery phrase, private the covered wallet, navigation the sidebar
+// demo recovery phrase, staking and staking-private the stake's rows with the
+// pointer over one, its dialog and its transactions, private the covered wallet, navigation the sidebar
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
@@ -89,9 +90,9 @@ func walletRender(t *testing.T) {
 			}
 		}
 		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "news")
-		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme", "ghost")
+		checkOrder(a.sidebar.overflow, "saved", "wallet", "gift_market", "downloads", "settings", "theme", "ghost")
 		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = true })
-		checkOrder(a.navigationSlots()[6:], "downloads", "journal", "settings", "theme", "ghost")
+		checkOrder(a.navigationSlots()[6:], "gift_market", "downloads", "journal", "settings", "theme", "ghost")
 		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = false })
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
@@ -122,7 +123,7 @@ func walletRender(t *testing.T) {
 		h.render(out("nav-custom"), draw)
 		checkOrder(a.sidebar.shown[:2], "settings", preferences.FolderMenuItem)
 		checkOrder(a.sidebar.shown[1+len(folders):], "wallet", "profile")
-		checkOrder(a.sidebar.overflow, "search", "news", "saved", "theme", "ghost")
+		checkOrder(a.sidebar.overflow, "search", "news", "saved", "gift_market", "theme", "ghost")
 
 		h.size.X = 780
 		a.openSection(h.context(), folderSection(0, false))
@@ -296,6 +297,36 @@ func walletRender(t *testing.T) {
 	case "transaction-explorers":
 		tx := h.store.WalletTransactions()[0]
 		h.openExplorerMenu(walletRowOf(h.app.catalog(), tx, h.now, p.peer).title)
+	case "staking", "staking-private":
+		if variant == "staking-private" {
+			if err := h.prefs.SetVisualPrivacy(true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		account := h.store.WalletAccount()
+		account.Staking.RoundCloses = h.now.Add(5*time.Hour + 12*time.Minute)
+		p.source = walletAccountOverride{WalletSection: h.store, account: account}
+		var router input.Router
+		draw := func(gtx layout.Context) {
+			gtx.Source = router.Source()
+			h.draw(gtx)
+			router.Frame(gtx.Ops)
+		}
+		draw(h.context())
+		title := p.staking.stake.name
+		b := semanticsOf(&router).control(t, semantic.Button, title).Desc.Bounds
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
+		draw(h.context())
+		h.now = h.now.Add(time.Second)
+		h.render(out(variant), draw)
+		h.click(&router, semanticsOf(&router), title)
+		waitFor(t, "the dialog of the stake to enter", func() { h.frame(nil) }, p.staking.dialog.Entered)
+		h.render(out(variant+"-dialog"), h.draw)
+		// What was done with the pool is at the end of the demo's activity.
+		p.staking.dismiss()
+		p.list.Position = layout.Position{BeforeEnd: true, Offset: 1 << 20}
+		h.render(out(variant+"-rows"), h.draw)
+		return
 	case "phrase":
 		p.screen = walletScreenKeys
 		p.recovery.open(h.store.WalletAccount().RecoveryRevision)

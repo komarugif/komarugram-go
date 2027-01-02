@@ -95,6 +95,8 @@ func (p *chatPage) openTimestamp(gtx layout.Context, r *messageRow, value string
 		p.askLink(model.TimestampURL(t.url, at))
 	case internalAudio(t.msg) && (p.audioExternal == nil || !p.audioExternal()):
 		p.audio.playFrom(p, t.msg, at)
+	case p.secret != nil && t.msg.Kind == model.MessageGIF && t.msg.MediaSpoiler && p.openGIF != nil:
+		p.openGIF(t.msg)
 	case t.msg.Kind == model.MessageGIF && t.msg.Media.Whole():
 		// A GIF that plays in the chat goes there, and plays on.
 		p.media.SeekGIF(t.msg, at, true)

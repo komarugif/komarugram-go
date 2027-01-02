@@ -3,6 +3,7 @@
 package main
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/tgstore"
 )
 
 // What a notification shows follows the settings, as in Telegram Desktop;
@@ -38,6 +41,7 @@ func TestNoticeFor(t *testing.T) {
 		sound       bool
 	}{
 		{"group", with(same), "a", noticeView{}, group, "Team", "Alice: hello", true},
+		{"secret", with(same), "a", noticeView{}, model.MessageNotice{Chat: model.Chat{ID: model.SecretDialogID(7), Kind: model.KindSecret, Title: "private peer"}, Message: model.Preview{Text: "private text"}, Silent: true}, l.T("app.title"), l.T("notify.new_message"), false},
 		{"private", with(same), "b", noticeView{chat: 5}, private, "Bot", "hi", true},
 		{"other chat focused", with(same), "a", noticeView{chat: 5, focused: true}, group, "Team", "Alice: hello", true},
 		{"no name", with(func(n *preferences.Notify) { n.Name = false }), "a", noticeView{}, group, l.T("app.title"), "You have a new message", true},
@@ -110,6 +114,45 @@ func TestNoticeStartsTheClient(t *testing.T) {
 	chats := []model.Chat{{ID: 1, Unread: 2}, {ID: 2}}
 	if chatRead(chats, 1) || !chatRead(chats, 2) || chatRead(chats, 3) {
 		t.Error("read chats are told wrongly")
+	}
+}
+
+func TestSecretNoticeRead(t *testing.T) {
+	ctx := t.Context()
+	s := &accountSession{ctx: ctx, store: tgstore.New(nil)}
+	defer s.store.Close()
+	h := &accountWindows{accounts: map[string]*account.Account{"a": {ID: "a"}}, sessions: map[string]*accountSession{"a": s}}
+	tag := noticeTag("a", model.SecretDialogID(7))
+	if h.noticeReader()(tag) {
+		t.Fatal("withdrew notice before unlocking")
+	}
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "inbox"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	inbox, err := secretchat.Open(ctx, db, 1, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UseSecretInbox(inbox); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO secret_exchanges(chat,payload) VALUES(7,?)`, []byte(`{"ID":7,"State":"established"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO secret_messages(chat,random,outgoing,position,seq,date,ttl,payload,media) VALUES(7,1,0,1,1,100,0,?,0)`, []byte("")); err != nil {
+		t.Fatal(err)
+	}
+	if h.noticeReader()(tag) {
+		t.Fatal("withdrew unread notice")
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE secret_messages SET seen=1 WHERE chat=7"); err != nil {
+		t.Fatal(err)
+	}
+	if !h.noticeReader()(tag) {
+		t.Fatal("kept read notice")
 	}
 }
 

@@ -123,6 +123,7 @@ func (p *chatInfo) stepBack() bool {
 	if s.gift != nil {
 		p.gift = s.gift
 		p.gift.manage = p.giftManager(s.gift.message.Gift)
+		p.gift.convert.manage = p.gift.manage
 		p.gift.modal.Open()
 	}
 	p.invalidate()
@@ -152,6 +153,13 @@ func (a *App) giftStep(d *giftDialog) (infoStep, bool) {
 		return infoStep{gift: d, host: giftHost{
 			valid: func() bool { return page.chat == chat && a.section.showsChats() },
 			show:  func(d *giftDialog) { page.gift = d },
+		}}, true
+	}
+	if m := a.market; m != nil && m.listing == d {
+		m.listing = nil
+		return infoStep{gift: d, host: giftHost{
+			valid: func() bool { return a.section.kind == sectionMarket },
+			show:  func(d *giftDialog) { m.listing = d },
 		}}, true
 	}
 	if own := a.profile.info; own != nil && own.gift == d {

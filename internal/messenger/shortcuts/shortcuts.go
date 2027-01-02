@@ -67,6 +67,7 @@ var builtinCommands = []Command{
 	command("article.find", "article", "keys.find", primary("F")), command("article.zoom_in", "article", "keys.zoom_in", primary("="), Chord{"=", key.ModShortcut | key.ModShift}), command("article.zoom_out", "article", "keys.zoom_out", primary("-")), command("article.zoom_reset", "article", "keys.zoom_reset", primary("0")),
 	command("article.back", "article", "keys.back", Chord{key.NameLeftArrow, key.ModAlt}, primary("[")), command("article.forward", "article", "keys.forward", Chord{key.NameRightArrow, key.ModAlt}, primary("]")),
 	{ID: "fixed.dismiss", Label: "keys.dismiss", Scope: "fixed", Default: []Chord{{Key: key.NameEscape}}, ReadOnly: true},
+	{ID: "fixed.undo_action", Label: "keys.undo_action", Scope: "fixed", Default: []Chord{primary("Z")}, ReadOnly: true},
 	{ID: "fixed.send", Label: "keys.send", Scope: "fixed", Default: []Chord{{Key: key.NameReturn}}, ReadOnly: true},
 	{ID: "fixed.editor_copy", Label: "keys.editor_copy", Scope: "editor", Default: []Chord{primary("C")}, ReadOnly: true},
 	{ID: "fixed.editor_cut", Label: "keys.editor_cut", Scope: "editor", Default: []Chord{primary("X")}, ReadOnly: true},

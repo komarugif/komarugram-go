@@ -217,6 +217,10 @@ func (v *sharedFoldersView) apply(a *App, keep bool) {
 		}
 	}
 	source, f, leave := v.source, d.folder, d.leave
+	if leave && a.removeFolder(f, ids, func(ctx context.Context) error { return source.LeaveSharedFolder(ctx, f, ids) }) {
+		d.modal.Close()
+		return
+	}
 	afterRemoval := a.afterFolderRemoval()
 	d.run(true, func(ctx context.Context) sharedFolderResult {
 		if leave {

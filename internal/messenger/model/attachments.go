@@ -37,14 +37,15 @@ type InstantViewStore interface {
 // Gift is a gift: of a profile's (savedStarGift), or of a service message of
 // the history that tells it was sent (messageActionStarGift, …Unique).
 type Gift struct {
-	ID, Title, Slug                                 string
-	Number                                          int
-	Unique, SenderHidden                            bool
-	SenderID                                        int64
-	SenderName                                      string
-	Stars                                           int64
-	Issued, Total                                   int
-	Model, Symbol, Backdrop                         string
+	ID, Title, Slug         string
+	Number                  int
+	Unique, SenderHidden    bool
+	SenderID                int64
+	SenderName              string
+	Stars                   int64
+	Issued, Total           int
+	Model, Symbol, Backdrop string
+	// A rarity is in permille, or one of Rarity… below.
 	ModelRarity, SymbolRarity, BackdropRarity       int
 	CenterColor, EdgeColor, PatternColor, TextColor uint32
 	HasBackdrop                                     bool
@@ -80,12 +81,21 @@ type Gift struct {
 	// A profile's gift, as getSavedStarGifts tells it: MsgID (of a user's,
 	// the message it came in) or SavedID (of a channel's) name it to
 	// Telegram to show, hide or pin it; Unsaved, hidden from the profile,
-	// where its owner still sees it; PinnedToTop, pinned to the top.
+	// where its owner still sees it; PinnedToTop, pinned to the top. A gift
+	// of the history has MsgID where the account may convert it to Stars.
 	MsgID       int   `json:",omitempty"`
 	SavedID     int64 `json:",omitempty"`
 	Unsaved     bool  `json:",omitempty"`
 	PinnedToTop bool  `json:",omitempty"`
 }
+
+// The rarities Telegram gives a name in place of a number.
+const (
+	RarityUncommon  = -1
+	RarityRare      = -2
+	RarityEpic      = -3
+	RarityLegendary = -4
+)
 
 // CanManage tells a profile's gift Telegram knows by an id of its saved
 // gifts, which may be shown, hidden or pinned by whom it is (Telegram
@@ -100,12 +110,18 @@ func (g Gift) CanPin() bool {
 	return g.CanManage() && g.Unique && !g.Unsaved
 }
 
+// CanConvert tells a gift Telegram gives ConvertStars Stars for, taking it
+// away for good, while GiftManager's ConvertPeriod since it came lasts.
+func (g Gift) CanConvert() bool {
+	return g.CanManage() && !g.Unique && !g.Converted && g.ConvertStars > 0
+}
+
 // SameSaved tells whether g and o are the same saved gift.
 func (g Gift) SameSaved(o Gift) bool {
 	return g.MsgID == o.MsgID && g.SavedID == o.SavedID && (g.MsgID != 0 || g.SavedID != 0)
 }
 
-// GiftManager shows, hides and pins the gifts of the account's profile and
+// GiftManager shows, hides, pins and converts the gifts of the account's profile and
 // of the channels it manages. Its calls change the profile on Telegram.
 type GiftManager interface {
 	// ShowGift shows gift on chat's profile, or hides it there.
@@ -119,6 +135,11 @@ type GiftManager interface {
 	// profile in the order of pinned, all of them, as Telegram Desktop's
 	// reorderPinned.
 	ReorderPinnedGifts(ctx context.Context, chat int64, pinned []Gift) error
+	// ConvertGift gives gift, of chat's profile or of a message in chat,
+	// back to Telegram for its Stars. It cannot be undone.
+	ConvertGift(ctx context.Context, chat int64, gift Gift) error
+	// ConvertPeriod is how long after it came a gift may be converted.
+	ConvertPeriod() time.Duration
 }
 
 // Limited tells a gift of which only Total are sold, as its badge says.

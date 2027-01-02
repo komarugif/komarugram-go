@@ -140,7 +140,7 @@ func (p *profilePage) Update(gtx layout.Context, me model.Profile, invalidate fu
 		p.editing, p.problem = true, nil
 		fillField(&p.first.editor, me.FirstName)
 		p.last.editor.SetText(me.LastName)
-		p.username.editor.SetText(me.Username)
+		p.username.editor.SetText(me.EditableUsername)
 		p.bio.editor.SetText(me.Bio)
 		p.first.Focus(gtx)
 		return
@@ -179,7 +179,7 @@ func (p *profilePage) Update(gtx layout.Context, me model.Profile, invalidate fu
 		p.problem = err
 		return
 	}
-	if e == (model.ProfileEdit{FirstName: me.FirstName, LastName: me.LastName, Username: me.Username, Bio: me.Bio}) {
+	if e == (model.ProfileEdit{FirstName: me.FirstName, LastName: me.LastName, Username: me.EditableUsername, Bio: me.Bio}) {
 		p.editing, p.problem = false, nil
 		return
 	}

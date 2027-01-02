@@ -23,8 +23,8 @@ var inBubble atomic.Bool
 // 2000-01-01 00:00 UTC, for time.Now in the UI and in the demo's data
 // alike, and moves only while everything in the bubble waits: a frame's
 // time, the dates the history shows and the phase of an animation are
-// the same in every run. The local time is UTC, so that machines in
-// other zones draw the same hours. settleBubble lets the work a frame
+// the same in every run. The local time is UTC for the whole package
+// (TestMain), so that machines in other zones draw the same hours. settleBubble lets the work a frame
 // started end before the next frame is drawn.
 //
 // Nothing in the bubble may wait on the world outside it: a goroutine
@@ -36,9 +36,6 @@ var inBubble atomic.Bool
 // program draws runs outside the bubble, and is not one to compare.
 func rendering(t *testing.T, f func(t *testing.T)) {
 	t.Helper()
-	local := time.Local
-	time.Local = time.UTC
-	defer func() { time.Local = local }()
 	// What the process keeps for good is made outside the bubbles: one made
 	// in a bubble may not be used from the next, a subtest's (the zstd
 	// decoder of the embedded modules waits on channels of its own).

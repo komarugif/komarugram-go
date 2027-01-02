@@ -108,9 +108,14 @@ func (h *stickerHover) frame() image.Image {
 	p.media.EndFrame()
 	p.images.EndFrame()
 	h.router.Frame(ops)
+	// What lies blurred beside a picture is not it.
+	beside := map[image.Image]bool{}
+	for _, backdrop := range p.images.backdrops {
+		beside[backdrop.im] = true
+	}
 	var shown image.Image
 	for im, texture := range p.images.entries {
-		if texture.seen == p.images.generation && (shown == nil || im != h.first) {
+		if !beside[im] && texture.seen == p.images.generation && (shown == nil || im != h.first) {
 			shown = im
 		}
 	}

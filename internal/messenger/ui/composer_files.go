@@ -25,6 +25,8 @@ type fileChoice struct {
 	path  string
 	paths []string
 	err   error
+	// edit is the message the files are for, when it is there already.
+	edit *boxEdit
 }
 
 // fileFilter narrows a file chooser to a kind of file: name is what the

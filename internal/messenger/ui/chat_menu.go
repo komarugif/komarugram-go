@@ -12,10 +12,12 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 )
 
 // chatMenuAction is an item of the menu of a chat's header.
@@ -53,7 +55,14 @@ const (
 	// Delete chat, or a basic group's Delete and leave.
 	chatMenuClear
 	chatMenuDelete
+	chatMenuAutoDelete
 	chatMenuActions
+	// Private actions stay out of the cloud menu customization catalog.
+	chatMenuKey
+	chatMenuTimer
+	chatMenuPin
+	chatMenuWelcomeDelete
+	chatMenuCount
 )
 
 // headButton is the size of a button of the header.
@@ -65,7 +74,7 @@ type chatMenu struct {
 	menu  contextMenu
 	open  bool
 	rect  image.Rectangle
-	items [chatMenuActions]surface
+	items [chatMenuCount]surface
 	// search and more are the header's buttons; dismiss takes clicks around
 	// the open menu.
 	search, more surface
@@ -74,6 +83,15 @@ type chatMenu struct {
 
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
+	if p.templates != nil {
+		return []chatMenuAction{chatMenuWelcomeDelete}
+	}
+	if p.secret != nil && !p.secret.state.Ready {
+		return []chatMenuAction{chatMenuSearch, chatMenuDelete}
+	}
+	if p.secret != nil {
+		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuPin, chatMenuClear, chatMenuDelete}
+	}
 	if p.thread {
 		return p.threadMenuActions()
 	}
@@ -82,6 +100,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
+	if source, ok := p.source.(historyTimerStore); ok && p.threadRoot == 0 && source.CanSetHistoryTimer(p.chat) {
+		out = append(out, chatMenuAutoDelete)
+	}
 	if p.threadRoot == 0 && canManage(p.source, p.chat, p.kind) {
 		out = append(out, chatMenuManage)
 	}
@@ -148,7 +169,31 @@ func (p *chatPage) threadMenuActions() []chatMenuAction {
 }
 
 func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) string {
+	if p.secret != nil {
+		switch a {
+		case chatMenuPin:
+			if p.secret.chat.Pinned {
+				return l.T("chat_row.unpin")
+			}
+			return l.T("chat_row.pin")
+		case chatMenuKey:
+			return l.T("secret_chat.key_title")
+		case chatMenuTimer:
+			return l.T("secret_chat.timer")
+		case chatMenuClear:
+			return l.T("secret_chat.flush")
+		case chatMenuDelete:
+			if p.secret.state.State == secretchat.Closed {
+				return l.T("secret_chat.remove")
+			}
+			return l.T("secret_chat.discard")
+		}
+	}
 	switch a {
+	case chatMenuWelcomeDelete:
+		return l.T("welcome.delete_all")
+	case chatMenuAutoDelete:
+		return l.T("chat_menu.auto_delete")
 	case chatMenuRemoveNews:
 		return l.T("news.remove_channel")
 	case chatMenuRemoveChats:
@@ -162,7 +207,7 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 	case chatMenuJournal:
 		return l.T("journal.menu")
 	case chatMenuManage:
-		return l.T("manage.title")
+		return manageText(l, p.kind, "title")
 	case chatMenuStatistics:
 		return l.T("stats.title")
 	case chatMenuBoosts:
@@ -196,11 +241,19 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 
 func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
+	case chatMenuPin:
+		return iconPinMenu
+	case chatMenuAutoDelete:
+		return iconHistory
+	case chatMenuKey:
+		return iconSecretKey
+	case chatMenuTimer:
+		return iconHistory
 	case chatMenuRemoveNews, chatMenuRemoveChats:
 		return iconClose
 	case chatMenuClear:
 		return iconClearHistory
-	case chatMenuDelete:
+	case chatMenuDelete, chatMenuWelcomeDelete:
 		return iconDelete
 	case chatMenuLeave:
 		return iconLogOut
@@ -230,6 +283,12 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 
 // headActionsWidth is how much of the header's end its buttons take.
 func (p *chatPage) headActionsWidth(gtx layout.Context) int {
+	if p.secret != nil {
+		if !p.secret.hasKey() {
+			return gtx.Dp(headButton)
+		}
+		return 2 * gtx.Dp(headButton)
+	}
 	n := 0
 	if p.hasHeadMenu() {
 		n++
@@ -244,6 +303,9 @@ func (p *chatPage) headActionsWidth(gtx layout.Context) int {
 // has none once the settings hide all it would show, and that of a page over
 // the chat, as a message's edits, has none.
 func (p *chatPage) hasHeadMenu() bool {
+	if p.templates != nil {
+		return len(p.messages) > 0 && !p.frozen.Frozen()
+	}
 	return p.overChat == nil && (!p.thread || len(p.chatMenuActions()) > 0)
 }
 
@@ -277,7 +339,10 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	if menu {
 		draw(&m.more, iconMore, l.T("chat_menu.more"))
 	}
-	if p.canSearchChat() {
+	if p.secret != nil && p.secret.hasKey() {
+		draw(&p.secret.key, iconSecretKey, l.T("secret_chat.key_title"))
+	}
+	if p.canSearchChat() && p.secret == nil {
 		draw(&m.search, iconSearch, l.T("chat_menu.search"))
 	}
 	if !menu {
@@ -323,6 +388,36 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			continue
 		}
 		m.open = false
+		if a == chatMenuWelcomeDelete {
+			p.templates.ask(nil, true)
+			return
+		}
+		if a == chatMenuAutoDelete {
+			p.historyTimer.open(p.chat)
+			gtx.Execute(op.InvalidateCmd{})
+			return
+		}
+		if s := p.secret; s != nil {
+			switch a {
+			case chatMenuPin:
+				s.togglePin()
+			case chatMenuSearch:
+				p.openChatSearch(gtx)
+			case chatMenuKey:
+				s.showKey()
+			case chatMenuTimer:
+				s.screen = "timer"
+			case chatMenuClear:
+				s.screen = "flush"
+			case chatMenuDelete:
+				s.screen = "discard"
+				if s.state.State == secretchat.Closed {
+					s.screen = "remove"
+				}
+			}
+			gtx.Execute(op.InvalidateCmd{})
+			return
+		}
 		switch a {
 		case chatMenuRemoveNews:
 			p.startMembership(p.chat, membershipRemoveNews)

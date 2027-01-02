@@ -181,7 +181,14 @@ func TestPicturesOpenFromTheirPlace(t *testing.T) {
 			if !v.open || v.opening.source == nil || v.opening.tile.picture == nil {
 				t.Fatalf("click at %v: open %t, from a tile %t", at, v.open, v.opening.source != nil)
 			}
-			if tile := v.opening.tile; !at.Round().In(tile.visible) || !tile.visible.In(tile.shape.Rect) {
+			tile := v.opening.tile
+			// A click beside a picture narrower than its bubble, on what
+			// lies blurred there, opens it from its own place.
+			beside := 0
+			if r := h.a.history.rows[v.current]; r != nil {
+				beside = max(0, (r.fill-tile.shape.Rect.Dx()+1)/2)
+			}
+			if over := image.Rect(tile.visible.Min.X-beside, tile.visible.Min.Y, tile.visible.Max.X+beside, tile.visible.Max.Y); !at.Round().In(over) || !tile.visible.In(tile.shape.Rect) {
 				t.Fatalf("it opens from %v, seen in %v, and was clicked at %v", tile.shape.Rect, tile.visible, at)
 			}
 			h.frames(60)
@@ -251,14 +258,16 @@ func TestArticlePhotoOpensFromItsPlace(t *testing.T) {
 		frame()
 	}
 	var at f32.Point
-	waitFor(t, "a photo of the article", frame, func() bool {
+	// The viewer opens from the picture, which a goroutine reads.
+	over := func() bool {
 		for y := float32(20); y < 600; y += 30 {
 			at = f32.Pt(350, y)
 			send(pointer.Move, at, 0)
 			if r := view.page.rows[key.MessageID]; r != nil {
 				for _, media := range r.articleState.media {
 					if media.media.Hovered() {
-						return true
+						im, _ := view.page.media.Frame(media.tile, false)
+						return im != nil
 					}
 				}
 			}
@@ -266,10 +275,15 @@ func TestArticlePhotoOpensFromItsPlace(t *testing.T) {
 		view.list.Position.BeforeEnd = true
 		view.list.Position.Offset += 200
 		return false
-	})
+	}
+	waitFor(t, "a photo of the article", frame, over)
+	// What else of the article comes moves the photo: it is clicked where it
+	// is once all is there.
+	waitFormulas(t)
 	for range 40 {
 		frame()
 	}
+	waitFor(t, "the photo in its place", frame, over)
 	send(pointer.Press, at, pointer.ButtonPrimary)
 	send(pointer.Release, at, 0)
 	v := view.viewer

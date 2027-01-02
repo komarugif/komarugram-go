@@ -156,7 +156,10 @@ func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, 
 				detail = "@" + name
 			}
 		}
-		return f.row(gtx, c, l.ChatTitle(c), detail, avatar, f.selection[c.ID], false)
+		if isSecret(c) {
+			detail = l.T("secret_chat.title")
+		}
+		return f.row(gtx, c, recipientTitle(l, c), detail, avatar, f.selection[c.ID], false)
 	}
 	return f.keys.Field(gtx, &f.search, func(gtx layout.Context) layout.Dimensions {
 		return f.list.Layout(gtx, len(targets), row)
@@ -191,10 +194,10 @@ func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights 
 	match := f.filterChats(gtx)
 	var saved, out []model.Chat
 	for _, c := range chats {
-		if (match != nil && !match(c)) || (rights != nil && !rights.CanSend(c.ID)) {
+		if (match != nil && !match(c)) || (rights != nil && !isSecret(c) && !rights.CanSend(c.ID)) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(l.ChatTitle(c)), query) {
+		if query != "" && !strings.Contains(strings.ToLower(recipientTitle(l, c)), query) {
 			if f.usernames == nil || handle == "" || !strings.Contains(strings.ToLower(f.usernames.Username(c.ID)), handle) {
 				continue
 			}
@@ -211,29 +214,40 @@ func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights 
 // pickerAvatar leaves room for an outline around a selected photo, with the
 // check on its lower right. Existing members use the theme's neutral colors.
 func pickerAvatar(gtx layout.Context, c model.Chat, title string, draw avatarLayout, progress float32, locked bool) layout.Dimensions {
+	id, kind := recipientAvatar(c)
+	return selectableAvatar(gtx, id, kind, title, draw, 40, progress, locked, dialogSurface(gtx))
+}
+
+func avatarSelection(gtx layout.Context, selection *wdk.FloatTween, checked bool) float32 {
+	selection.Duration = token.DurationShort3
+	return selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+}
+
+// selectableAvatar shares the shrinking photo, ring and growing check
+// between recipient pickers and the larger avatars of the chat list.
+func selectableAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, draw avatarLayout, size unit.Dp, progress float32, locked bool, background token.MatColor) layout.Dimensions {
 	if draw == nil {
 		draw = avatar
 	}
 	if progress == 0 {
-		return draw(gtx, c.ID, c.Kind, title, 40)
+		return draw(gtx, id, kind, title, size)
 	}
 	sc := scheme(gtx)
 	tone, on := sc.Primary.Color, sc.Primary.OnColor
 	if locked {
 		tone, on = sc.SurfaceVariant.OnColor, sc.Surface.Color
 	}
-	d := gtx.Dp(40)
-	background := dialogSurface(gtx)
+	d := gtx.Dp(size)
 	paint.FillShape(gtx.Ops, tone.AsNRGBA(), avatarShape(gtx, image.Pt(d, d)).Op(gtx.Ops))
 	gap := gtx.Dp(1.5)
 	ring := op.Offset(image.Pt(gap, gap)).Push(gtx.Ops)
 	inner := d - 2*gap
 	paint.FillShape(gtx.Ops, background.AsNRGBA(), avatarShape(gtx, image.Pt(inner, inner)).Op(gtx.Ops))
 	ring.Pop()
-	side := unit.Dp(40 - 6*progress)
+	side := size - unit.Dp(6*progress)
 	inset := (d - gtx.Dp(side)) / 2
 	photo := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
-	draw(gtx, c.ID, c.Kind, title, side)
+	draw(gtx, id, kind, title, side)
 	photo.Pop()
 	badge, border := gtx.Dp(18), gtx.Dp(2)
 	corner := d - badge
@@ -266,14 +280,18 @@ func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail s
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
 	// A check box to accessibility, named by the chat's title.
+	name := title
+	if isSecret(c) {
+		// The peer has an ordinary chat of the same name.
+		name = detail + ", " + title
+	}
 	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor,
-		button: title, role: semantic.CheckBox, checkable: true, selected: checked}
+		button: name, role: semantic.CheckBox, checkable: true, selected: checked}
 	content := func(gtx layout.Context) layout.Dimensions {
 		avatarPx := gtx.Dp(40)
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
 		offset(gtx, avatarAt, func(gtx layout.Context) layout.Dimensions {
-			r.selection.Duration = token.DurationShort3
-			progress := r.selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+			progress := avatarSelection(gtx, &r.selection, checked)
 			r.shown = progress
 			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})
@@ -292,7 +310,20 @@ func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail s
 		text.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-right, 0), size.Y)}
 		macro := op.Record(gtx.Ops)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(text, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			if !isSecret(c) {
+				return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			}
+			// The lock is right after the name, however short it is.
+			px, gap := gtx.Dp(16), gtx.Dp(6)
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-px-gap)
+				return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
+			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				offset(gtx, image.Pt(gap, 0), func(gtx layout.Context) layout.Dimensions {
+					return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, secretAccent(gtx)) })
+				})
+				return layout.Dimensions{Size: image.Pt(px+gap, px)}
+			}))
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if detail == "" {
 				return layout.Dimensions{}

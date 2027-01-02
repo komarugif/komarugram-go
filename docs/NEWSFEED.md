@@ -19,7 +19,7 @@ News-related file compared is identical to the reviewed revision, and
 KomaruGram previously used gotd `v0.166.1` (layer 233), whose generated
 registry lacks the feed methods. The `v0.168.0` registry is layer 234,
 and `v0.169.0` already exposes the core News calls and read update.
-The feed was built on `v0.177.0` (layer 236). The dependency is now
+The feed was built on `v0.177.0` (layer 236). The next upgrade was to
 `v0.180.0` (2026-12-13), the first tagged release on layer 237. Its
 generated `tg` package includes the feed methods, the tagged response
 variants, channel membership fields, `*tg.UpdateReadFeed` and layer 237's
@@ -32,7 +32,7 @@ KomaruGram currently routes raw update batches through `Store.Handle`.
 | Operation | Layer 236 contract |
 | --- | --- |
 | Read Added | `feed.getFeed` → `feed.feedMessages` or `feed.feedMessagesNotModified`. Both clients use `filter_id = 0`, `add_offset = 0`, `hash = 0` and an optional `offset_position`. The schema also offers `offset_to_max_read` and min/max bounds. |
-| Read For You or search | `feed.getForYou` → `feed.forYouFeed` with `items`, peers and optional `recommendation_id`. The request takes a limit and optional `query`; both clients leave the schema's `refresh` flag unset in their feed loaders. |
+| Read For You or search | `feed.getForYou` → `feed.forYouFeed` with `items`, peers and optional `recommendation_id`. The request takes a limit and optional `query`; `refresh` asks for new recommendations rather than the next ones: Android sets it when the list is pulled, Desktop since 7.6 when the user comes back. |
 | Mark Added as read | `feed.readFeed(filter_id, max_position)` → `Updates`. `updateReadFeed` carries a filter ID, the new position and an optional pair of total and muted unread counts. The page can also supply `read_max_position`. |
 | Manage interests | `feed.getInterestCategories(hash)` returns categories plus selected IDs, or a not-modified variant. `feed.setInterestCategories(category_ids)` returns `Bool`. Categories can include plain emoji or a custom emoji document ID. |
 | Manage channel membership | `channels.joinChannel(for_news)` returns `messages.ChatInviteJoinResult`. In gotd it now takes `*tg.ChannelsJoinChannelRequest`; ordinary joins leave `ForNews` unset. `channels.editChannelNews(news)` and `channels.leaveChannel` return `Updates`. `channel.in_news` is `flags2.21`. |
@@ -71,9 +71,8 @@ Android revision uses (`feed.setExpandedView`, `expanded_view`,
 Android master also consumes `updateReadFeed` in its updates processor, which
 the reviewed 13.4.4 controller did not.
 
-KomaruGram depends on gotd `v0.180.0` and so speaks layer 237; the client
-builds on it without changes, as the schema's changes to the feed only add
-fields. What the layer offers is adopted in stages:
+KomaruGram now uses the [layer 239 fork](LAYER_239.md) of gotd.
+The following stages describe the earlier move to layer 237:
 
 1. **Move to the layer.** gotd `v0.180.0`; this document. Done.
 2. **Hide the channel on Not interested.** Done: once its Undo has passed,
@@ -144,7 +143,8 @@ fields. What the layer offers is adopted in stages:
    `for_you_translate_to_lang`, skipping it and
    `for_you_do_not_translate_langs`; both send `feed.translatePosts` in
    batches of 20 posts and 32000 characters.
-   - *Telegram Desktop* has no Premium check. It detects at most 10 posts'
+   - *Telegram Desktop* had no Premium check before 7.6, which follows
+     the keys below. It detects at most 10 posts'
      languages a pass with `Platform::Language::Recognize`
      (`lib_spellcheck`): Windows' ELS (`elscore.dll`), macOS'
      `NLLanguageRecognizer`, CLD3 on Linux; counts a text's entities as
@@ -406,6 +406,21 @@ without a round trip, and stays where it was left: new posts arrive only
 by the user's own **Refresh feed** in the menu, which drops the lists
 and loads them again. A refresh that finds nothing offline keeps the
 saved list, so nothing is lost to a failed refresh.
+
+Telegram Desktop 7.6 asks For You for new recommendations
+(`feed.getForYou` with `refresh`) when the user comes back after ten
+minutes, puts them above the others and leads to them with a **New posts**
+button. KomaruGram had this, and sent `refresh` with Refresh feed, in
+January 2027. Checked live, both brought posts already seen, while
+Refresh feed without the flag gave new ones. Both were taken out.
+
+The posts of a channel the account lost (`channelForbidden`, or
+`CHANNEL_PRIVATE` when its history is read) leave both tabs.
+
+Android 13.5 also replaces the posts of For You not seen yet once Telegram
+has answered a **Not interested**. This was tried too and taken out: live
+it made no visible difference, and posts dropped unseen may never come
+again.
 
 When News is available, an unsubscribed broadcast channel offers **Join
 Channel** followed by **Add to News**. Adding it keeps the channel out of

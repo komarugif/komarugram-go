@@ -171,6 +171,11 @@ func (t *tooltips) layout(gtx layout.Context) {
 	if !t.visible(gtx) {
 		return
 	}
+	t.draw(gtx, min(gtx.Dp(tooltipMaxWidth), (t.size.X+1)/2))
+}
+
+// draw also serves keyboard hints anchored to a control rather than the pointer.
+func (t *tooltips) draw(gtx layout.Context, maxWidth int) {
 	colors := tooltipLight
 	if isDark(gtx) {
 		colors = tooltipDarkTheme
@@ -178,7 +183,6 @@ func (t *tooltips) layout(gtx layout.Context) {
 	// kBorderInset: the border inside it, 1 a side.
 	border := gtx.Dp(1)
 	padLeft, padTop, padRight, padBottom := gtx.Dp(8), gtx.Dp(4), gtx.Dp(8), gtx.Dp(5)
-	maxWidth := min(gtx.Dp(tooltipMaxWidth), (t.size.X+1)/2)
 	tgtx := gtx
 	tgtx.Constraints = layout.Constraints{Max: image.Pt(max(1, maxWidth-padLeft-padRight), t.size.Y)}
 	macro := op.Record(gtx.Ops)

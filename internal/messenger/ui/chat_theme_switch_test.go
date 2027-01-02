@@ -43,7 +43,7 @@ func themedChats(t *testing.T, size image.Point, cached bool) *columnHarness {
 	if err := themes.source.SetChatTheme(t.Context(), 5, choices[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	h.a.store.(interface{ HidePinned(int64) }).HidePinned(5)
+	h.a.store.(model.PinnedSource).HidePinned(5)
 	themes.source = slowThemes{themes.source, time.Second, cached}
 	return h
 }

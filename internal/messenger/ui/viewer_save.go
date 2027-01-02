@@ -29,7 +29,7 @@ type viewerFile struct {
 // canKeep reports whether the photo m may be saved and copied: not when its
 // chat protects its content, as in Telegram Desktop.
 func canKeep(m model.Message) bool {
-	return !m.NoForwards && m.Media != nil && m.Kind == model.MessagePhoto
+	return mayKeep(m) && m.Media != nil && m.Kind == model.MessagePhoto
 }
 
 // canSave reports whether the viewer offers to save the photo m: a file of the

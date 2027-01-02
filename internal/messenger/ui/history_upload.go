@@ -18,21 +18,69 @@ import (
 // store tells nobody of a chunk, too many of them come.
 const uploadRedraw = 100 * time.Millisecond
 
+// uploadOf is what tells of m's upload, and m's key there. A row of the
+// scheduled messages has a key of its own, and the outbox's in its entry.
+func (p *chatPage) uploadOf(m model.Message) (model.UploadSource, model.MessageKey, bool) {
+	if p.queue == nil || m.Scheduled == nil {
+		source, ok := p.source.(model.UploadSource)
+		return source, m.Key, ok
+	}
+	key := m.Key
+	key.MessageID = model.MessageID(m.Scheduled.ID)
+	source, ok := p.overChat.source.(model.UploadSource)
+	return source, key, ok
+}
+
 // uploading tells how far m, a file on its way to Telegram, went. A message
 // that failed shows that instead: it waits for the user, moving nowhere.
 func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
-	if !m.Sending || m.SendError != "" {
+	if job := p.composer.fileEditOf(m); job != nil {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+		return model.UploadStatus{Done: job.sent.Load(), Total: job.total.Load()}, true
+	}
+	if !m.Sending || m.SendError != "" && p.secret == nil {
 		return model.UploadStatus{}, false
 	}
-	source, ok := p.source.(model.UploadSource)
+	source, key, ok := p.uploadOf(m)
 	if !ok {
 		return model.UploadStatus{}, false
 	}
-	status, ok := source.UploadStatus(m.Key)
-	if ok {
+	status, ok := source.UploadStatus(key)
+	if ok || p.secret != nil && p.secret.online && m.Media != nil {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
 	}
 	return status, ok
+}
+
+// transferring tells how far m went, a file on its way to Telegram or a timed
+// one on its way from it, which comes whole before it opens.
+func (p *chatPage) transferring(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
+	if o := p.openingOf(m); o != nil {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+		return model.UploadStatus{Done: o.progress.Load(), Total: m.Media.Size}, true
+	}
+	return p.uploading(gtx, m)
+}
+
+// cancelTransfer stops what transferring tells of.
+func (p *chatPage) cancelTransfer(m model.Message) {
+	if o := p.openingOf(m); o == nil {
+		p.cancelUpload(m)
+	} else if o.ready != nil {
+		// Once it has come its timer is being started, and it opens.
+		p.secret.cancelOpening()
+	}
+}
+
+// openingOf is the opening of m, a timed file of a secret chat, while it is.
+func (p *chatPage) openingOf(m model.Message) *secretOpening {
+	if p.secret == nil || m.Media == nil {
+		return nil
+	}
+	if o := p.secret.opening; o != nil && o.message.Key == m.Key {
+		return o
+	}
+	return nil
 }
 
 // transferShare is the share of a file on its way, up or down, that a ring
@@ -64,12 +112,19 @@ func transferPlateAt(tile, plate image.Point, diameter, gap int) image.Point {
 // cancelUpload takes m out of its message, or ends the message with the last
 // of its files; the database is no business of a frame.
 func (p *chatPage) cancelUpload(m model.Message) {
-	source, ok := p.source.(model.UploadSource)
+	if job := p.composer.fileEditOf(m); job != nil {
+		job.stop()
+		return
+	}
+	source, key, ok := p.uploadOf(m)
 	if !ok {
 		return
 	}
+	if p.queue != nil && m.Scheduled != nil {
+		p.queue.erase(true, m.Scheduled.ID)
+	}
 	go func() {
 		defer crash.Recover("cancel upload", nil)
-		source.CancelUpload(m.Key)
+		source.CancelUpload(key)
 	}()
 }

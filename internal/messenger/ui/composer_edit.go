@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,7 +16,6 @@ import (
 
 	"gio-mw/token"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -103,14 +101,38 @@ func (c *messageComposer) saveEdit(chat int64) {
 	if d.editing == nil || d.sending {
 		return
 	}
-	editor, ok := c.source.(model.MessageEditor)
-	if !ok {
-		return
-	}
 	m := *d.editing
 	text := d.editor.Text()
 	entities := model.SortEntities(d.entities)
-	if !model.Editable(m, d.editKind, time.Now(), editor.EditTimeLimit()) {
+	var save func(context.Context) error
+	editable := false
+	if m.WelcomeID != 0 {
+		source, ok := c.source.(*welcomeHistory)
+		if !ok {
+			return
+		}
+		editable = model.EditableWelcome(m)
+		save = func(ctx context.Context) error {
+			return source.store.EditWelcome(ctx, chat, m.WelcomeID, text, entities)
+		}
+	} else if m.Scheduled != nil {
+		store, ok := c.source.(model.ScheduledMessagesStore)
+		if !ok {
+			return
+		}
+		editable = model.EditableScheduled(m, d.editKind)
+		save = func(ctx context.Context) error {
+			return store.EditScheduledMessage(ctx, chat, m.Scheduled.ID, model.ScheduledEdit{Text: &text, Entities: entities})
+		}
+	} else {
+		editor, ok := c.source.(model.MessageEditor)
+		if !ok {
+			return
+		}
+		editable = model.Editable(m, d.editKind, time.Now(), editor.EditTimeLimit())
+		save = func(ctx context.Context) error { return editor.EditMessage(ctx, m.Key, text, entities) }
+	}
+	if !editable {
 		d.err = model.ErrEditForbidden
 		return
 	}
@@ -138,7 +160,7 @@ func (c *messageComposer) saveEdit(chat int64) {
 		})
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 		defer cancel()
-		err := editor.EditMessage(ctx, m.Key, text, entities)
+		err := save(ctx)
 		select {
 		case c.edits <- editResult{chat: chat, msg: m, err: err}:
 			c.invalidate()
@@ -173,6 +195,8 @@ func editErrorText(err error, l localization.Catalog) string {
 		return l.Count("composer.edit_limit", long.Over, nil)
 	case errors.Is(err, model.ErrEditForbidden), errors.Is(err, model.ErrMessageEmpty), errors.Is(err, model.ErrMessageNotModified):
 		return l.T("composer.edit_error")
+	case errors.Is(err, model.ErrScheduleTooSoon):
+		return l.T("schedule.invalid")
 	}
 	return ""
 }
@@ -192,7 +216,7 @@ func (p *chatPage) lastEditable() (model.Message, bool) {
 // album that has the caption, when the account may edit it.
 func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 	editor, ok := p.source.(model.MessageEditor)
-	if !ok || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
+	if !ok && p.queue == nil && p.templates == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
 		return model.Message{}, false
 	}
 	parts := messageParts(m)
@@ -202,6 +226,14 @@ func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 			part = one
 			break
 		}
+	}
+	// Its own text is edited, whatever language it shows in.
+	part = p.untranslated(part)
+	if p.templates != nil {
+		return part, model.EditableWelcome(part)
+	}
+	if p.queue != nil {
+		return part, part.Scheduled != nil && part.Scheduled.ID > 0 && model.EditableScheduled(part, p.kind)
 	}
 	if !model.Editable(part, p.kind, time.Now(), editor.EditTimeLimit()) {
 		return model.Message{}, false
@@ -217,21 +249,36 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 	if d == nil || d.editing == nil || p == nil {
 		return
 	}
+	found := false
 	for _, m := range p.messages {
 		for _, part := range messageParts(m) {
-			if part.Key != d.editing.Key {
+			same := part.Key == d.editing.Key
+			if d.editing.WelcomeID != 0 {
+				same = part.WelcomeID == d.editing.WelcomeID
+			}
+			if part.Scheduled != nil && d.editing.Scheduled != nil {
+				// The rows of the queue may change their keys.
+				same = part.Scheduled.ID == d.editing.Scheduled.ID
+			}
+			if !same {
 				continue
 			}
+			found = true
 			if part.Deleted {
 				c.endEdit(chat)
 				p.toast.Show(l.T("composer.edit_deleted"))
 				return
 			}
-			if part.ContentRevision != d.editing.ContentRevision && !d.sending {
+			if part = p.untranslated(part); part.ContentRevision != d.editing.ContentRevision && !d.sending {
 				fresh := part
 				d.editing = &fresh
 			}
 		}
+	}
+	if (d.editing.Scheduled != nil || d.editing.WelcomeID != 0) && !found && !d.sending {
+		// Both lists are loaded whole. The edited entry disappeared.
+		c.endEdit(chat)
+		p.toast.Show(l.T("composer.edit_deleted"))
 	}
 }
 
@@ -243,7 +290,7 @@ func (c *messageComposer) editKeys(gtx layout.Context, chat int64, d *messageDra
 		return
 	}
 	filters := formatShortcuts(&d.editor)
-	up := d.editing == nil && d.editor.Len() == 0 && p != nil
+	up := d.editing == nil && d.editor.Len() == 0 && p != nil && p.secret == nil
 	if up {
 		filters = append(filters, key.Filter{Focus: &d.editor, Name: key.NameUpArrow})
 	}
@@ -349,7 +396,7 @@ func (m *fieldMenu) shown(d *messageDraft) (edits []fieldEdit, formats bool) {
 func (c *messageComposer) applyEdit(gtx layout.Context, d *messageDraft, a fieldEdit) {
 	switch a {
 	case fieldCut, fieldCopy:
-		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(d.editor.SelectedText()))})
+		copyRich(gtx, selectedRich(&d.editor, d.entities), nil)
 		if a == fieldCut && d.editor.Delete(1) != 0 {
 			c.textChanged(d)
 		}
@@ -370,6 +417,7 @@ const fieldMenuWidth = 320
 // openFieldMenu opens the menu at pos in the field, when text is selected or
 // for a finger.
 func (c *messageComposer) openFieldMenu(gtx layout.Context, d *messageDraft, pos image.Point, touch bool) {
+	touch = touch || c.textOnly()
 	if s, e := d.editor.Selection(); s == e && !touch {
 		return
 	}
@@ -418,6 +466,7 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 		area.Pop()
 	}
 	edits, formats := m.shown(d)
+	formats = formats && !c.textOnly()
 	width := unit.Dp(fieldMenuWidth)
 	if !formats {
 		width = 200 // There are no shortcuts beside the texts.

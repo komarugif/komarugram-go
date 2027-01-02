@@ -258,6 +258,8 @@ func previewContent(p *model.Preview, m model.Message) {
 	// A poll or a checklist shows its question or title, as Telegram
 	// Desktop's MediaPoll::toPreview and MediaTodoList::toPreview do.
 	switch {
+	case m.Transcript != nil && m.Kind == model.MessageVoice:
+		p.Title, _ = model.PreviewText(m.Transcript.Text, nil)
 	case m.Poll != nil:
 		p.Title = strings.Join(strings.Fields(m.Poll.Question), " ")
 	case m.Todo != nil:

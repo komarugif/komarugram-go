@@ -31,6 +31,9 @@ type RemovalPlan struct {
 	Bot bool
 	// Leave tells who the chat is left to: see MembershipStore.
 	Leave LeavePlan
+	// UpTo is the last message a clearing takes, 0 for all there are: see
+	// Withholder.
+	UpTo MessageID
 }
 
 // RemovalChoice is what was chosen in the dialog.

@@ -65,6 +65,8 @@ func navigationID(e drawerEntry) string {
 		return "news"
 	case sectionMoney:
 		return "wallet"
+	case sectionMarket:
+		return "gift_market"
 	case sectionJournal:
 		return "journal"
 	case sectionDownloads:
@@ -73,13 +75,15 @@ func navigationID(e drawerEntry) string {
 	return ""
 }
 
-var messageActionIDs = [menuActions]string{"reply", "edit", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "statistics", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing"}
+var messageActionIDs = [menuActions]string{"reply", "edit", "pin", "pin", "pin", "unpin_selected", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "statistics", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing", "send_now", "reschedule", "attach_file", "replace_file", "add_files", "detach_file"}
 
 func (p *chatPage) messageActionID(a menuAction) string {
 	return messageActionIDs[a]
 }
 func chatRowActionID(a chatRowAction) string {
 	switch a {
+	case chatRowSelect:
+		return "select"
 	case chatRowAddFolder:
 		return "folder_add"
 	case chatRowRemoveFolder:
@@ -108,7 +112,7 @@ func chatRowActionID(a chatRowAction) string {
 	return "pin"
 }
 func chatHeaderActionID(a chatMenuAction) string {
-	return [...]string{"search", "info", "manage", "journal", "statistics", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate", "gift", "boosts", "boost", "clear", "delete"}[a]
+	return [...]string{"search", "info", "manage", "journal", "statistics", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate", "gift", "boosts", "boost", "clear", "delete", "auto_delete"}[a]
 }
 
 type menuChoice struct {
@@ -147,7 +151,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 		message.items = append(message.items, menuChoice{id, title, menuIcon(a)})
 	}
 	out = append(out, message)
-	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"read_mentions", l.T("marks.read_mentions"), iconMention}, {"read_reactions", l.T("marks.read_reactions"), iconHeart}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}, {"block", l.T("block.user"), iconBlock}, {"clear", l.T("removal.clear"), iconClearHistory}, {"delete", l.T("removal.delete"), iconDelete}, {"leave", l.T("menus.leave"), iconLogOut}}})
+	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"read_mentions", l.T("marks.read_mentions"), iconMention}, {"read_reactions", l.T("marks.read_reactions"), iconHeart}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}, {"select", l.T("chat_row.select"), iconSelect}, {"block", l.T("block.user"), iconBlock}, {"clear", l.T("removal.clear"), iconClearHistory}, {"delete", l.T("removal.delete"), iconDelete}, {"leave", l.T("menus.leave"), iconLogOut}}})
 	header := menuCatalog{menuChatHeader, l.T("menus.chat_header"), nil}
 	for a := chatMenuAction(0); a < chatMenuActions; a++ {
 		title := p.chatMenuLabel(a, l)

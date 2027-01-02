@@ -119,9 +119,11 @@ func chatRemovalFlow(t *testing.T) {
 	c.capture("delete-bot")
 	c.click("Удалить", pointer.ButtonPrimary)
 	c.wait("the bot to go", func() bool { _, ok := c.chat(6); return !ok })
-	if !c.app.blocking.store.Blocked(6) {
-		t.Fatal("the bot was not blocked")
+	if c.app.blocking.store.Blocked(6) {
+		t.Fatal("the bot was blocked while it can be undone")
 	}
+	c.commit()
+	c.wait("the bot to be blocked", func() bool { return c.app.blocking.store.Blocked(6) })
 
 	// A group the account created tells who it is left to, until it is to
 	// be deleted for everyone.

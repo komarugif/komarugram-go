@@ -35,6 +35,32 @@ func (s *Store) News(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	return s.news(ctx, tab, offset, "")
 }
 
+// NewsAccessRevision implements model.NewsAccess.
+func (s *Store) NewsAccessRevision() uint64 {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.forbidden
+}
+
+// NewsForbidden implements model.NewsAccess.
+func (s *Store) NewsForbidden(chat int64) bool {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.peers[chat].Forbidden
+}
+
+// channelLost notes that Telegram refused the channel to the account.
+func (c *conversation) channelLost(chat int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p, ok := c.peers[chat]; ok && p.Kind == "channel" {
+		p.Forbidden = true
+		c.setPeer(chat, p)
+	}
+}
+
 func (s *Store) SearchNews(ctx context.Context, query string) (model.NewsBatch, error) {
 	return s.news(ctx, model.NewsForYou, model.NewsPosition{}, query)
 }

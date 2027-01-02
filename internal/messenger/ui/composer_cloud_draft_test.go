@@ -80,3 +80,18 @@ func TestComposerCloudDraft(t *testing.T) {
 		t.Fatalf("an edit saved as a draft: %+v", store.saved[2])
 	}
 }
+
+func TestCloudReplyOnlyDraft(t *testing.T) {
+	store := &draftStore{chats: []model.Chat{{ID: 5, Draft: &model.Draft{ReplyTo: 21, Date: time.Unix(100, 0)}}}}
+	c := newMessageComposer(store, func() {})
+	defer c.cancel()
+	c.takeDraft(5)
+	d := c.draft(5)
+	if d.reply == nil || d.reply.Key.ChatID != 5 || d.reply.Key.MessageID != 21 {
+		t.Fatal("missing restored reply")
+	}
+	c.keepDraft(5)
+	if len(store.saved) != 1 || store.saved[0] == nil || store.saved[0].ReplyTo != 21 {
+		t.Fatal("reply-only draft lost")
+	}
+}

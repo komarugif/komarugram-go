@@ -84,24 +84,27 @@ type newsPage struct {
 	wide, panelOpen, indexShown bool
 	panelMotion                 wdk.FloatTween
 	// slide slides what opens over the panel's discussion.
-	slide                                                     pageSlide
-	panelClose                                                surface
-	sidePost                                                  *newsPost
-	site                                                      *siteView
-	runtimeSearched                                           bool
-	savedDiscussion                                           *commentsView
-	followList                                                *newsList
-	followFirst, followOffset                                 int
-	preview                                                   holdPreview
-	previewDismiss                                            byte
-	actionPost                                                *newsPost
-	actionMenu                                                contextMenu
-	actionDismiss, actionPanel                                byte
-	reactionDone                                              chan newsReactionResult
-	ratingDone                                                chan error
-	translated                                                chan newsTranslated
-	auto                                                      newsAutoTranslation
-	translateDraft                                            newsTranslateDraft
+	slide                      pageSlide
+	panelClose                 surface
+	sidePost                   *newsPost
+	site                       *siteView
+	runtimeSearched            bool
+	savedDiscussion            *commentsView
+	followList                 *newsList
+	followFirst, followOffset  int
+	preview                    holdPreview
+	previewDismiss             byte
+	actionPost                 *newsPost
+	actionMenu                 contextMenu
+	actionDismiss, actionPanel byte
+	reactionDone               chan newsReactionResult
+	ratingDone                 chan error
+	translated                 chan newsTranslated
+	auto                       newsAutoTranslation
+	translateDraft             newsTranslateDraft
+	// live are the posts' translations on their way, liveSeen those shown.
+	live                                                      *liveTranslations
+	liveSeen                                                  int
 	hydrated                                                  bool
 	savedRevisions                                            [2]int
 	savedFirst, savedOffset                                   [2]int
@@ -128,6 +131,9 @@ type newsPage struct {
 	// tabPicked says the user switched tabs since News opened: Telegram's
 	// word of the tab no longer moves it.
 	tabPicked bool
+	// access is the revision of the channels lost the posts were checked at.
+	accessChecked bool
+	access        uint64
 }
 
 func (a *App) newsAvailable() bool {
@@ -234,20 +240,6 @@ func (v *newsList) appendBatch(b model.NewsBatch, tab model.NewsTab) {
 	v.offset = b.Next
 }
 
-// remove takes a post the user was not interested in out of the list at
-// once. Its messages stay seen, so a page that repeats them does not add
-// the post back.
-func (v *newsList) remove(post *newsPost) {
-	v.revision++
-	v.posts = slices.DeleteFunc(v.posts, func(p *newsPost) bool { return p == post })
-	if group := post.messages[0].GroupedID; group != 0 {
-		delete(v.albums, newsAlbum{chat: post.messages[0].Key.ChatID, group: group})
-	}
-	if v.indexActive == post {
-		v.indexActive = nil
-	}
-}
-
 func (v *newsList) poll(tab model.NewsTab) {
 	select {
 	case r := <-v.result:
@@ -334,7 +326,8 @@ func (p *newsPage) snapshotTab(v *newsList) model.NewsSnapshot {
 }
 
 // refreshFeed drops the lists and asks for the feed again: the only way
-// new posts arrive, as no refresh happens on its own.
+// new posts arrive, as no refresh happens on its own. The schema's refresh
+// flag is left unset: with it Telegram gave posts already seen.
 func (p *newsPage) refreshFeed() {
 	for i := range p.lists {
 		p.lists[i].reset()
@@ -345,6 +338,7 @@ func (p *newsPage) refreshFeed() {
 func (p *newsPage) update(gtx layout.Context, a *App) {
 	p.searchSiteRuntime()
 	p.hydrate(a)
+	p.dropForbidden(a)
 	if p.preview.active {
 		if _, ok := gtx.Event(pointer.Filter{Target: &p.previewDismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape}); ok {
 			p.preview = holdPreview{}
@@ -532,6 +526,7 @@ func (p *newsPage) openChannelAt(a *App, post *newsPost, id model.MessageID) {
 	if a.thread != nil && !a.thread.news {
 		a.closeComments()
 	}
+	p.continueTranslation(a, post)
 	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: id})
 	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
 }

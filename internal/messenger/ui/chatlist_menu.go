@@ -59,6 +59,13 @@ const (
 	chatRowClear
 	chatRowDelete
 	chatRowLeave
+	chatRowSelect
+	chatRowUnread
+	chatRowMute
+	chatRowUnmute
+	chatRowSelectAll
+	chatRowDeselect
+	chatRowMore
 	chatRowActions
 )
 
@@ -70,7 +77,8 @@ var iconPinChat wdk.IconWidget = func(gtx layout.Context, color token.MatColor) 
 // chatRowMenu is the menu of a chat of the list, and what it asks of the
 // store.
 type chatRowMenu struct {
-	menus menuPreferences
+	menus     menuPreferences
+	selection *chatSelection
 	// store does what the menu offers; nil leaves the menu off.
 	store        model.ChatListActions
 	folderStore  model.FolderManager
@@ -84,6 +92,7 @@ type chatRowMenu struct {
 	archiveOn    func() bool
 	archiveSave  chan error
 	archiveMove  chatRowAction
+	archivePins  pinsKept
 	section      section
 	// remover tells what of a chat can be taken away, and remove asks before
 	// it is; blocker and block are the same of blocking its user.
@@ -91,6 +100,11 @@ type chatRowMenu struct {
 	remove  func(chat model.Chat, clear bool)
 	blocker model.Blocker
 	block   func(chat model.Chat)
+	// secrets are the secret chats, whose rows secretShown lists of the frame;
+	// secret does what the menu asks of one.
+	secrets     *secretPage
+	secretShown []int64
+	secret      *secretRemoval
 	// marker reads the unread mentions and reactions, nil for a store without
 	// them; calm is what the frame hides.
 	marker model.UnreadMarker
@@ -101,6 +115,10 @@ type chatRowMenu struct {
 	premium model.PremiumSource
 	// invalidate redraws the window when a pin is answered.
 	invalidate func()
+	// pinnedOrder is the pinned chats now; unpinned and archived are told of
+	// the chats changed, to offer to undo it. nil in a list without a window.
+	pinnedOrder        func() []int64
+	unpinned, archived func(pinsKept)
 	// ungroup shows a community apart, openCommunity opens one; nil for a
 	// store without communities.
 	ungroup       func(community int64)
@@ -142,6 +160,9 @@ type chatRowMenu struct {
 	// failed is what the last pin came to, for the list's toast, until it
 	// is told.
 	failed error
+	// loose are the chats the last unpin took, for the list to offer to
+	// undo it.
+	loose *pinsKept
 	// unread is what reading the mentions or the reactions came to, likewise.
 	unread error
 }
@@ -163,6 +184,9 @@ func (m *chatRowMenu) row(chat int64) *byte {
 func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if m.store == nil {
 		return nil
+	}
+	if model.IsSecretDialog(c.ID) {
+		return m.secretRowActions(c.ID)
 	}
 	var out []chatRowAction
 	if sec.kind == sectionAll {
@@ -230,6 +254,9 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if c.Community != 0 && c.Kind != model.KindCommunity && m.openCommunity != nil {
 		out = append(out, chatRowCommunity)
 	}
+	if m.selection != nil && sec.kind != sectionSearch && selectableChat(c) {
+		out = append(out, chatRowSelect)
+	}
 	return arrangeMenu(m.menus, menuChatRow, append(out, m.removals(c)...), chatRowActionID)
 }
 
@@ -264,6 +291,14 @@ func (m *chatRowMenu) removals(c model.Chat) []chatRowAction {
 
 // label names a in the menu of c.
 func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
+	if d := m.secrets.dialog(m.id); d != nil {
+		switch a {
+		case chatRowClear:
+			return l.T("secret_chat.flush")
+		case chatRowDelete:
+			return l.T(secretDeleteKey(d.state.State))
+		}
+	}
 	switch a {
 	case chatRowBlock:
 		return blockLabel(m.blocker.BlockRights(m.id), l)
@@ -275,6 +310,24 @@ func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
 
 func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 	switch a {
+	case chatRowSelect:
+		return l.T("chat_row.select")
+	case chatRowUnread:
+		return l.T("chat_row.unread")
+	case chatRowMute:
+		return l.T("composer.mute")
+	case chatRowUnmute:
+		return l.T("composer.unmute")
+	case chatRowSelectAll:
+		return l.T("field.select_all")
+	case chatRowDeselect:
+		return l.T("menu.clear_selection")
+	case chatRowMore:
+		return l.T("chat_menu.more")
+	case chatRowDelete:
+		return l.T("menu.delete_selected")
+	case chatRowBlock:
+		return l.T("chat_selection.block")
 	case chatRowFolderPin:
 		return l.T("chat_row.folder_pin")
 	case chatRowFolderUnpin:
@@ -307,6 +360,18 @@ func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 
 func chatRowIcon(a chatRowAction) wdk.IconWidget {
 	switch a {
+	case chatRowSelect, chatRowSelectAll:
+		return iconSelect
+	case chatRowDeselect:
+		return iconClear
+	case chatRowMore:
+		return iconMore
+	case chatRowMute:
+		return iconNotificationsOff
+	case chatRowUnmute:
+		return iconNotificationsOn
+	case chatRowUnread:
+		return iconMarkUnread
 	case chatRowAddFolder, chatRowRemoveFolder:
 		return iconFolder
 	case chatRowArchive:
@@ -337,7 +402,7 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 
 // show opens the menu of chat id where it was pressed, if it has one.
 func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, id int64) {
-	c, ok := chatByID(chats, id)
+	c, ok := m.find(chats, id)
 	if !ok || m.folderChoice.modal.Shown() {
 		return
 	}
@@ -375,10 +440,16 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			m.touch.press(e)
 		}
 	}
-	for _, id := range shown {
+	for _, id := range slices.Concat(shown, m.secretShown) {
 		for {
 			if _, ok := menuHold(&m.holds, id).Update(gtx, m.row(id)); !ok {
 				break
+			}
+			if s := m.selection; s != nil && s.active() {
+				s.showMenu(m, l, true)
+				s.menu.at = m.origin.Add(m.press.Round())
+				gtx.Execute(op.InvalidateCmd{})
+				continue
 			}
 			m.show(gtx, sec, chats, id)
 		}
@@ -404,7 +475,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			}
 		}
 	}
-	c, ok := chatByID(chats, m.id)
+	c, ok := m.find(chats, m.id)
 	if !ok || !m.open {
 		m.open = false
 		return
@@ -429,7 +500,18 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			continue
 		}
 		m.open = false
+		if model.IsSecretDialog(c.ID) {
+			if a == chatRowPin || a == chatRowUnpin {
+				m.secret.pin(c.ID, a == chatRowPin)
+			} else {
+				m.secret.open(c.ID, a == chatRowClear)
+			}
+			continue
+		}
 		switch a {
+		case chatRowSelect:
+			m.selection.toggle(c.ID, false)
+			gtx.Execute(op.InvalidateCmd{})
 		case chatRowFolderPin, chatRowFolderUnpin:
 			for _, f := range m.folderStore.Folders() {
 				if f.ID == sec.folder {
@@ -512,7 +594,7 @@ func (m *chatRowMenu) readMarks(c model.Chat, kind model.UnreadMark) {
 
 func (m *chatRowMenu) moveArchive(chat int64, action chatRowAction) {
 	result := make(chan error, 1)
-	m.archiveSave, m.archiveMove = result, action
+	m.archiveSave, m.archiveMove, m.archivePins = result, action, m.keepPins([]int64{chat})
 	store, invalidate := m.archiveStore, m.invalidate
 	go func() {
 		if invalidate != nil {
@@ -534,6 +616,9 @@ func (m *chatRowMenu) archiveResult(toast *toast, l localization.Catalog) {
 			key = "chat_row.archive_failed"
 		} else if m.archiveMove == chatRowUnarchive {
 			key = "chat_row.unarchived"
+		} else if m.archived != nil {
+			m.archived(m.archivePins)
+			return
 		}
 		toast.Show(l.T(key))
 	default:
@@ -563,6 +648,7 @@ func (m *chatRowMenu) pin(c model.Chat, pin bool, chats []model.Chat, toast *toa
 			return
 		}
 	}
+	kept := m.keepPins([]int64{c.ID})
 	go func() {
 		defer crash.Recover("pin chat", func(e *crash.Panic) {
 			m.mu.Lock()
@@ -577,11 +663,24 @@ func (m *chatRowMenu) pin(c model.Chat, pin bool, chats []model.Chat, toast *toa
 		err := m.store.PinChat(ctx, c.ID, pin)
 		m.mu.Lock()
 		m.failed = err
+		if err == nil && !pin {
+			m.loose = &kept
+		}
 		m.mu.Unlock()
 		if m.invalidate != nil {
 			m.invalidate()
 		}
 	}()
+}
+
+// keepPins is the order of the pinned chats before the chats of ids are
+// unpinned or archived.
+func (m *chatRowMenu) keepPins(ids []int64) pinsKept {
+	k := pinsKept{back: ids}
+	if m.pinnedOrder != nil {
+		k.order = m.pinnedOrder()
+	}
+	return k
 }
 
 // pinLimitText tells the limit of pins, and what Premium would make it.
@@ -599,9 +698,12 @@ func pinLimitText(p model.Premium, limit int, l localization.Catalog) string {
 // tell shows in the toast what the last pin came to, if it failed.
 func (m *chatRowMenu) tell(toast *toast, l localization.Catalog) {
 	m.mu.Lock()
-	err, unread := m.failed, m.unread
-	m.failed, m.unread = nil, nil
+	err, unread, loose := m.failed, m.unread, m.loose
+	m.failed, m.unread, m.loose = nil, nil, nil
 	m.mu.Unlock()
+	if loose != nil && m.unpinned != nil {
+		m.unpinned(*loose)
+	}
 	if unread != nil {
 		toast.Show(l.T("marks.read_failed") + ": " + mediaErrorText(unread))
 	}

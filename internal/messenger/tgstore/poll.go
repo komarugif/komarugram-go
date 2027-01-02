@@ -94,6 +94,9 @@ func (s *Store) WatchChat(viewer any, chat int64) {
 	if chat == 0 {
 		delete(w.watched, viewer)
 	} else {
+		if chat != old && !w.shown(chat) {
+			s.requestSchedule(chat)
+		}
 		w.watched[viewer] = chat
 		if chat != old {
 			c.noteShown(chat)
@@ -166,7 +169,7 @@ func (s *Store) pollChannel(ctx context.Context, chat int64) {
 		channel := &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}
 		var err error
 		if pts == 0 {
-			pts, err = channelPts(ctx, api, channel)
+			pts, err = s.channelPts(ctx, api, channel)
 		} else {
 			pts, wait, err = s.channelDifference(ctx, api, chat, channel, pts)
 		}
@@ -199,8 +202,8 @@ func (s *Store) pollChannel(ctx context.Context, chat int64) {
 }
 
 // channelPts is where the channel's updates stand now.
-func channelPts(ctx context.Context, api *tg.Client, channel *tg.InputChannel) (int, error) {
-	full, err := api.ChannelsGetFullChannel(ctx, channel)
+func (s *Store) channelPts(ctx context.Context, api *tg.Client, channel *tg.InputChannel) (int, error) {
+	full, err := s.fullChannel(ctx, api, channel)
 	if err != nil {
 		return 0, err
 	}

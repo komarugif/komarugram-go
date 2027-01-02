@@ -11,12 +11,23 @@ type StickerSet struct {
 	Items     []PickerItem
 	Installed bool
 	Emoji     bool
+	Masks     bool
 }
 
 // StickerSetStore is optional so offline and demo stores can still show chats.
 type StickerSetStore interface {
 	StickerSet(context.Context, StickerSetRef) (StickerSet, error)
 	SetStickerSetInstalled(context.Context, StickerSetRef, bool) error
+}
+
+// StickerSetRestorer is a StickerSetStore that puts a set just removed back
+// in its place among the user's.
+type StickerSetRestorer interface {
+	// StickerSetOrder is the user's sets in their order, of stickers or of
+	// emoji; nil when it is not known.
+	StickerSetOrder(ctx context.Context, emoji bool) []int64
+	// RestoreStickerSet adds set again, and puts the sets in order.
+	RestoreStickerSet(ctx context.Context, set StickerSetRef, emoji bool, order []int64) error
 }
 
 // StickerSetCache shows a set at once as it was last fetched, while

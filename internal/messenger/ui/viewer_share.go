@@ -53,7 +53,7 @@ type viewerShare struct {
 // isStory reports whether m is a story: one of those a peer has now, or
 // one kept on a profile, whose ids are below zero.
 func (v *mediaViewer) isStory(m model.Message) bool {
-	return v.gallery == galleryStories || m.Key.MessageID < 0 && !model.IsProfilePhoto(m.Key.MessageID) && !m.Local()
+	return v.gallery == galleryStories || m.Key.MessageID < 0 && !model.IsSecretDialog(m.Key.ChatID) && !model.IsProfilePhoto(m.Key.MessageID) && !m.Local() && m.Scheduled == nil
 }
 
 // canForward reports whether m may be forwarded from the viewer: a message
@@ -91,6 +91,8 @@ func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localiz
 	s := &v.share
 	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
 		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)
+		// The protocol of secret chats has no stories.
+		s.picker.noSecret = v.isStory(m)
 		s.item, s.picking = m, true
 		s.picker.invalidate, s.picker.source = v.invalidate, v.source
 		s.picker.origin = forwardSource(s.chats(), m.Key.ChatID)

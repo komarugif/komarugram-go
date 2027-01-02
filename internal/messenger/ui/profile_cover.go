@@ -752,7 +752,7 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 	if p.canManage() {
 		end -= slot
 		offset(gtx, image.Pt(end, closeAt.Y), func(gtx layout.Context) layout.Dimensions {
-			return navigationButtonColor(gtx, &p.manageEdit, iconEdit, l.T("manage.title"), content)
+			return navigationButtonColor(gtx, &p.manageEdit, iconEdit, manageText(l, p.chat.Kind, "title"), content)
 		})
 	}
 	if name := own; name > 0 {

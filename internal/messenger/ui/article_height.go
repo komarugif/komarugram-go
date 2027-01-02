@@ -33,14 +33,14 @@ const (
 
 // articleEstimate guesses how high the article of rich message m is drawn
 // in a bubble of a history width px wide at metric, with its "Show more".
-func articleEstimate(m model.Message, l localization.Catalog, metric unit.Metric, width int) int {
+func articleEstimate(m model.Message, l localization.Catalog, metric unit.Metric, width int, plain bool) int {
 	if m.Rich == nil || len(m.Rich.Blocks) == 0 {
 		return 0
 	}
 	doc := prepareArticle(*m.Rich, l, m.Date)
-	// The bubble is at most bubbleMaxWidth wide, in from the row's edges,
-	// and holds what it shows bubblePadSide in from its own.
-	content := max(1, min(width-metric.Dp(rowInsetLeft)-metric.Dp(rowInsetRight), metric.Dp(bubbleMaxWidth))-2*metric.Dp(bubblePadSide))
+	// The message is at most messageMaxWidth wide, in from the row's edges,
+	// and its bubble holds what it shows bubblePadSide in from its own.
+	content := max(1, min(width-metric.Dp(rowInsetLeft)-metric.Dp(rowInsetRight), metric.Dp(messageMaxWidth(plain)))-2*padsOf(metric, plain).side)
 	h := doc.height(metric, doc.blocks, content)
 	if doc.part {
 		h += metric.Dp(42)

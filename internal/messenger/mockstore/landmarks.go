@@ -26,6 +26,7 @@ var landmarks = map[string]func(model.Message) bool{
 	"voice":         mediaIs("demo/voice", model.MessageVoice),
 	"music":         mediaIs("demo/music", model.MessageMusic),
 	"round":         mediaIs("demo/round", model.MessageRound),
+	"round-shapes":  func(m model.Message) bool { return m.Media != nil && len(m.Media.RoundShapes) > 0 },
 	"file":          mediaIs("demo/markdown", model.MessageFile),
 	"poll":          func(m model.Message) bool { return m.Kind == model.MessagePoll },
 	"quiz":          func(m model.Message) bool { return m.Poll != nil && m.Poll.Quiz },

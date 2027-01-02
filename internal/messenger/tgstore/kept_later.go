@@ -262,6 +262,9 @@ func (s *Store) keepDialogs(ctx context.Context, whole bool) error {
 	values["tops"] = maps.Clone(c.top)
 	c.mu.Unlock()
 	s.mu.RLock()
+	if len(s.migrations) != 0 {
+		values["group-migrations"] = maps.Clone(s.migrations)
+	}
 	if localInbox := maps.Clone(s.localInbox.flags); localInbox != nil {
 		values[localInboxKey] = localInbox
 	}
@@ -283,6 +286,9 @@ func (c *conversation) setPeer(id int64, p peerRecord) {
 	c.peers[id] = p
 	if known && reflect.DeepEqual(old, p) {
 		return
+	}
+	if p.Forbidden && !old.Forbidden {
+		c.forbidden++
 	}
 	if old.Name != p.Name || old.Username != p.Username {
 		c.names = nil

@@ -45,14 +45,14 @@ type render struct {
 // one state of each. What draws whole windows of a phone's size already, as
 // one-column, miniapp and viewer-phone, is not among them.
 var phoneRenders = regexp.MustCompile(`^(composer-(` +
-	`text|lines-two|lines-many|lines-many-classic|lines-limit|lines-limit-classic|lines-reply|lines-picker|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-many|files-convert|tasks|voice|round-menu|toast|` +
+	`text|slow|slow-hover|slow-enter|slow-long|slow-empty|slow-pending|send-menu|media-menu|media-schedule|forward-schedule|inline-schedule|schedule|reminder|queue|queue-menu|queue-failed|queue-edit|queue-new|queue-button|attach-replace|attach-add|lines-two|lines-many|lines-many-classic|lines-limit|lines-limit-classic|lines-reply|lines-picker|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-timer|files-timer-menu|files-many|files-convert|tasks|voice|round-menu|toast|` +
 	`forward|forward-confirm|folder-invite|channel-readonly|channel-news-add|channel-news-remove|restricted-text|bot-keyboard)` +
 	`|settings-(` +
 	`main|data|data-auto|storage|network|network-reset|appearance|chats|wallpapers|menus|shortcuts|shortcut-record|` +
 	`folders|folder-edit|folder-peers|folder-icons|folder-links|folder-link-edit|folder-link-card|folder-save|folder-tag-colors|` +
-	`visibility|notify|power|premium|privacy|graphics|integrations)` +
-	`|wallet(-(receive|send|collectibles|explorers|keys|phrase))?` +
-	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|gift-send|stats|boosts|` +
+	`visibility|notify|power|premium|privacy|graphics|integrations(-(players|browser|recognition))?)` +
+	`|wallet(-(receive|send|collectibles|explorers|keys|phrase|staking))?` +
+	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|gift-send|gift-market|stats|boosts|` +
 	`snapshot|profiles|shared|own-gifts|notify-permission|toasts)$`)
 
 // renders are all the runs: every screen, then those of phoneRenders at a
@@ -74,7 +74,7 @@ func renders() []render {
 
 func screens() []render {
 	var all []render
-	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
+	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "slow", "slow-hover", "slow-enter", "slow-long", "slow-empty", "slow-pending", "send-menu", "schedule", "reminder", "schedule-repeat", "media-menu", "media-schedule", "forward-schedule", "inline-schedule", "queue-button", "queue", "queue-menu", "queue-failed", "queue-reschedule", "queue-edit", "queue-album", "queue-new", "queue-send", "queue-reminders", "attach-menu", "attach-replace", "attach-progress", "attach-add", "attach-add-progress", "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-timer", "files-timer-menu", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "files-emoji", "files-emoji-narrow", "gif-caption", "gif-caption-emoji", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"composer-motion", "TestRenderComposerMotion", []string{"COMPOSER_MOTION_PNG={out}/composer-motion"}})
@@ -83,7 +83,7 @@ func screens() []render {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"outgoing-delivery", "TestRenderOutgoingDelivery", []string{"OUTBOX_PNG={out}/outgoing-delivery.png"}})
-	for _, section := range []string{"main", "data", "data-auto", "data-auto-dark", "data-auto-hover", "storage", "storage-tab-hover", "network", "network-tab-hover", "network-narrow", "network-dark", "network-reset", "network-empty", "network-hover", "appearance", "app-icon-hover", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "chats-ghost", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power", "graphics", "graphics-discrete", "graphics-auto"} {
+	for _, section := range []string{"main", "data", "data-auto", "data-auto-dark", "data-auto-hover", "storage", "storage-tab-hover", "network", "network-tab-hover", "network-narrow", "network-dark", "network-reset", "network-empty", "network-hover", "appearance", "app-icon-hover", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "chats-ghost", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "integrations-hover", "integrations-players", "integrations-browser", "integrations-recognition", "header-scrolled", "header-scrolled-dark", "header-two-lines", "power", "graphics", "graphics-discrete", "graphics-auto"} {
 		all = append(all, render{"settings-" + section, "TestRenderSettingsAccounts", []string{"SETTINGS_SECTION=" + section, "SETTINGS_PNG={out}/settings-" + section + ".png"}})
 	}
 	return append(all,
@@ -92,9 +92,12 @@ func screens() []render {
 		render{"article", "TestRenderArticle", []string{"ARTICLE_PNG_DIR={out}"}},
 		render{"window-surfaces", "TestWindowSurfacePixels", []string{"WINDOW_SURFACES_PNG_DIR={out}"}},
 		render{"accounts", "TestRenderAccountScreens", []string{"ACCOUNTS_PNG_DIR={out}"}},
+		render{"secret-chats", "TestRenderSecretChats", []string{"ACCOUNTS_PNG_DIR={out}"}},
+		render{"secret-row-menu", "TestRenderSecretRowMenu", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"login-leave", "TestRenderLoginLeave", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
+		render{"paused-account", "TestRenderPausedAccount", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
 		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
 		render{"news-settings", "TestRenderNewsSettings", []string{"NEWS_SETTINGS_PNG_DIR={out}"}},
@@ -118,6 +121,8 @@ func screens() []render {
 		render{"wallet-keys", "TestRenderWallet", []string{"WALLET_SECTION=keys", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-phrase", "TestRenderWallet", []string{"WALLET_SECTION=phrase", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-phrase-failed", "TestRenderWallet", []string{"WALLET_SECTION=phrase-failed", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-staking", "TestRenderWallet", []string{"WALLET_SECTION=staking", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-staking-private", "TestRenderWallet", []string{"WALLET_SECTION=staking-private", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-skeleton", "TestRenderWallet", []string{"WALLET_SECTION=skeleton", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-failed", "TestRenderWallet", []string{"WALLET_SECTION=failed", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-private", "TestRenderWallet", []string{"WALLET_SECTION=private", "WALLET_PNG={out}/wallet.png"}},
@@ -129,6 +134,8 @@ func screens() []render {
 		render{"picker-menu", "TestRenderPickerMenu", []string{"MENU_PNG={out}/menu.png"}},
 		render{"reacted", "TestRenderReacted", []string{"REACTED_PNG={out}/reacted.png"}},
 		render{"viewer", "TestRenderMediaViewer", []string{"VIEWER_PNG={out}/viewer.png"}},
+		render{"viewer-round-shapes", "TestRenderMediaViewer", []string{"VIEWER_ROUNDS=shapes", "VIEWER_PNG={out}/viewer-round-shapes.png"}},
+		render{"viewer-timed", "TestRenderMediaViewer", []string{"VIEWER_TIMED=1", "VIEWER_PNG={out}/viewer-timed.png"}},
 		render{"viewer-open", "TestRenderViewerOpening", []string{"VIEWER_OPEN_PNG_DIR={out}/viewer-open"}},
 		render{"viewer-open-avatar", "TestRenderViewerOpening", []string{"VIEWER_OPEN_AVATAR=header", "VIEWER_OPEN_PNG_DIR={out}/viewer-open-avatar"}},
 		render{"viewer-places", "TestRenderViewerPlaces", []string{"VIEWER_PLACES_PNG_DIR={out}"}},
@@ -177,6 +184,13 @@ func screens() []render {
 		render{"player", "TestRenderPlayerChoice", []string{"PLAYER_PNG={out}/player.png"}},
 		render{"comments", "TestRenderCommentsHead", []string{"COMMENTS_PNG={out}/comments.png"}},
 		render{"channel-manage", "TestRenderChannelManage", []string{"CHANNEL_MANAGE_PNG_DIR={out}"}},
+		render{"ephemeral", "TestRenderEphemeral", []string{"EPHEMERAL_PNG_DIR={out}"}},
+		render{"group-manage", "TestRenderGroupManage", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"group-message-price", "TestRenderGroupMessagePrice", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"group-stickers", "TestRenderGroupStickers", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"group-look", "TestRenderGroupLook", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"moderate", "TestRenderModerate", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
+		render{"welcome", "TestRenderWelcome", []string{"GROUP_MANAGE_PNG_DIR={out}"}},
 		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
 		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},
 		render{"channel-header", "TestRenderChannelHeader", []string{"CHANNEL_HEADER_PNG={out}/channel-header.png"}},
@@ -185,6 +199,7 @@ func screens() []render {
 		render{"one-column", "TestRenderOneColumn", []string{"ONE_COLUMN_PNG_DIR={out}/one-column"}},
 		render{"forum", "TestRenderForum", []string{"FORUM_PNG={out}/forum.png"}},
 		render{"community", "TestRenderCommunity", []string{"COMMUNITY_PNG={out}/community.png"}},
+		render{"community-manage", "TestRenderCommunityManage", []string{"COMMUNITY_MANAGE_PNG_DIR={out}"}},
 		render{"chat-previews", "TestRenderChatPreviews", []string{"CHAT_PREVIEW_PNG={out}/chat-previews.png"}},
 		render{"unwrapped", "TestRenderUnwrapped", []string{"UNWRAPPED_PNG={out}/unwrapped.png"}},
 		render{"service", "TestRenderService", []string{"SERVICE_PNG={out}/service.png"}},
@@ -192,11 +207,16 @@ func screens() []render {
 		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
 		render{"gift-send", "TestRenderGiftSending", []string{"GIFT_SEND_PNG_DIR={out}/gift-send"}},
+		render{"speech", "TestRenderSpeech", []string{"SPEECH_PNG_DIR={out}/speech"}},
+		render{"device-translation", "TestRenderDeviceTranslation", []string{"DEVICE_TRANSLATE_PNG_DIR={out}/device-translation"}},
+		render{"gift-market", "TestRenderGiftMarket", []string{"GIFT_MARKET_PNG_DIR={out}/gift-market"}},
 		render{"stats", "TestRenderChannelStats", []string{"STATS_PNG_DIR={out}/stats"}},
 		render{"boosts", "TestRenderBoosts", []string{"BOOST_PNG_DIR={out}/boosts"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
+		render{"plain", "TestRenderPlain", []string{"PLAIN_PNG_DIR={out}"}},
+		render{"plain-skeletons", "TestRenderPlainSkeletons", []string{"SKELETON_PNG_DIR={out}"}},
 		render{"tile-fit", "TestRenderTileFit", []string{"TILE_FIT_PNG={out}/tile-fit.png"}},
 		render{"shared-folder-flows", "TestSharedFolderFlows", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"folder-tags", "TestFolderTags", []string{"FOLDER_MENU_PNG_DIR={out}"}},
@@ -207,6 +227,19 @@ func screens() []render {
 		render{"chat-folder-dialog", "TestChatFolderDialogWithoutRoom", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-archive", "TestChatArchive", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-removal", "TestChatRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-selection", "TestRenderChatSelection", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"queue-panel", "TestRenderQueuePanel", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-removal", "TestUndoRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-messages", "TestUndoMessages", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-archive", "TestUndoArchiveAndPins", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pin-message", "TestPinMessage", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pin-selected", "TestPinSelected", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pinned-list", "TestPinnedList", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pinned-topic", "TestPinnedOfTopic", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pinned-key", "TestPinnedKey", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"pinned-phone", "TestRenderPinnedPhone", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-unpin", "TestUndoUnpin", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"undo-folder", "TestUndoFolder", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-switch", "TestGhostSwitch", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"ghost-icon", "TestRenderGhostIcon", []string{"GHOST_ICON_PNG={out}/ghost-icon.png"}},
@@ -215,12 +248,17 @@ func screens() []render {
 		render{"unread-marks", "TestUnreadMarks", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"forward-picker", "TestForwardFolderFilter", []string{"FORWARD_PICKER_PNG_DIR={out}"}},
 		render{"forward-several", "TestRenderForwardSeveral", []string{"FORWARD_SEVERAL_PNG_DIR={out}"}},
+		render{"forward-secret", "TestRenderForwardSecret", []string{"FORWARD_SEVERAL_PNG_DIR={out}"}},
 		render{"album-selection", "TestRenderAlbumSelection", []string{"ALBUM_SELECTION_PNG_DIR={out}"}},
 		render{"profiler", "TestRenderProfiler", []string{"PROFILER_PNG_DIR={out}"}},
 		render{"pinned", "TestRenderPinned", []string{"PINNED_PNG={out}/pinned.png"}},
 		render{"bubble-fit", "TestRenderBubbleFit", []string{"BUBBLE_FIT_PNG={out}/bubble-fit.png"}},
 		render{"media-inset", "TestRenderMediaInset", []string{"MEDIA_INSET_PNG={out}/media-inset.png"}},
 		render{"media-time", "TestRenderMediaTime", []string{"MEDIA_TIME_PNG={out}/media-time.png"}},
+		render{"media-backdrop", "TestRenderMediaBackdrop", []string{"MEDIA_BACKDROP_PNG_DIR={out}"}},
+		render{"transcripts-attached", "TestAttachedTranscriptRow", []string{"TRANSCRIPT_PNG_DIR={out}/transcripts"}},
+		render{"transcripts-server", "TestServerTranscriptRow", []string{"TRANSCRIPT_PNG_DIR={out}/transcripts"}},
+		render{"round-shapes", "TestRoundShapes", []string{"ROUND_SHAPES_PNG={out}/round-shapes.png"}},
 		render{"chat-search", "TestRenderChatSearch", []string{"CHAT_SEARCH_PNG={out}/chat-search.png"}},
 		render{"snapshot", "TestRenderSnapshotDialog", []string{"SHOT_PNG={out}/snapshot.png"}},
 		render{"profiles", "TestRenderProfiles", []string{"PROFILE_PNG_DIR={out}"}},
@@ -241,7 +279,15 @@ func screens() []render {
 		render{"music-queue", "TestRenderMusicQueue", []string{"AUDIO_PNG_DIR={out}"}},
 		render{"spoiler-dust", "TestRenderSpoilerDust", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"media-dust", "TestRenderMediaDust", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"countdown-sparks", "TestRenderCountdownSparks", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-leaves", "TestRenderMessageLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-expiry", "TestRenderSecretExpiry", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-viewer", "TestRenderSecretViewer", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-timed-photo", "TestSecretTimedPhoto", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-attachment-timer", "TestSecretAttachmentTimer", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"cloud-timed-media", "TestCloudMediaTile", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"scheduled-leaves", "TestRenderScheduledLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"welcome-leaves", "TestRenderWelcomeLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-resize", "TestMessageRevisionAnimatesHeight", []string{"MESSAGE_RESIZE_PNG_DIR={out}/message-resize"}},
 	)
 }

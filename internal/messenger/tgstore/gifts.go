@@ -9,13 +9,23 @@ import (
 	"hash/fnv"
 	"komarugram/internal/messenger/model"
 	"strconv"
+	"time"
 
 	"github.com/gotd/td/tg"
 )
 
 func giftRarity(raw tg.StarGiftAttributeRarityClass) int {
-	if r, ok := raw.(*tg.StarGiftAttributeRarity); ok {
+	switch r := raw.(type) {
+	case *tg.StarGiftAttributeRarity:
 		return r.Permille
+	case *tg.StarGiftAttributeRarityUncommon:
+		return model.RarityUncommon
+	case *tg.StarGiftAttributeRarityRare:
+		return model.RarityRare
+	case *tg.StarGiftAttributeRarityEpic:
+		return model.RarityEpic
+	case *tg.StarGiftAttributeRarityLegendary:
+		return model.RarityLegendary
 	}
 	return 0
 }
@@ -87,12 +97,16 @@ func (g *giftOf) namePeers(name func(int64) string) {
 type giftOf struct {
 	*model.Gift
 	originalSender int64
+	// own is set for a gift of a message that is its receiver's own, as it
+	// came: not a channel's, nor one made unique since.
+	own bool
 }
 
 func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.SavedStarGift, cursor string, index int) (model.Message, error) {
 	g, doc, pattern := starGift(saved.Gift)
 	g.SenderHidden = saved.NameHidden
 	g.MsgID, g.SavedID, g.Unsaved, g.PinnedToTop, g.Refunded = saved.MsgID, saved.SavedID, saved.Unsaved, saved.PinnedToTop, saved.Refunded
+	g.ConvertStars = saved.ConvertStars
 	if text, ok := saved.GetMessage(); ok && text.Text != "" {
 		g.Message = &model.RichText{Text: text.Text, Entities: convertEntities(text.Entities)}
 	}
@@ -172,6 +186,8 @@ func actionGift(raw tg.MessageActionClass, names map[int64]string) (*giftOf, tg.
 		g.ConvertStars, g.Saved, g.Converted, g.Refunded = a.ConvertStars, a.Saved, a.Converted, a.Refunded
 		// Telegram Desktop's starsUpgradedBySender.
 		g.UpgradePaid = a.UpgradeStars > 0
+		g.own = a.Peer == nil && a.SavedID == 0 && a.ToID == nil && !a.Upgraded && !a.PrepaidUpgrade
+		g.MsgID = a.GiftMsgID
 	case *tg.MessageActionStarGiftUnique:
 		g, doc, pattern = starGift(a.Gift)
 		g.SenderHidden = a.NameHidden
@@ -320,4 +336,55 @@ func togglePinnedGifts(ctx context.Context, api *tg.Client, peer peerRecord, pin
 	}
 	_, err := api.PaymentsToggleStarGiftsPinnedToTop(ctx, &tg.PaymentsToggleStarGiftsPinnedToTopRequest{Peer: peer.input(), Stargift: items})
 	return err
+}
+
+// defaultGiftConvertPeriod is Telegram Desktop's stargiftConvertPeriodMax
+// before the configuration tells one.
+const defaultGiftConvertPeriod = 90 * 24 * time.Hour
+
+// ConvertPeriod implements model.GiftManager.
+func (s *Store) ConvertPeriod() time.Duration {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.giftConvertPeriod > 0 {
+		return s.giftConvertPeriod
+	}
+	return defaultGiftConvertPeriod
+}
+
+// ConvertGift implements model.GiftManager. The message a gift came in
+// tells at once that it was converted, in the chat it is known to be in.
+func (s *Store) ConvertGift(ctx context.Context, chat int64, gift model.Gift) error {
+	peer, api, err := s.giftPeer(chat)
+	if err != nil {
+		return err
+	}
+	in, err := inputSavedGift(peer, gift)
+	if err != nil {
+		return err
+	}
+	converted, err := api.PaymentsConvertStarGift(ctx, in)
+	if err != nil {
+		return err
+	}
+	if !converted {
+		return errors.New("Telegram did not convert the gift")
+	}
+	if gift.SavedID != 0 || gift.MsgID == 0 {
+		return nil
+	}
+	// Opened from the profile, the gift's message is in the chat with its
+	// sender.
+	for _, at := range []int64{chat, gift.SenderID} {
+		if at == 0 || s.changeMessage(at, gift.MsgID, func(m *model.Message) {
+			if m.Gift != nil && !m.Gift.Unique {
+				g := *m.Gift
+				g.Converted = true
+				m.Gift = &g
+			}
+		}) {
+			break
+		}
+	}
+	return nil
 }

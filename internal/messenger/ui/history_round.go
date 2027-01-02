@@ -40,19 +40,18 @@ const roundGrab = unit.Dp(40)
 type roundSeek struct {
 	down, seeking, middle bool
 	at                    float32
-	// center and radius are the circle's on the last frame.
-	center f32.Point
-	radius float32
+	// Hit testing uses the outline the user saw on the last frame.
+	outline roundOutline
+	center  f32.Point
+	radius  float32
 	// source is where the viewer opens it from; opened is set by the click
 	// that did, for the frame that draws the circle to tell its picture.
 	source viewerSource
 	opened bool
 }
 
-// angleAt is how far round the ring, from 0 to 1 clockwise from the top, a
-// point is.
-func (s *roundSeek) angleAt(pos f32.Point) float32 {
-	d := pos.Sub(s.center)
+// roundAngle measures turns clockwise from the top.
+func roundAngle(d f32.Point) float32 {
 	a := math.Atan2(float64(d.X), -float64(d.Y))
 	if a < 0 {
 		a += 2 * math.Pi
@@ -79,38 +78,40 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 		}
 		from := e.Position.Sub(s.center)
 		distance := float32(math.Hypot(float64(from.X), float64(from.Y)))
+		angle := roundAngle(from)
+		radius := s.outline.radius(s.radius, angle)
 		switch e.Kind {
 		case pointer.Press:
-			if distance <= s.radius && e.Buttons == pointer.ButtonTertiary && p.openRounds != nil {
+			if distance <= radius && e.Buttons == pointer.ButtonTertiary && p.openRounds != nil {
 				s.middle = true
 				p.list.CancelAutoscroll()
 				continue
 			}
-			if distance > s.radius || !primaryPress(e) {
+			if distance > radius || !primaryPress(e) {
 				continue
 			}
 			s.down = true
-			s.seeking = inside && state.active && !state.loading && distance >= s.radius-float32(gtx.Dp(roundGrab))
-			s.at = s.angleAt(e.Position)
+			s.seeking = inside && state.active && !state.loading && distance >= radius-float32(gtx.Dp(roundGrab))
+			s.at = angle
 			if s.seeking && e.Source == pointer.Touch {
 				// The finger goes round the ring, and scrolls nothing.
 				gtx.Execute(pointer.GrabCmd{Tag: s, ID: e.PointerID})
 			}
 		case pointer.Drag:
 			if s.seeking {
-				s.at = s.angleAt(e.Position)
+				s.at = angle
 			}
 		case pointer.Release:
 			switch {
 			case s.middle:
-				if distance <= s.radius && p.openRounds != nil {
+				if distance <= radius && p.openRounds != nil {
 					p.openRounds(m)
 					s.opened = true
 				}
 			case !s.down:
-			case m.Sending:
-				if _, ok := p.uploading(gtx, m); ok && distance <= s.radius {
-					p.cancelUpload(m)
+			case m.Sending || p.openingOf(m) != nil:
+				if _, ok := p.transferring(gtx, m); ok && distance <= radius {
+					p.cancelTransfer(m)
 				}
 			case s.seeking:
 				p.audio.toggle(p, m, s.at)
@@ -150,6 +151,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	pad := gtx.Dp(roundPad)
 	d := max(1, min(gtx.Dp(roundSize), gtx.Constraints.Max.X-2*pad))
 	size := image.Pt(d, d)
+	s.outline = outlineAt(m.Media, state.frameAt, state.timescale)
 	s.center, s.radius = f32.Pt(float32(d)/2, float32(d)/2), float32(d)/2
 	square := image.Pt(d+2*pad, d+2*pad)
 	circleAt := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
@@ -160,10 +162,14 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		im, hole = p.audio.roundPicture(m, gtx.Now, d)
 	}
 	var thumbErr error
-	if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
+	if (p.secret != nil && m.MediaSpoiler || m.TimedMedia()) && im == nil {
+		im = p.media.PreviewOnly(m)
+	} else if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
+		p.media.SetAutomatic(m.ExpiredMedia())
 		status := p.media.StatusFit(target, animate, size, true)
+		p.media.SetAutomatic(false)
 		im, thumbErr = status.Frame, status.Err
 		if im == nil {
 			im = status.Preview
@@ -174,34 +180,33 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	}
 	r.mediaTold = thumbErr
 
-	sc := scheme(gtx)
+	colors := videoPlateColors(gtx)
 	white := token.NewMatColorFromHexRGB(0xffffff)
 	if s.opened {
 		s.opened = false
-		p.travelRound(gtx, &s.source, m, im, d, p.viewerBounds, animate)
+		p.travelRound(gtx, &s.source, m, im, d, s.outline, p.viewerBounds, animate)
 	}
-	p.roundFrame(gtx, size, im, hole, false, s, l)
-	s.source.track(gtx, p.tileViewer, size)
-	if state.active && !state.loading {
-		// The part seen, clockwise from the top, as Telegram Desktop's,
-		// with a knob where it is while the ring is dragged.
-		line := float32(gtx.Dp(4))
-		inset := float32(gtx.Dp(6))
-		roundProgress(gtx, d, inset, line, progress)
-		if s.seeking {
-			radius := float64(float32(d)/2 - inset - line/2)
-			angle := -math.Pi/2 + float64(progress)*2*math.Pi
-			c := image.Pt(d/2+int(radius*math.Cos(angle)), d/2+int(radius*math.Sin(angle)))
-			knob := gtx.Dp(16)
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: c.Sub(image.Pt(knob/2, knob/2)), Max: c.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
+	// The part seen, clockwise from the top, as Telegram Desktop's, with a
+	// knob where it is while the ring is dragged.
+	line, inset := float32(gtx.Dp(4)), float32(gtx.Dp(6))
+	played := state.active && !state.loading
+	p.roundFrame(gtx, size, s.outline, im, hole, false, func() {
+		if played {
+			roundProgress(gtx, s.outline, d, inset, line, progress)
 		}
+	}, s, l)
+	s.source.track(gtx, p.tileViewer, size)
+	if played && s.seeking {
+		c := s.outline.point(s.center, s.radius, inset+line/2, progress).Round()
+		knob := gtx.Dp(16)
+		paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: c.Sub(image.Pt(knob/2, knob/2)), Max: c.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
 	}
 	if !state.playing {
 		// Play, or a ring while the file downloads and opens.
 		diameter := min(gtx.Dp(48), d)
 		offset(gtx, image.Pt((d-diameter)/2, (d-diameter)/2), func(gtx layout.Context) layout.Dimensions {
 			paint.FillShape(gtx.Ops, color.NRGBA{A: 145}, clip.Ellipse{Max: image.Pt(diameter, diameter)}.Op(gtx.Ops))
-			if upload, ok := p.uploading(gtx, m); ok {
+			if upload, ok := p.transferring(gtx, m); ok {
 				return r.ring.layout(gtx, diameter, true, transferShare(upload.Done, upload.Total), iconClear, white, animate)
 			}
 			if state.loading {
@@ -230,7 +235,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	plate := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, playTime(shown), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
+				return label(gtx, p.recordingTime(gtx, m, playTime(shown), l), token.TypestyleLabelMedium, colors.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !m.MediaUnread {
@@ -238,7 +243,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 				}
 				dot := gtx.Dp(6)
 				size := image.Pt(gtx.Dp(5)+dot, dot)
-				paint.FillShape(gtx.Ops, sc.InverseSurface.OnColor.AsNRGBA(), clip.Ellipse{Min: image.Pt(size.X-dot, 0), Max: size}.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, colors.OnColor.AsNRGBA(), clip.Ellipse{Min: image.Pt(size.X-dot, 0), Max: size}.Op(gtx.Ops))
 				return layout.Dimensions{Size: size}
 			}),
 		)
@@ -246,7 +251,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	call := macro.Stop()
 	at := image.Pt(0, square.Y-plate.Size.Y)
 	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, sc.InverseSurface.Color.SetOpacity(0.55), plate.Size, plate.Size.Y/2)
+		fillRounded(gtx, colors.Color.SetOpacity(0.55), plate.Size, plate.Size.Y/2)
 		call.Add(gtx.Ops)
 		return plate
 	})
@@ -255,12 +260,12 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 
 // travelRound has the viewer, if video message m was just opened in it, come
 // from its circle, d wide, which shows im.
-func (p *chatPage) travelRound(gtx layout.Context, source *viewerSource, m model.Message, im image.Image, d int, view image.Rectangle, animate bool) {
+func (p *chatPage) travelRound(gtx layout.Context, source *viewerSource, m model.Message, im image.Image, d int, outline roundOutline, view image.Rectangle, animate bool) {
 	v := p.tileViewer
 	if v == nil || !v.open || v.rounds == nil || v.current != m.Key.MessageID || v.chat != m.Key.ChatID {
 		return
 	}
-	tile := viewerOpenTile{picture: im, shape: clip.UniformRRect(image.Rectangle{Max: image.Pt(d, d)}, d/2), fit: widget.Cover, position: layout.Center, round: true}
+	tile := viewerOpenTile{picture: im, shape: clip.UniformRRect(image.Rectangle{Max: image.Pt(d, d)}, d/2), fit: widget.Cover, position: layout.Center, round: true, outline: outline}
 	v.travelFrom(gtx, source, tile, source.at, source.known, view, animate)
 }
 
@@ -269,22 +274,36 @@ const roundPad unit.Dp = 8
 
 // roundFrame draws the circle of a video message: im, and over it hole, where
 // the page plays it; above is set for the player that floats over the history.
-func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, im image.Image, hole pagevideo.Hole, above bool, tag event.Tag, l localization.Catalog) {
-	circle := clip.Ellipse{Max: size}
-	defer circle.Push(gtx.Ops).Pop()
+// over draws on the picture, cut to the same outline.
+func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, outline roundOutline, im image.Image, hole pagevideo.Hole, above bool, over func(), tag event.Tag, l localization.Catalog) {
+	defer outline.mask(gtx.Ops, image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	semantic.Button.Add(gtx.Ops)
 	semantic.LabelOp(l.T("preview.round")).Add(gtx.Ops)
-	paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), circle.Op(gtx.Ops))
+	paint.Fill(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA())
 	if im != nil {
 		gtx.Constraints = layout.Exact(size)
 		widget.Image{Src: p.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
-		hole.Draw(gtx, size, pagevideo.Style{Radius: size.X / 2, Above: above})
+		// The canvas clip shapes the hole. A CSS circle on the video
+		// underneath would also cut off the wider parts of a shaped mask.
+		style := pagevideo.Style{Above: above}
+		if outline == (roundOutline{}) {
+			style.Radius = size.X / 2
+		}
+		hole.Draw(gtx, size, style)
 	}
+	over()
 	event.Op(gtx.Ops, tag)
 	pointer.CursorPointer.Add(gtx.Ops)
 }
 
-func roundProgress(gtx layout.Context, d int, inset, line, progress float32) {
+// roundProgress draws the part played along the outline. It goes inside the
+// outline's own mask (roundFrame): a stroke is many short pieces, whose errors
+// would show around the video message as streaks (roundOutline.path).
+func roundProgress(gtx layout.Context, outline roundOutline, d int, inset, line, progress float32) {
 	ink := color.NRGBA{R: 255, G: 255, B: 255, A: 184}
-	arc(gtx, d, inset, line, -math.Pi/2, float64(progress)*2*math.Pi, ink)
+	if progress <= 0 {
+		return
+	}
+	path := outline.path(gtx.Ops, image.Rect(0, 0, d, d), inset+line/2, progress)
+	paint.FillShape(gtx.Ops, ink, clip.Stroke{Path: path, Width: line}.Op())
 }

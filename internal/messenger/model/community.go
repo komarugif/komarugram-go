@@ -72,7 +72,10 @@ func (p CommunityPeer) Type() CommunityChatType {
 
 // Community is what a community's own page shows.
 type Community struct {
-	ID int64
+	Creator, Admin, OnlyAdmins bool
+	Rights                     AdminRights
+	Admins, Kicked, Requests   int
+	ID                         int64
 	// Title is its name, once known: a community shown apart has no chat
 	// of its own in the list.
 	Title string
@@ -139,6 +142,9 @@ func WithCommunityShown(chats []Chat, row Chat, collapsed bool) []Chat {
 				continue
 			}
 			c.Collapsed = true
+			if row.Title != "" {
+				c.Title = row.Title
+			}
 		}
 		out = append(out, c)
 	}
@@ -148,3 +154,55 @@ func WithCommunityShown(chats []Chat, row Chat, collapsed bool) []Chat {
 	}
 	return out
 }
+
+func (c Community) Can(right AdminRights) bool { return c.Creator || c.Rights&right == right }
+
+func (c Community) NeedsApproval() bool { return c.OnlyAdmins && !c.Can(AdminLinked) }
+
+func (c ChannelManage) CanLinkCommunity() bool { return c.Creator && c.Kind != BasicGroup }
+
+type CommunityRequest struct {
+	Chat   Chat
+	By     string
+	Hidden bool
+}
+type CommunityRequests struct {
+	Requests []CommunityRequest
+	Next     string
+	Total    int
+}
+
+// CommunityManager keeps chat ownership separate from rights in the community.
+// A successful link can be pending. Only approved chats belong in the dialog list.
+type CommunityManager interface {
+	CommunitySource
+	JoinedCommunities(ctx context.Context, chat int64) ([]Community, error)
+	CreateCommunity(ctx context.Context, chat int64, title string, hidden bool) (int64, error)
+	LinkCommunity(ctx context.Context, community, chat int64, hidden bool) (pending bool, err error)
+	UnlinkCommunity(ctx context.Context, community, chat int64) error
+	CommunityCandidates(ctx context.Context, community int64) ([]Chat, error)
+	CreateCommunityChat(ctx context.Context, community int64, group bool, title, about string) (Chat, error)
+	SaveCommunity(ctx context.Context, community int64, title string, onlyAdmins bool) error
+	DeleteCommunity(ctx context.Context, community int64) error
+	CommunityRequests(ctx context.Context, community int64, offset string) (CommunityRequests, error)
+	// A zero chat decides all pending requests.
+	DecideCommunityRequest(ctx context.Context, community, chat int64, reject bool) error
+	CommunityPeople(ctx context.Context, community int64, kind PeopleKind, query string, offset int) (PeoplePage, error)
+	SetCommunityAdmin(ctx context.Context, community int64, person ChannelPerson, rights AdminRights) error
+	CommunityBanImpact(ctx context.Context, community, user int64) (CommunityBanImpact, error)
+	SetCommunityBan(ctx context.Context, community, user int64, ban bool) error
+}
+
+func (c Community) CanEditCommunityAdmin(p ChannelPerson) bool {
+	return c.Can(AdminGrant) && !p.Self && !p.Owner && (!p.Admin || p.CanEdit || c.Creator)
+}
+
+func (c Community) CommunityGrant() AdminRights {
+	const mask = AdminInfo | AdminLinked | AdminBlock | AdminGrant
+	if c.Creator {
+		return mask
+	}
+	return mask & c.Rights
+}
+
+type CommunityBanImpact struct{ Joined, Owned int }

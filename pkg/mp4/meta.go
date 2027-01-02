@@ -28,6 +28,8 @@ const (
 
 // Meta is what an MP4, MOV, M4V or 3GP file says of its video, of any codec.
 type Meta struct {
+	// Timescale is the video track clock, independent of sound and movie time.
+	Timescale uint32
 	// Width and Height are the size it shows at: with its pixels' shape and its
 	// turn.
 	Width, Height int
@@ -92,7 +94,7 @@ func ReadMeta(r io.ReaderAt, size int64) (*Meta, error) {
 	if t == nil {
 		return nil, ErrNoVideo
 	}
-	m := &Meta{Width: t.width, Height: t.height, Turn: t.turn, Codec: t.codec, Streaming: !dataFirst && moovAt < streamingWithin}
+	m := &Meta{Timescale: t.mediaTimescale, Width: t.width, Height: t.height, Turn: t.turn, Codec: t.codec, Streaming: !dataFirst && moovAt < streamingWithin}
 	for _, other := range movie.tracks {
 		m.Sound = m.Sound || other.audio
 	}

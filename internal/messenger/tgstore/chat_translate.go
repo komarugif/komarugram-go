@@ -36,11 +36,22 @@ func (t *chatTranslations) set(chat int64, hidden bool) {
 	t.hidden[chat] = hidden
 }
 
+// learn is set for a chat not known yet: what the user set since is newer than
+// an answer asked for before it.
+func (t *chatTranslations) learn(chat int64, hidden bool) {
+	if _, ok := t.get(chat); !ok {
+		t.set(chat, hidden)
+	}
+}
+
 var errUnknownPeer = errors.New("unknown chat")
 
 // chatPeer is the peer of chat, its thread's chat for a topic, and the
 // client to ask.
 func (s *Store) chatPeer(chat int64) (*tg.Client, peerRecord, int64) {
+	if model.IsSecretDialog(chat) {
+		return nil, peerRecord{}, 0
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -82,7 +93,7 @@ func (s *Store) ChatTranslationHidden(ctx context.Context, chat int64) (bool, er
 			hidden = f.TranslationsDisabled
 		}
 	case "channel":
-		full, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, err := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if err != nil {
 			return false, err
 		}
@@ -114,7 +125,7 @@ func (s *Store) SetChatTranslationHidden(ctx context.Context, chat int64, hidden
 
 // TranslateMessages implements model.ChatTranslator with
 // messages.translateText by the messages' ids.
-func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string) ([]model.TranslatedText, error) {
+func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.MessageID, to string, fromNews bool) ([]model.TranslatedText, error) {
 	api, peer, _ := s.chatPeer(chat)
 	if api == nil {
 		return nil, errNotConnected
@@ -129,6 +140,9 @@ func (s *Store) TranslateMessages(ctx context.Context, chat int64, ids []model.M
 		list[i] = int(id)
 	}
 	req.SetID(list)
+	if fromNews {
+		req.SetRef("news")
+	}
 	res, err := api.MessagesTranslateText(ctx, req)
 	if err != nil {
 		return nil, err

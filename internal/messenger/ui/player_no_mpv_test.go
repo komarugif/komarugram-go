@@ -50,7 +50,7 @@ func TestPlayersWithoutMPV(t *testing.T) {
 		func() string { return "" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 	gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(800, 3000)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
-	p.section = settingsIntegrations
+	p.section = settingsPlayers
 	p.Update(gtx, themeAuto, "ru")
-	p.layoutIntegrations(gtx, localization.For("ru"))
+	p.layoutPlayers(gtx, localization.For("ru"))
 }

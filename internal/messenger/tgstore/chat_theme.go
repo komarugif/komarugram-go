@@ -379,7 +379,7 @@ func (s *Store) fetchAppearance(ctx context.Context, chat int64) (model.ChatAppe
 		selected = full.FullUser.Theme
 		wallpaper = full.FullUser.Wallpaper
 	case "channel":
-		full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+		full, e := s.fullChannel(ctx, api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if e != nil {
 			return result, e
 		}
@@ -475,6 +475,7 @@ func (s *Store) ChatThemeRevision(chat int64) uint64 {
 // invalidateChatTheme tells the windows that an update changed a chat's
 // theme, which is asked for again.
 func (s *Store) invalidateChatTheme(chat int64) {
+	s.fullChannels.drop(chat)
 	s.mu.Lock()
 	if s.appearances == nil {
 		s.appearances = map[int64]uint8{}

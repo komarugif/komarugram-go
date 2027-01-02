@@ -97,6 +97,13 @@ func finished(e *profilePage) bool {
 	}
 }
 
+// forgetPhotos makes the photos of chat be read again, the current one of its
+// full info too.
+func (s *Store) forgetPhotos(chat int64) {
+	s.fullChannels.drop(chat)
+	s.profilePages.forget(chat)
+}
+
 // forget drops the pages of chat's photos, after a change of them.
 func (p *profilePages) forget(chat int64) {
 	p.mu.Lock()

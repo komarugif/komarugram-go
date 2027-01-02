@@ -4,6 +4,17 @@ package model
 
 import "context"
 
+// Group appearance is an administrative action, even in a group where
+// members may change the title and photo.
+func (m ChannelManage) CanEditLook() bool {
+	return m.Kind != BasicGroup && m.Can(AdminInfo)
+}
+
+func (l *ChannelLimits) SetGroupAppearance(b BoostLevels) {
+	l.Pattern, l.Status, l.EmojiPack = b.ProfileIcon, b.EmojiStatus, b.EmojiPack
+	l.Wallpaper, l.CustomWallpaper = b.Wallpaper, b.CustomWallpaper
+}
+
 type ChannelColor struct {
 	Index   int
 	Pattern int64

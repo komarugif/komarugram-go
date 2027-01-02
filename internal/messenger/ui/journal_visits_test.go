@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 )
 
@@ -119,18 +120,31 @@ func TestVisitsKeepTheirRows(t *testing.T) {
 }
 
 func TestJournalJoinsVisits(t *testing.T) {
+	day := time.Date(2026, 12, 26, 0, 0, 0, 0, time.Local)
+	t.Run("same day", func(t *testing.T) {
+		checkJournalVisits(t, day.Add(12*time.Hour), []int64{2, 3, 9, 2, 2, 0}, 4)
+	})
+	t.Run("across midnight", func(t *testing.T) {
+		// The visit 30 minutes ago belongs to yesterday in both journals.
+		checkJournalVisits(t, day.Add(25*time.Minute), []int64{2, 3, 9, 2}, 3)
+	})
+}
+
+func checkJournalVisits(t *testing.T, at time.Time, wantRows []int64, sessions int) {
+	t.Helper()
 	h := newColumnHarness(t, image.Pt(1000, 800))
+	store := mockstore.New(at, 0)
+	h.a.store, h.a.history.source = store, store
 	h.accountEvents()
 	j := h.a.journal
 	var rows []int64
 	for _, e := range j.shown {
-		if e.Kind == model.JournalOnline && sameDay(e.At, j.shown[0].At) {
+		if e.Kind == model.JournalOnline && sameDay(e.At, at) {
 			rows = append(rows, e.ChatID, int64(len(e.Visits)))
 		}
 	}
-	// The demo's two people: three sessions, two of the other, one more.
-	if !slices.Equal(rows, []int64{2, 3, 9, 2, 2, 0}) {
-		t.Fatal("rows of who was online", rows)
+	if !slices.Equal(rows, wantRows) {
+		t.Fatalf("rows of who was online: got %v, want %v", rows, wantRows)
 	}
 	// Its row opens the chat, whichever session it began with.
 	h.tap("Анна Смирнова")
@@ -139,7 +153,7 @@ func TestJournalJoinsVisits(t *testing.T) {
 	page := h.chatEvents(2)
 	var plates []string
 	for _, m := range page.messages {
-		if m.Journal.Kind == model.JournalOnline && sameDay(m.Date, page.messages[len(page.messages)-1].Date) {
+		if m.Journal.Kind == model.JournalOnline && sameDay(m.Date, at) {
 			text := page.serviceText(m, h.a.catalog())
 			plates = append(plates, text)
 			if strings.Contains(text, "\n") {
@@ -147,7 +161,7 @@ func TestJournalJoinsVisits(t *testing.T) {
 			}
 		}
 	}
-	if len(plates) != 5 || plates[0] != "Анна Смирнова в сети:" {
-		t.Fatal("not the name and four sessions", plates)
+	if len(plates) != sessions+1 || plates[0] != "Анна Смирнова в сети:" {
+		t.Fatalf("want the name and %d sessions, got %v", sessions, plates)
 	}
 }

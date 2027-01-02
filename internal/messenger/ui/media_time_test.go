@@ -354,3 +354,23 @@ func mediaTimeRender(t *testing.T) {
 		p.images.EndFrame()
 	})
 }
+
+// A voice message has room for a short sent time beside its duration.
+// A long signature and counters must still get their own line.
+func TestVoiceSentTimeFits(t *testing.T) {
+	h := newMenuHarness(t, func(_ *menuStore, msgs []model.Message) {
+		for i := range 2 {
+			m := &msgs[i]
+			m.Kind, m.Text, m.SenderName = model.MessageVoice, "", ""
+			m.Media = &model.MessageMedia{ID: "voice", MIMEType: "audio/ogg", Duration: 12e9, Waveform: []byte{2, 18, 42}}
+			m.Transcript = &model.Transcript{Text: "Meet at six."}
+		}
+		msgs[1].PostAuthor, msgs[1].Views = "The neighborhood theater company", 10000
+	})
+	h.width = 320
+	h.frames(5)
+	simple, signed := h.page.rows[1], h.page.rows[2]
+	if simple.bodySize.Y >= signed.bodySize.Y {
+		t.Fatalf("short sent time and long signature take %v and %v, duration line %v", simple.bodySize, signed.bodySize, simple.time.voiceLine)
+	}
+}

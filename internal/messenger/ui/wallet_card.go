@@ -41,6 +41,10 @@ type walletCardData struct {
 	balance uint64
 	// name is the account's, on the card.
 	name string
+	// staked is what is in staking beside the balance, and monthly what a
+	// month adds to it, told on a plate; the Money section has a row for
+	// them instead.
+	staked, monthly uint64
 	// private tells visual privacy hides the values.
 	private bool
 	// status draws the wallet's state as a plate, when it is not one
@@ -131,9 +135,19 @@ func (c *walletCard) layout(gtx layout.Context, l localization.Catalog, data wal
 	if data.ready {
 		switch data.status {
 		case model.WalletUninit:
-			cardStatus(gtx, l.T("wallet.status_uninit"), white, actionsX)
+			cardStatus(gtx, l.T("wallet.status_uninit"), "", white, actionsX)
 		case model.WalletFrozen:
-			cardStatus(gtx, l.T("wallet.status_frozen"), white, actionsX)
+			cardStatus(gtx, l.T("wallet.status_frozen"), "", white, actionsX)
+		default:
+			if data.staked > 0 {
+				monthly := ""
+				if data.monthly > 0 && !data.private {
+					whole, fraction := walletPillGrams(data.monthly)
+					monthly = l.Format("wallet.staking_monthly", map[string]string{"amount": whole + fraction})
+				}
+				staked := l.Format("wallet.staking_staked", map[string]string{"amount": walletStakingGrams(data.staked, data.private)})
+				cardStatus(gtx, staked, monthly, white, actionsX)
+			}
 		}
 	}
 	if data.ready {
@@ -249,8 +263,8 @@ func (c *walletCard) copyValue(gtx layout.Context, target *surface, hint string,
 }
 
 // cardStatus draws the wallet's state as a plate on the card, at its
-// top left.
-func cardStatus(gtx layout.Context, text string, white token.MatColor, right int) {
+// top left, and more after it, dimmer, where there is room for all of it.
+func cardStatus(gtx layout.Context, text, more string, white token.MatColor, right int) {
 	if right <= gtx.Dp(40) {
 		return
 	}
@@ -260,8 +274,26 @@ func cardStatus(gtx layout.Context, text string, white token.MatColor, right int
 		macro := op.Record(gtx.Ops)
 		dims := label(gtx, text, token.TypestyleLabelMedium, white, 1)
 		textCall := macro.Stop()
+		if more != "" {
+			gap, rest := gtx.Dp(4), gtx
+			rest.Constraints.Max.X = 1 << 20
+			macro = op.Record(gtx.Ops)
+			after := label(rest, more, token.TypestyleLabelMedium, white.SetOpacity(.7), 1)
+			moreCall := macro.Stop()
+			if left := dims.Size.X + gap; left+after.Size.X <= gtx.Constraints.Max.X {
+				first := textCall
+				macro = op.Record(gtx.Ops)
+				first.Add(gtx.Ops)
+				offset(gtx, image.Pt(left, 0), func(gtx layout.Context) layout.Dimensions {
+					moreCall.Add(gtx.Ops)
+					return after
+				})
+				textCall = macro.Stop()
+				dims.Size.X = left + after.Size.X
+			}
+		}
 		plate := image.Pt(dims.Size.X+gtx.Dp(20), dims.Size.Y+gtx.Dp(8))
-		fillRounded(gtx, token.NewMatColorFromHexRGBA(0x33000000), plate, plate.Y/2)
+		fillRounded(gtx, token.NewMatColorFromHexRGB(0).SetOpacity(.2), plate, plate.Y/2)
 		offset(gtx, image.Pt(gtx.Dp(10), (plate.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
 			textCall.Add(gtx.Ops)
 			return dims
