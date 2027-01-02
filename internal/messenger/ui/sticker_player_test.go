@@ -11,7 +11,7 @@ import (
 )
 
 func TestDecoderChoicesLayout(t *testing.T) {
-	for _, language := range []string{"ru", "en"} {
+	for _, language := range languageCodes() {
 		t.Run(language, func(t *testing.T) {
 			s := newDecoderSettings()
 			for _, c := range []*decoderChoice{s.stickers, s.animations, s.audio} {
@@ -66,7 +66,7 @@ func TestStickerChoiceAuto(t *testing.T) {
 	if kept != "" {
 		t.Errorf("auto is kept as %q", kept)
 	}
-	for _, language := range []string{"ru", "en"} {
+	for _, language := range languageCodes() {
 		h := &focusHarness{draw: func(gtx layout.Context) {
 			c.radios.Update(gtx)
 			c.Layout(gtx, localization.For(language))

@@ -155,7 +155,7 @@ func TestPhoneStepNeedsADigit(t *testing.T) {
 }
 
 func TestEveryCountryHasANameInEveryLanguage(t *testing.T) {
-	for _, lang := range []string{"en", "ru"} {
+	for _, lang := range languageCodes() {
 		l := localization.For(lang)
 		for _, c := range countries.All() {
 			key := "country." + c.ISO

@@ -16,6 +16,77 @@
 	const action = document.getElementById("status-action");
 	const note = document.getElementById("status-note");
 
+	// These words are needed before the WebAssembly catalog is available.
+	const ru = {
+		missing: "Этот браузер не может запустить KomaruGram: нет ",
+		noDisk: "Браузер не даёт KomaruGram хранить данные на диске.",
+		memory: "Так бывает в приватном окне, в старом браузере и на странице, открытой не по HTTPS. Клиент будет работать, но вход, история и черновики пропадут, когда вкладка закроется или обновится.",
+		continue: "Продолжить",
+		loading: "Загрузка KomaruGram…",
+		busy: "KomaruGram уже открыт в другой вкладке.",
+		otherTab: "Данные одного клиента не могут меняться из двух вкладок сразу. Закройте ту вкладку и попробуйте снова.",
+		retry: "Попробовать снова",
+		newer: "Данные клиента сохранены более новой версией KomaruGram. Обновите страницу или вернитесь к той версии.",
+		full: "На диске нет места для данных KomaruGram.",
+		readFailed: "Не удалось прочитать данные KomaruGram в этом браузере.",
+		protect: "Клиент не запущен, чтобы не начать с пустого места поверх ваших данных.",
+		corrupt: "Попробуйте обновить страницу. Если не помогает, данные можно стереть: аккаунты придётся добавить заново, а прежние сеансы завершить с другого устройства.",
+		erase: "Стереть данные",
+		confirm: "Стереть вход, настройки и историю KomaruGram в этом браузере?",
+		demo: "Экспериментальная версия для браузера: ",
+		diskNotice: "вход, история и настройки хранятся в этом браузере и пропадут, если очистить данные сайта.",
+		memoryNotice: "вход, история и черновики живут только в памяти этой вкладки и пропадут при её закрытии или перезагрузке.",
+		logOut: " Чтобы завершить сеанс на стороне Telegram, выйдите из аккаунта в настройках.",
+		starting: "Запуск…",
+		closed: "KomaruGram закрыт. Обновите страницу, чтобы открыть его снова.",
+		wasmError: "Ошибка при выполнении WebAssembly.",
+		failed: "KomaruGram завершился с ошибкой (",
+		startError: "Не удалось запустить KomaruGram.",
+		updating: "Загрузка новой версии KomaruGram…",
+		updateNote: "Она откроется сама. Если не ждать, она загрузится в фоне и откроется в следующий раз.",
+		oldVersion: "Открыть прежнюю версию",
+		experimental: "Экспериментальная версия для браузера.",
+		download: "Скачать crash.log",
+		report: "Отчёт хранится только в этой вкладке. В нём могут быть личные данные. Проверьте файл перед отправкой.",
+	};
+	const uk = {
+		missing: "Цей браузер не може запустити KomaruGram. Не підтримується ",
+		noDisk: "Браузер не дозволяє KomaruGram зберігати дані на диску.",
+		memory: "Таке трапляється в приватному вікні, у старому браузері або на сторінці без HTTPS. Клієнт працюватиме, але дані входу, історія й чернетки зникнуть після закриття або оновлення вкладки.",
+		continue: "Продовжити",
+		loading: "Завантаження KomaruGram…",
+		busy: "KomaruGram уже відкрито в іншій вкладці.",
+		otherTab: "Не можна змінювати дані одного клієнта одночасно з двох вкладок. Закрийте іншу вкладку та спробуйте ще раз.",
+		retry: "Спробувати ще раз",
+		newer: "Дані клієнта збережено новішою версією KomaruGram. Оновіть сторінку або поверніться до тієї версії.",
+		full: "На диску немає місця для даних KomaruGram.",
+		readFailed: "Не вдалося прочитати дані KomaruGram у цьому браузері.",
+		protect: "Запуск зупинено, щоб не перезаписати ваші дані порожніми.",
+		corrupt: "Спробуйте оновити сторінку. Якщо це не допоможе, дані можна стерти. Акаунти доведеться додати знову, а попередні сеанси завершити з іншого пристрою.",
+		erase: "Стерти дані",
+		confirm: "Стерти дані входу, налаштування й історію KomaruGram у цьому браузері?",
+		demo: "Експериментальна версія для браузера: ",
+		diskNotice: "дані входу, історія й налаштування зберігаються в цьому браузері та зникнуть, якщо очистити дані сайту.",
+		memoryNotice: "дані входу, історія й чернетки зберігаються лише в пам’яті цієї вкладки та зникнуть після її закриття або оновлення.",
+		logOut: " Щоб завершити сеанс на сервері Telegram, вийдіть з акаунта в налаштуваннях.",
+		starting: "Запуск…",
+		closed: "KomaruGram закрито. Оновіть сторінку, щоб відкрити його знову.",
+		wasmError: "Помилка під час виконання WebAssembly.",
+		failed: "KomaruGram завершив роботу з помилкою (",
+		startError: "Не вдалося запустити KomaruGram.",
+		updating: "Завантаження нової версії KomaruGram…",
+		updateNote: "Нова версія відкриється автоматично. Якщо не чекати, вона завантажиться у фоновому режимі й відкриється наступного разу.",
+		oldVersion: "Відкрити попередню версію",
+		experimental: "Експериментальна версія для браузера.",
+		download: "Завантажити crash.log",
+		report: "Звіт зберігається лише в цій вкладці й може містити особисті дані. Перевірте файл перед надсиланням.",
+	};
+	const root = document.getElementById("giowindow");
+	let words = /^uk\b/i.test(navigator.language) ? uk : ru;
+	if (words === uk) document.documentElement.lang = "uk";
+	statusText.textContent = words.loading;
+	note.textContent = words.experimental;
+
 	const show = (text, more) => {
 		statusBox.hidden = false;
 		statusText.textContent = text;
@@ -47,7 +118,7 @@
 	const probe = document.createElement("canvas");
 	if (!probe.getContext("webgl2") && !probe.getContext("webgl")) missing.push("WebGL");
 	if (missing.length > 0) {
-		show("Этот браузер не может запустить KomaruGram: нет " + missing.join(", ") + ".");
+		show(words.missing + missing.join(", ") + ".");
 		return;
 	}
 
@@ -110,36 +181,36 @@
 			console.warn("komarugram: no storage: " + err);
 			switch (err.code) {
 			case "ENOSYS":
-				show("Браузер не даёт KomaruGram хранить данные на диске.");
-				note.textContent = "Так бывает в приватном окне, в старом браузере и на странице, открытой не по HTTPS. Клиент будет работать, но вход, история и черновики пропадут, когда вкладка закроется или обновится.";
-				await new Promise((go) => offer("Продолжить", false, go));
+				show(words.noDisk);
+				note.textContent = words.memory;
+				await new Promise((go) => offer(words.continue, false, go));
 				action.hidden = true;
-				show("Загрузка KomaruGram…");
+				show(words.loading);
 				return "memory";
 			case "EBUSY":
-				show("KomaruGram уже открыт в другой вкладке.");
-				note.textContent = "Данные одного клиента не могут меняться из двух вкладок сразу. Закройте ту вкладку и попробуйте снова.";
-				offer("Попробовать снова", false, () => location.reload());
+				show(words.busy);
+				note.textContent = words.otherTab;
+				offer(words.retry, false, () => location.reload());
 				return "";
 			case "EVERSION":
-				show("Данные клиента сохранены более новой версией KomaruGram. Обновите страницу или вернитесь к той версии.");
+				show(words.newer);
 				return "";
 			case "ENOSPC":
-				show("На диске нет места для данных KomaruGram.");
-				offer("Попробовать снова", false, () => location.reload());
+				show(words.full);
+				offer(words.retry, false, () => location.reload());
 				return "";
 			}
-			show("Не удалось прочитать данные KomaruGram в этом браузере.", err.message);
+			show(words.readFailed, err.message);
 			if (err.code !== "ECORRUPT") {
-				note.textContent = "Клиент не запущен, чтобы не начать с пустого места поверх ваших данных.";
-				offer("Попробовать снова", false, () => location.reload());
+				note.textContent = words.protect;
+				offer(words.retry, false, () => location.reload());
 				return "";
 			}
-			note.textContent = "Попробуйте обновить страницу. Если не помогает, данные можно стереть: аккаунты придётся добавить заново, а прежние сеансы завершить с другого устройства.";
-			offer("Стереть данные", true, () => {
-				if (!confirm("Стереть вход, настройки и историю KomaruGram в этом браузере?")) return;
+			note.textContent = words.corrupt;
+			offer(words.erase, true, () => {
+				if (!confirm(words.confirm)) return;
 				action.hidden = detail.hidden = true;
-				show("Загрузка KomaruGram…");
+				show(words.loading);
 				run(true);
 			});
 			return "";
@@ -149,10 +220,15 @@
 	const start = async (erase) => {
 		const store = await openStore(erase);
 		if (!store) return;
-		note.textContent = "Экспериментальная версия для браузера: " + (store === "disk"
-			? "вход, история и настройки хранятся в этом браузере и пропадут, если очистить данные сайта."
-			: "вход, история и черновики живут только в памяти этой вкладки и пропадут при её закрытии или перезагрузке.")
-			+ " Чтобы завершить сеанс на стороне Telegram, выйдите из аккаунта в настройках.";
+		const storageNotice = () => {
+			note.textContent = words.demo + (store === "disk" ? words.diskNotice : words.memoryNotice) + words.logOut;
+		};
+		storageNotice();
+		// The page appears again on exit, possibly in a different language.
+		root.addEventListener("giotexts", () => {
+			words = root.gioText("lang") === "uk" ? uk : ru;
+			storageNotice();
+		});
 		progress.hidden = false;
 		const go = new Go();
 		go.argv = ["messenger", ...args];
@@ -164,7 +240,7 @@
 		};
 		await new Promise((done) => fs.mkdir("/tmp", 0o777, done));
 		const { instance } = await compile(go);
-		statusText.textContent = "Запуск…";
+		statusText.textContent = words.starting;
 		progress.removeAttribute("value");
 		// The canvas is drawn on from here; the status goes once it is there.
 		const watch = new MutationObserver(() => {
@@ -174,7 +250,7 @@
 				offline.start();
 			}
 		});
-		watch.observe(document.getElementById("giowindow"), { childList: true, subtree: true });
+		watch.observe(root, { childList: true, subtree: true });
 		// In memory alone the session, the history and the drafts go with the
 		// page, and the authorization stays on Telegram's side until logged
 		// out: leaving or reloading asks first. A property, not a listener,
@@ -188,37 +264,39 @@
 			watch.disconnect();
 			komarugramBackground.unread(0);
 			window.onbeforeunload = null;
-			document.getElementById("giowindow").hidden = true;
+			root.hidden = true;
 			if (code === 0) {
-				show("KomaruGram закрыт. Обновите страницу, чтобы открыть его снова.");
+				show(words.closed);
 				return;
 			}
-			show(code === null ? "Ошибка при выполнении WebAssembly." : "KomaruGram завершился с ошибкой (" + code + ").");
+			show(code === null ? words.wasmError : words.failed + code + ").");
+			document.getElementById("download").textContent = words.download;
+			document.querySelector("#crash p").textContent = words.report;
 			document.getElementById("download").href = URL.createObjectURL(report);
 			document.getElementById("crash").hidden = false;
 		});
 	};
 	const run = (erase) => start(erase).catch((err) => {
 		console.error(err);
-		show("Не удалось запустить KomaruGram.", String(err && err.stack || err));
+		show(words.startError, String(err && err.stack || err));
 	});
 
 	// A newer build is taken before the client starts, never under a client
 	// in use. The user need not wait for its download.
 	const updating = (done, total, skip) => {
-		show("Загрузка новой версии KomaruGram…");
+		show(words.updating);
 		progress.hidden = false;
 		showProgress(done, total);
-		note.textContent = "Она откроется сама. Если не ждать, она загрузится в фоне и откроется в следующий раз.";
-		offer("Открыть прежнюю версию", false, skip);
+		note.textContent = words.updateNote;
+		offer(words.oldVersion, false, skip);
 	};
 	(async () => {
 		if (query.has("no-worker")) await offline.remove();
 		else if (await offline.update(updating)) return;
 		if (!action.hidden) {
 			action.hidden = true;
-			show("Загрузка KomaruGram…");
-			note.textContent = "Экспериментальная версия для браузера.";
+			show(words.loading);
+			note.textContent = words.experimental;
 		}
 		progress.hidden = false;
 		progress.removeAttribute("value");
