@@ -130,8 +130,11 @@ type placedTranslation struct {
 type placedAnswer struct {
 	chat     int64
 	messages []model.Message
-	texts    []model.TranslatedText
-	err      error
+	// asked are what was asked for, one a message: a message given up and
+	// asked for again has another.
+	asked []*placedTranslation
+	texts []model.TranslatedText
+	err   error
 }
 
 // shownTranslated tells whether m shows its translation, or one on its way.
@@ -211,8 +214,10 @@ func (p *chatPage) askPlaced(messages []model.Message, to string) {
 		t.answers = make(chan placedAnswer, 8)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	for _, m := range messages {
-		t.placed[m.Key.MessageID] = &placedTranslation{of: m.Text, cancel: cancel}
+	asked := make([]*placedTranslation, len(messages))
+	for i, m := range messages {
+		asked[i] = &placedTranslation{of: m.Text, cancel: cancel}
+		t.placed[m.Key.MessageID] = asked[i]
 	}
 	live := t.liveOf(p.invalidate)
 	live.begin(messages...)
@@ -221,7 +226,7 @@ func (p *chatPage) askPlaced(messages []model.Message, to string) {
 	go func() {
 		defer cancel()
 		finish := func(texts []model.TranslatedText, err error) {
-			done <- placedAnswer{chat: chat, messages: messages, texts: texts, err: err}
+			done <- placedAnswer{chat: chat, messages: messages, asked: asked, texts: texts, err: err}
 			invalidate()
 		}
 		defer crash.Recover("translate message", func(err *crash.Panic) { finish(nil, err) })
@@ -283,7 +288,7 @@ func (p *chatPage) takePlaced(r placedAnswer, l localization.Catalog) {
 	failed := r.err
 	for i, m := range r.messages {
 		s := t.placed[m.Key.MessageID]
-		if s == nil || s.of != m.Text || s.done || s.original {
+		if s == nil || s != r.asked[i] || s.done || s.original {
 			// Given up, and maybe asked for again.
 			continue
 		}
