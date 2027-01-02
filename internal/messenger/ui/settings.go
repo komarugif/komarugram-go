@@ -1031,33 +1031,19 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	p.layingOut = true
 	sc := scheme(gtx)
 	titles := settingsTitles(l)
+	view := gtx.Constraints.Max.Y
 	dims := p.layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		header := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			title := func(gtx layout.Context) layout.Dimensions {
-				text := titles[p.section]
-				if p.section == settingsFolders && p.folders.draft {
-					key := "folders.new"
-					if p.folders.base != nil {
-						key = "folders.edit"
-					}
-					text = l.T(key)
-				}
-				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork || p.section.integration() {
-					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
-				}
-				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
+		title, lines := titles[p.section], 1
+		if p.section == settingsFolders && p.folders.draft {
+			key := "folders.new"
+			if p.folders.base != nil {
+				key = "folders.edit"
 			}
-			if p.section == settingsMain {
-				return title(gtx)
-			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.back.LayoutIconOnly(gtx, l.T("settings.back"), iconBack)
-				}),
-				layout.Rigid(layout.Spacer{Width: backButtonGap}.Layout),
-				layout.Rigid(title),
-			)
-		})
+			title = l.T(key)
+		}
+		if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork || p.section.integration() {
+			lines = 2
+		}
 		var content layout.Widget
 		switch p.section {
 		case settingsData:
@@ -1254,8 +1240,13 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 				return p.layoutMain(gtx, mode, dark, l)
 			}
 		}
+		if p.section != settingsMain {
+			return p.layoutUnderHeader(gtx, view, title, lines, l, content)
+		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			header,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, title, token.TypestyleHeadlineSmall, sc.Surface.OnColor, lines)
+			}),
 			vspace(16),
 			layout.Rigid(content),
 		)

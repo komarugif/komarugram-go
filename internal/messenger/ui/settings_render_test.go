@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -291,8 +292,9 @@ func (staticAccounts) Subscribe(func()) func()    { return func() {} }
 // shortcuts, shortcut-record, chats, notify, privacy, privacy-phone,
 // privacy-phone-compact, privacy-phone-small, privacy-exceptions, visibility,
 // premium, integrations, integrations-players, integrations-browser,
-// integrations-recognition, proxy, power or about draws that section
-// instead; wallpapers, the chats' section under the gallery of
+// integrations-recognition, header-scrolled, header-scrolled-dark,
+// header-two-lines (the header over a section scrolled), proxy, power or
+// about draws that section instead; wallpapers, the chats' section under the gallery of
 // wallpapers:
 //
 //	SETTINGS_PNG=/tmp/settings.png go test ./internal/messenger/ui -run RenderSettingsAccounts
@@ -456,6 +458,14 @@ func settingsAccountsRender(t *testing.T) {
 		show, size.Y = settingsBrowser, 800
 	case "integrations-recognition":
 		show, size.Y = settingsRecognition, 1600
+	case "header-scrolled", "header-scrolled-dark":
+		show, size.Y = settingsPlayers, 640
+		if section == "header-scrolled-dark" {
+			must(prefs.SetTheme(preferences.ThemeDark))
+			must(prefs.SetLanguage("en"))
+		}
+	case "header-two-lines":
+		show, size = settingsRecognition, image.Pt(450, 640)
 	case "integrations-players":
 		show, size.Y = settingsPlayers, 2300
 		// A VLC the user pointed at, and a file that is not mpv.
@@ -752,6 +762,11 @@ func settingsAccountsRender(t *testing.T) {
 		h.until("the programs' answers", func() bool {
 			return p.players.checked && p.decoders.program.detected != nil && p.players.programs[player.VLC].customAbout != nil && p.players.programs[player.MPV].customAbout != nil
 		})
+	}
+	if strings.HasPrefix(section, "header-") {
+		// The header over cards scrolled under it.
+		h.frame(nil)
+		p.list.Position.BeforeEnd, p.list.Position.Offset = true, 300
 	}
 	h.render(out)
 }
